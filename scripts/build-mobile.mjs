@@ -94,6 +94,8 @@ if (result.status !== 0) process.exit(result.status ?? 1);
 
 const outputDirectory = path.resolve('out');
 if (!fs.existsSync(outputDirectory)) fail('Next did not produce the static mobile output directory.');
+// Feed images use apiUrl() in native builds so they stay on the server instead of bloating the APK.
+fs.rmSync(path.join(outputDirectory, 'assets', 'nebo-feed'), { recursive: true, force: true });
 // Images dominate the APK size; shrink the copies that go into it.
 await optimizeMobileImages(outputDirectory);
 // Calm sounds, music and video backgrounds are streamed from the server; only posters stay in the app.
