@@ -120,7 +120,7 @@ function readIncompleteDayFields(source: string): Record<string, string> | null 
     const key = readJsonStringToken(source, index);
     if (key.status === 'incomplete') return fields;
     if (key.status === 'invalid') return hasReadableWriterText(fields) ? fields : null;
-    if (!['title', 'body', 'closing', 'action_type', 'action_text'].includes(key.value) || key.value in fields) return hasReadableWriterText(fields) ? fields : null;
+    if (!['title', 'alternate_title', 'body', 'closing', 'action_type', 'action_text'].includes(key.value) || key.value in fields) return hasReadableWriterText(fields) ? fields : null;
     afterComma = false;
     index = skipSpace(key.next);
     if (index >= source.length) return fields;
@@ -229,11 +229,12 @@ export async function generatePersonalForecastPackage(
     schema = {
       type: 'object',
       additionalProperties: false,
-      required: ['title', 'body', 'closing', 'do', 'dont', 'why', 'theme'],
+      required: ['title', 'body', 'closing', 'do', 'dont', 'why', 'theme', 'alternate_title'],
       properties: {
         title: { type: 'string' },
         body: { type: 'string' },
         closing: { type: 'string' },
+        alternate_title: { type: 'string' },
         do: { type: 'array', items: { type: 'string' } },
         dont: { type: 'array', items: { type: 'string' } },
         why: {
@@ -308,7 +309,18 @@ export async function generatePersonalForecastPackage(
   const fallbackTitles = language === 'ru'
     ? { day: 'Личный прогноз', week: 'На этой неделе', month: 'В этом месяце' }
     : { day: 'Personal forecast', week: 'This week', month: 'This month' };
-  const title = typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : fallbackTitles[input.period];
+  const primaryTitle = typeof raw.title === 'string' ? raw.title.trim() : '';
+  let title = primaryTitle || fallbackTitles[input.period];
+  if (input.period === 'day') {
+    const candidates = [primaryTitle, raw.alternate_title]
+      .filter((value): value is string => typeof value === 'string')
+      .map((value) => value.trim())
+      .filter((value) => /\p{L}/u.test(value) && value.split(/\s+/u).length <= 4
+        && !/[.!?…\r\n]/u.test(value) && !/^(?:а я бы|хочется чего-нибудь|куда я)\s|\sс характером$/iu.test(value));
+    const recentTitles = new Set(recentReadings.map((reading) => reading.title.toLowerCase()));
+    title = candidates.find((value) => !recentTitles.has(value.toLowerCase()))
+      ?? candidates[0] ?? fallbackTitles.day;
+  }
   const closing = body ? secondaryText : '';
   const closingText = closing || 'none';
   const partiallyRecovered = incompleteOutput || parsed.recovered;

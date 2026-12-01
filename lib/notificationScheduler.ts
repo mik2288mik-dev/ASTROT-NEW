@@ -163,8 +163,16 @@ function plannerTick() {
   const due = (h: number, m: number) => hour > h || (hour === h && minute >= m);
   // «Карта дня» — контент на день, генерим раз в сутки утром по Москве (для пуша есть фолбэк).
   if (due(0, 5)) void runOnce('daily-card-generator', dateKey, () => generateDailyCards(new Date(), { limit: 250 }));
-  // Сериалы: держим запас серий на 10 дней вперёд. Только основной сервер (не relay OpenAI).
-  if (due(3, 20) && storyGenerationEnabled()) void runOnce('story-episodes', dateKey, () => ensureAllStoryBuffers());
+  // Retry an incomplete story buffer after a temporary provider or database error.
+  if (due(3, 20) && storyGenerationEnabled() && lastRun.get('story-episodes-complete') !== dateKey) {
+    const attempt = due(7, 20) ? 3 : due(5, 20) ? 2 : 1;
+    void runOnce('story-episodes', `${dateKey}:${attempt}`, async () => {
+      const series = await ensureAllStoryBuffers();
+      const failed = Object.keys(series).filter((id) => series[id] < 0);
+      if (failed.length) throw new Error(`Incomplete story buffers: ${failed.join(', ')}`);
+      lastRun.set('story-episodes-complete', dateKey);
+    });
+  }
 
   // ЕДИНЫЙ «катящийся» планировщик — каждые 30 минут, КРУГЛОСУТОЧНО. Предлагает весь дневной набор,
   // а КОГДА и ЧТО придёт конкретному юзеру решают ЛОКАЛЬНЫЕ окна (candidateAllowed): утро 8–12 —

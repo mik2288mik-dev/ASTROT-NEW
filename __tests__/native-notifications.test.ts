@@ -38,7 +38,7 @@ const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorag
 
 function seedSettings(patch: Partial<NativeNotificationSettings> = {}, accountId = 'account-a'): void {
   records.set(storageKey('settings', accountId), JSON.stringify({
-    enabled: true, mode: 'important', quietStart: '22:00', quietEnd: '09:00', ...patch,
+    enabled: true, ...patch,
   }));
 }
 function scheduledPlans(): NativeNotificationPlan[] {
@@ -96,11 +96,23 @@ afterEach(async () => {
 });
 
 describe('native notification permission and lifecycle boundaries', () => {
+  it('replaces former absence reminders with dates measured from the latest open', async () => {
+    await notifications.setNativeNotificationContext(account());
+    expect(localPlans().filter((plan) => plan.kind === 'return').map((plan) => plan.dayKey)).toEqual(['2026-09-08', '2026-09-12']);
+    mockNative.schedule.mockClear();
+    notifications.setNativeNotificationForeground(false);
+    jest.setSystemTime(new Date(2026, 8, 6, 12));
+    notifications.setNativeNotificationForeground(true);
+    await settle();
+    expect(localPlans().filter((plan) => plan.kind === 'return').map((plan) => plan.dayKey)).toEqual(['2026-09-09', '2026-09-13']);
+    expect(records.get(storageKey('last-visit'))).toBe(JSON.stringify('2026-09-06'));
+  });
+
   it('registers the custom Android bridge with notifications on by default, without asking for permission', async () => {
     await notifications.setNativeNotificationContext(account());
     expect(mockRegisterPlugin).toHaveBeenCalledWith('NeboNotifications');
     expect(mockNative.configure).toHaveBeenCalledWith(expect.objectContaining({
-      accountId: 'account-a', enabled: true, mode: 'daily', readDate: '',
+      accountId: 'account-a', enabled: true, quietEnd: '08:30', quietStart: '22:00', readDate: '',
     }));
     expect(mockNative.requestDisplayPermission).not.toHaveBeenCalled();
   });
@@ -114,7 +126,7 @@ describe('native notification permission and lifecycle boundaries', () => {
 
   it.each(['prompt', 'denied'] as const)('never prompts during automatic sync when permission is %s', async (state) => {
     permission = state;
-    seedSettings({ mode: 'daily' });
+    seedSettings();
     await notifications.setNativeNotificationContext(account());
     notifications.setNativeNotificationForeground(true);
     notifications.markNativeTodayRead('account-a');
@@ -134,7 +146,8 @@ describe('native notification permission and lifecycle boundaries', () => {
 
     await notifications.saveNativeNotificationSettings('account-a', { enabled: true }, true);
     expect(mockNative.requestDisplayPermission).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(records.get(storageKey('settings'))!)).toMatchObject({ enabled: true, mode: 'daily' });
+    expect((await notifications.getNativeNotificationSettings('account-a')).enabled).toBe(true);
+    expect(mockNative.schedule).toHaveBeenCalled();
     expect(mockNative.configure).toHaveBeenLastCalledWith(expect.objectContaining({ accountId: 'account-a', enabled: true }));
   });
 
@@ -147,9 +160,9 @@ describe('native notification permission and lifecycle boundaries', () => {
   });
 
   it('passes disabled configuration to native cancellation without a permission check or new schedule', async () => {
-    seedSettings({ mode: 'daily' });
+    seedSettings();
     await notifications.setNativeNotificationContext(account());
-    expect(localPlans().length).toBeGreaterThan(7);
+    expect(mockNative.schedule).toHaveBeenCalled();
     jest.clearAllMocks();
 
     await notifications.saveNativeNotificationSettings('account-a', { enabled: false });
@@ -160,7 +173,7 @@ describe('native notification permission and lifecycle boundaries', () => {
   });
 
   it('cancels native plans on logout', async () => {
-    seedSettings({ mode: 'daily' });
+    seedSettings();
     await notifications.setNativeNotificationContext(account());
     jest.clearAllMocks();
     await notifications.clearNativeNotifications();
@@ -177,7 +190,7 @@ describe('native notification permission and lifecycle boundaries', () => {
     const dialog = deferred<{ display: DisplayPermission }>();
     mockNative.requestDisplayPermission.mockReturnValue(dialog.promise);
     await notifications.setNativeNotificationContext(account());
-    const save = notifications.saveNativeNotificationSettings('account-a', { enabled: true, mode: 'daily' }, true)
+    const save = notifications.saveNativeNotificationSettings('account-a', { enabled: true }, true)
       .catch((error: unknown) => error);
     await settle();
     expect(mockNative.requestDisplayPermission).toHaveBeenCalledTimes(1);
@@ -231,7 +244,7 @@ describe('native notification result and reading rules', () => {
     notifications.notifyNativeResultReady('account-a', 'natal', 'chart-revision-1', true);
     await settle();
     expect(readyPlans()).toEqual([expect.objectContaining({
-      accountId: 'account-a', route: 'natal', kind: 'ready', title: 'Натальная карта готова',
+      accountId: 'account-a', route: 'natal', kind: 'ready', title: 'Твоя натальная карта готова',
     })]);
     jest.advanceTimersByTime(3000);
     notifications.notifyNativeResultReady('account-a', 'natal', 'chart-revision-1', true);
@@ -243,13 +256,13 @@ describe('native notification result and reading rules', () => {
     const configured = deferred<{ status: string }>();
     mockNative.configure.mockReturnValueOnce(configured.promise);
     notifications.setNativeNotificationForeground(false);
-    notifications.notifyNativeResultReady('account-a', 'today', 'slow-bridge-result', true);
+    notifications.notifyNativeResultReady('account-a', 'answer', 'slow-bridge-result', true);
     await settle();
     jest.advanceTimersByTime(5000);
     configured.resolve({ status: 'configured' });
     await settle();
     expect(readyPlans()).toHaveLength(1);
-    expect(readyPlans()[0]).toMatchObject({ accountId: 'account-a', route: 'today', kind: 'ready' });
+    expect(readyPlans()[0]).toMatchObject({ accountId: 'account-a', route: 'answer', kind: 'ready' });
     expect(readyPlans()[0].at).toBeGreaterThan(Date.now());
     expect(readyPlans()[0].at).toBeLessThan(readyPlans()[0].expiresAt);
   });
@@ -278,7 +291,7 @@ describe('native notification result and reading rules', () => {
 
   it('drops a pending ready notification when the app returns before delivery', async () => {
     notifications.setNativeNotificationForeground(false);
-    notifications.notifyNativeResultReady('account-a', 'today', 'result-1', true);
+    notifications.notifyNativeResultReady('account-a', 'natal', 'result-1', true);
     await settle();
     expect(readyPlans()).toHaveLength(1);
     jest.clearAllMocks();
@@ -300,7 +313,7 @@ describe('native notification result and reading rules', () => {
 
   it('stores the read day, passes it to Android and does not repeat the write', async () => {
     jest.setSystemTime(new Date(2026, 8, 5, 8, 30));
-    seedSettings({ mode: 'daily' });
+    seedSettings();
     await notifications.setNativeNotificationContext(account());
     jest.clearAllMocks();
     notifications.markNativeTodayRead('account-a');
@@ -326,7 +339,7 @@ describe('native notification result and reading rules', () => {
 });
 
 describe('native notification tap identity', () => {
-  it.each(['today', 'natal', 'horoscope', 'compatibility'] as const)('returns a valid %s tap only for the current account', async (route) => {
+  it.each(['today', 'natal', 'horoscope', 'compatibility', 'answer', 'friend:8'] as const)('returns a valid %s tap only for the current account', async (route) => {
     await notifications.setNativeNotificationContext(account());
     mockNative.consumeTap.mockResolvedValue({ accountId: 'account-a', route });
     await expect(notifications.consumeNativeNotificationTap('account-a')).resolves.toBe(route);
@@ -352,12 +365,9 @@ describe('native notification tap identity', () => {
 });
 
 describe('engagement extras', () => {
-  it('plans morning horoscope reminders without forcing the sign into every text', async () => {
-    seedSettings({ mode: 'daily' });
+  it('does not schedule a generic morning notification without a real forecast', async () => {
     await notifications.setNativeNotificationContext(account());
-    const morning = localPlans().filter((plan) => plan.kind === 'daily');
-    expect(morning.length).toBeGreaterThan(0);
-    expect(morning.filter((plan) => /Рыб/.test(`${plan.title} ${plan.body}`)).length).toBeLessThanOrEqual(1);
+    expect(localPlans().filter((plan) => plan.kind === 'daily')).toHaveLength(0);
   });
 
   it('registers the device for admin messages once a day and hands the cursor to Android', async () => {
@@ -386,7 +396,8 @@ describe('engagement extras', () => {
     await notifications.setNativeNotificationContext(account());
     await notifications.offerNativeNotificationsOnce('account-a');
     expect(mockNative.requestDisplayPermission).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(records.get(storageKey('settings'))!)).toMatchObject({ enabled: true, mode: 'daily' });
+    expect((await notifications.getNativeNotificationSettings('account-a')).enabled).toBe(true);
+    expect(mockNative.schedule).toHaveBeenCalled();
     await notifications.offerNativeNotificationsOnce('account-a');
     expect(mockNative.requestDisplayPermission).toHaveBeenCalledTimes(1);
   });

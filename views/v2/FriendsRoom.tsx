@@ -10,6 +10,7 @@ import { sunSignFromDate, getCompatScore } from '../../lib/synastry/compatScore'
 import { ZODIAC_KEYS } from '../../lib/zodiacKeys';
 import { buildLunarDays, type LunarDay } from '../../lib/lunarCalendar';
 import { cardOfTheDay } from '../../lib/tarot';
+import { getMoscowTodayKey } from '../../lib/date-utils';
 import {
   addFriend, deleteFriend, friendErrorText, inviteLink, loadFriends, loadMessages, postMessage, setNotifyMessages,
   type Friend, type FriendMessage, type FriendsState,
@@ -33,8 +34,9 @@ function dayLine(friendSign: string | null, moon: LunarDay | null): string | nul
 
 type Stage = { kind: 'list' } | { kind: 'add' } | { kind: 'profile'; friend: Friend } | { kind: 'chat'; friend: Friend };
 
-export function FriendsRoom({ profile, onBack, onRequestPremium, onOpenCompatibility }: {
+export function FriendsRoom({ profile, onBack, onRequestPremium, onOpenCompatibility, pushFriendId, onPushFriendHandled }: {
   profile: UserProfile; onBack: () => void; onRequestPremium: () => void; onOpenCompatibility: () => void;
+  pushFriendId?: string | null; onPushFriendHandled?: () => void;
 }) {
   const [state, setState] = useState<FriendsState | null>(null);
   const [error, setError] = useState('');
@@ -55,6 +57,13 @@ export function FriendsRoom({ profile, onBack, onRequestPremium, onOpenCompatibi
       setMoon(buildLunarDays(engine, new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())), 1)[0] ?? null);
     }).catch(() => undefined);
   }, [refresh]);
+
+  useEffect(() => {
+    if (!pushFriendId || !state) return;
+    const friend = state.friends.find((item) => item.id === pushFriendId);
+    if (friend) setStage({ kind: 'chat', friend });
+    onPushFriendHandled?.();
+  }, [pushFriendId, state, onPushFriendHandled]);
 
   const unreadTotal = state?.friends.reduce((sum, friend) => sum + friend.unread, 0) ?? 0;
   const back = () => {
@@ -228,7 +237,7 @@ function Chat({ friend, profile, onBack }: { friend: Friend; profile: UserProfil
   const lastId = useRef(0);
   const listRef = useRef<HTMLDivElement | null>(null);
   const first = friend.name.split(/\s+/)[0];
-  const todayKey = useMemo(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }, []);
+  const todayKey = getMoscowTodayKey();
 
   useEffect(() => {
     let active = true;

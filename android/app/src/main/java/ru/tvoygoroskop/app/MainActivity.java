@@ -48,7 +48,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onStart() {
-        NativeNotificationsPlugin.setForeground(true);
+        NativeNotificationsPlugin.setForeground(this, true);
         super.onStart();
         NativeDiagnosticsPlugin.mark(this, "activity_onStart");
     }
@@ -90,7 +90,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onStop() {
-        NativeNotificationsPlugin.setForeground(false);
+        NativeNotificationsPlugin.setForeground(this, false);
         NativeDiagnosticsPlugin.mark(this, "activity_onStop");
         super.onStop();
     }

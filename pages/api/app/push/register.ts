@@ -8,7 +8,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
   let userId: string;
   try {
-    userId = (await requireAppUser(req)).userId;
+    userId = (await requireAppUser(req, { allowGuest: true })).userId;
   } catch {
     return res.status(401).json({ error: 'APP_AUTH_REQUIRED' });
   }

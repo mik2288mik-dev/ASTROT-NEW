@@ -15,7 +15,7 @@ import { getArcana } from '../matrixArcana';
 import { computeMatrix, reduceToArcana } from '../matrixOfDestiny';
 import { buildNatalInterpretation } from '../natalInterpretation';
 import { drawRunes, runeOfTheDay } from '../runes';
-import { cardImage, cardOfTheDay, drawSpread, weekKeyOf } from '../tarot';
+import { cardImage, cardOfTheDay, drawSpread, tarotCardLabel, weekKeyOf } from '../tarot';
 import { LIFE_PATH, lifePathNumber, parseBirthDate, PERSONAL_YEAR, personalDayNumber, personalYearNumber, pythagorasSquare, SQUARE_CELLS, squareSummary } from '../numerology';
 import { buildBigThree, buildChartMoments, SIGN_NOMINATIVE_RU } from '../natalMoments';
 import type { NatalUnifiedReading } from '../natalReading/unifiedReading';
@@ -43,7 +43,7 @@ export type CanvasRealData = {
   personCredits?: number;
   posterCredits?: number;
   posterPreview?: string;
-  notif?: NativeNotificationSettings | null;
+  notif?: (NativeNotificationSettings & { permission: string }) | null;
   purchases?: string[][];
   friendCode?: string;
   friendLink?: string;
@@ -97,6 +97,11 @@ function chartFields(chart: NatalChartDataV2): Record<string, unknown> {
   };
 }
 
+export function buildCanvasDayCard(accountId: string) {
+  const card = cardOfTheDay(accountId, getMoscowTodayKey());
+  return { name: tarotCardLabel(card), short: card.name, keyword: card.keyword, meaning: card.day, img: cardImage(card) };
+}
+
 export function buildCanvasRealData(profile: UserProfile, chart: NatalChartData | null): CanvasRealData {
   const canonical = chart && isCanonicalNatalChart(chart) ? (chart as unknown as NatalChartDataV2) : null;
   const name = profile.name?.trim() || 'Ты';
@@ -114,10 +119,7 @@ export function buildCanvasRealData(profile: UserProfile, chart: NatalChartData 
       const now = new Date();
       return parts ? personalDayNumber(parts, now.getFullYear(), now.getMonth() + 1, now.getDate()) : undefined;
     })(),
-    dayCard: (() => {
-      const card = cardOfTheDay(String(profile.id ?? ''), getMoscowTodayKey());
-      return { name: `${card.roman} · ${card.name}`, short: card.name, keyword: card.keyword, meaning: card.day, img: cardImage(card) };
-    })(),
+    dayCard: buildCanvasDayCard(String(profile.id ?? '')),
     runeSlug: runeOfTheDay(String(profile.id ?? ''), getMoscowTodayKey()).slug,
     dayShort: new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' }),
     plusUntil: profile.premiumUntil ? new Date(profile.premiumUntil).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) : undefined,
@@ -173,7 +175,7 @@ export function buildCanvasToday(forecast: PersonalForecastPackage): Record<stri
   const noted = (list: string[] | undefined, other: string[]) => (list?.length ? list : other);
   return {
     dateLine: canvasDateLine(),
-    dayTitle: forecast.overview.title || firstSentence(forecast.overview.text),
+    dayTitle: forecast.overview.title?.trim() || (forecast.overview.text.trim() ? 'Личный гороскоп' : ''),
     condition: '',
     horoText: paragraphs.length > 1 ? paragraphs.slice(0, -1).join('\n\n') : forecast.overview.text,
     closing: paragraphs.length > 1 ? paragraphs[paragraphs.length - 1] : '',
@@ -310,7 +312,7 @@ export function buildCanvasOracle(openAccess: () => boolean) {
       markWeekUse('tarot');
       const [past, now, next] = drawSpread();
       return {
-        reading: [['Прошлое', `${past.roman} · ${past.name}`, past.past], ['Сейчас', `${now.roman} · ${now.name}`, now.now], ['Дальше', `${next.roman} · ${next.name}`, next.next]],
+        reading: [['Прошлое', tarotCardLabel(past), past.past], ['Сейчас', tarotCardLabel(now), now.now], ['Дальше', tarotCardLabel(next), next.next]],
         meaning: now.day,
         advice: next.advice,
         cards: [past, now, next].map((card) => ({ name: card.name, img: cardImage(card) })),

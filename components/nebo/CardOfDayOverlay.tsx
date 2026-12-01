@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
-import { TAROT_BACK, cardImage, type TarotCard } from '../../lib/tarot';
+import { TAROT_BACK, cardImage, tarotCardLabel, type TarotCard } from '../../lib/tarot';
 
 /**
  * «Карта дня» as on the canvas: three cards face down, the person picks one and it turns over.
@@ -9,13 +9,14 @@ import { TAROT_BACK, cardImage, type TarotCard } from '../../lib/tarot';
 export function CardOfDayOverlay({ card, onClose, onOpenTarot }: { card: TarotCard; onClose: (opened: boolean) => void; onOpenTarot?: () => void }) {
   const [picked, setPicked] = useState<number | null>(null);
   const [turned, setTurned] = useState(false);
+  const cardLabel = tarotCardLabel(card);
   const pick = (index: number) => {
     if (picked !== null) return;
     setPicked(index);
     window.setTimeout(() => setTurned(true), 420);
   };
   const share = async () => {
-    const text = `Моя карта дня в NEBO: ${card.roman} · ${card.name}. ${card.day}`;
+    const text = `Моя карта дня в NEBO: ${cardLabel}. ${card.day}`;
     try {
       if (navigator.share) await navigator.share({ text });
       else await navigator.clipboard.writeText(text);
@@ -26,7 +27,7 @@ export function CardOfDayOverlay({ card, onClose, onOpenTarot }: { card: TarotCa
     <div className="nebo-cod" role="dialog" aria-modal="true" aria-label="Карта дня">
       <button type="button" className="nebo-cod-close" onClick={() => onClose(turned)} aria-label="Закрыть"><X size={20} aria-hidden /></button>
       <p className="nebo-cod-kicker">Карта дня</p>
-      <h2>{turned ? `${card.roman} · ${card.name}` : 'Выбери свою карту'}</h2>
+      <h2>{turned ? cardLabel : 'Выбери свою карту'}</h2>
       {!turned ? (
         <div className="nebo-cod-fan">
           {[0, 1, 2].map((index) => (

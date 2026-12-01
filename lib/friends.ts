@@ -186,8 +186,10 @@ export async function sendMessage(input: { userId: string; senderName: string; f
   );
   const prefs = await pool.query('SELECT notify_messages FROM friend_prefs WHERE user_id = $1 AND friend_id = $2', [input.friendId, input.userId]);
   if (prefs.rows[0]?.notify_messages !== false) {
-    const title = `${input.senderName || 'Друг'} пишет тебе`.slice(0, 70);
-    const text = (kind === 'card' ? 'Поделился картой дня. Открой NEBO, чтобы посмотреть.' : body).slice(0, 240);
+    const sender = input.senderName || 'Друг';
+    const cardHeading = typeof input.payload?.kicker === 'string' ? input.payload.kicker.trim() : '';
+    const title = (kind === 'card' ? `${sender} · ${cardHeading || 'Карточка'}` : `${sender} · новое сообщение`).slice(0, 70);
+    const text = body.replace(/\s+/g, ' ').slice(0, 240);
     await createAppPushMessage({
       title, body: text, route: 'today', audience: 'user', target: input.friendId,
       sendAt: new Date(), expiresAt: new Date(Date.now() + 2 * 24 * 3_600_000),

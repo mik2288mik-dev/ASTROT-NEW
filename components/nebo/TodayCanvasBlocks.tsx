@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { ForecastSection } from '../../lib/personalForecastContract';
 import { buildLunarDays, phaseName, SIGNS_IN, type LunarDay } from '../../lib/lunarCalendar';
 import { cardImage, cardOfTheDay } from '../../lib/tarot';
+import { getMoscowTodayKey } from '../../lib/date-utils';
 import { runeOfTheDay } from '../../lib/runes';
 import { parseBirthDate, personalDayNumber } from '../../lib/numerology';
 
@@ -90,11 +91,12 @@ export function TodayTiles({ userId, birthDate, onOpenMoon, onOpenTarot, onOpenN
   const [moon, setMoon] = useState<LunarDay | null>(null);
   const today = useMemo(() => new Date(), []);
   const dayKey = dayKeyOf(today);
-  const card = useMemo(() => cardOfTheDay(userId, dayKey), [userId, dayKey]);
+  const tarotDayKey = getMoscowTodayKey(today);
+  const card = useMemo(() => cardOfTheDay(userId, tarotDayKey), [userId, tarotDayKey]);
   const rune = useMemo(() => runeOfTheDay(userId, dayKey), [userId, dayKey]);
   const birth = useMemo(() => parseBirthDate(birthDate), [birthDate]);
   const dayNumber = birth ? personalDayNumber(birth, today.getFullYear(), today.getMonth() + 1, today.getDate()) : null;
-  const cardSeenKey = `nebo.today.card.v1:${userId}:${dayKey}`;
+  const cardSeenKey = `nebo.today.card.v1:${userId}:${tarotDayKey}`;
   const [cardSeen, setCardSeen] = useState(false);
 
   useEffect(() => {

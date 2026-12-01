@@ -5,7 +5,7 @@ import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
 import {
     clearNativeNotifications, consumeNativeNotificationTap, listenNativeNotificationTap,
-    markNativeTodayRead, nativeNotificationsAvailable, notifyNativeResultReady, answerNativeNotificationsOffer, shouldOfferNativeNotifications,
+    markNativeTodayRead, nativeNotificationsAvailable, notifyNativeResultReady, offerNativeNotificationsOnce,
     setNativeNotificationContext, setNativeNotificationForeground,
 } from './services/nativeNotifications';
 import { UserProfile, NatalChartData, ViewState } from './types';
@@ -45,11 +45,12 @@ import { resolveStartParamRoute } from './lib/notificationDeepLink';
 import { Dashboard } from './views/Dashboard';
 import { PromoBanner } from './components/PromoBanner';
 import { AppEntryAnnouncement } from './components/AppEntryAnnouncement';
+import { AppPromoPopup } from './components/AppPromoPopup';
 import { CoachMarks } from './components/nebo/CoachMarks';
 import { AppErrorBoundary } from './components/nebo/AppErrorBoundary';
 import { applyTheme, watchSystemTheme } from './lib/theme';
 import { PlusWelcome } from './components/nebo/PlusWelcome';
-import { NotifyOffer, OfflineNotice } from './components/nebo/SoftPops';
+import { OfflineNotice } from './components/nebo/SoftPops';
 import { addFriend, rememberInviteFromUrl, takePendingInvite } from './services/friendsService';
 import { AndroidUpdatePrompt } from './components/AndroidUpdatePrompt';
 import { useAndroidUpdateGate } from './services/useAndroidUpdateGate';
@@ -99,6 +100,12 @@ import {
     markAppEntryAnnouncementSeen,
 } from './services/appEntryAnnouncementService';
 import type { AppEntryAnnouncement as AppEntryAnnouncementData } from './lib/appEntryAnnouncement';
+import {
+    loadAppPromoPopup,
+    markAppPromoPopupSeen,
+    shouldShowAppPromoPopup,
+} from './services/appPromoPopupService';
+import { DEMO_PROMO_POPUP, type AppPromoPopup as AppPromoPopupData } from './lib/appPromoPopup';
 import { installTelegramFullscreenGuard } from './lib/telegramFullscreen';
 import { applyTelegramSafeAreaCssVars, subscribeTelegramContentSafeAreaChanges } from './lib/telegramSafeAreaInsets';
 import { useSwipeBack } from './lib/useSwipeBack';
@@ -396,6 +403,7 @@ const AppContent: React.FC<{ androidUpdate: ReturnType<typeof useAndroidUpdateGa
     useEffect(() => { adoptAccountLanguage(accountProfile?.language); }, [accountProfile?.language]);
     const [nativeActive, setNativeActive] = useState(true);
     const [nativeTapVersion, setNativeTapVersion] = useState(0);
+    const [nativeDayCardVersion, setNativeDayCardVersion] = useState(0);
     const [nativeReadyDay, setNativeReadyDay] = useState<{ accountId: string; periodKey: string } | null>(null);
     const [chartData, setChartData] = useState<NatalChartData | null>(null);
     const [chartLoadState, setChartLoadState] = useState<ChartLoadState>('idle');
@@ -409,6 +417,7 @@ const AppContent: React.FC<{ androidUpdate: ReturnType<typeof useAndroidUpdateGa
     const [startupRetryNonce, setStartupRetryNonce] = useState(0);
     const [authSessionMode, setAuthSessionModeState] = useState<AuthSessionMode>('automatic');
     const [authGateMessage, setAuthGateMessage] = useState<string | null>(null);
+    const [pushFriendId, setPushFriendId] = useState<string | null>(null);
     const [view, setViewState] = useState<ViewState>('onboarding');
     const ambient = useAmbientState();
     const setView = useCallback((nextView: ViewState) => {
@@ -454,7 +463,6 @@ const AppContent: React.FC<{ androidUpdate: ReturnType<typeof useAndroidUpdateGa
     const [firstValueReached, setFirstValueReached] = useState(false);
     const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
     const [plusWelcomeOpen, setPlusWelcomeOpen] = useState(false);
-    const [notifyOfferOpen, setNotifyOfferOpen] = useState(false);
     const [offline, setOffline] = useState(false);
     useEffect(() => {
         const goOffline = () => setOffline(true);
@@ -471,6 +479,7 @@ const AppContent: React.FC<{ androidUpdate: ReturnType<typeof useAndroidUpdateGa
         void addFriend(code).then(() => { navigateTo('friends'); }).catch(() => undefined);
     }, [profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
     const [appEntryAnnouncement, setAppEntryAnnouncement] = useState<AppEntryAnnouncementData | null>(null);
+    const [appPromoPopup, setAppPromoPopup] = useState<AppPromoPopupData | null>(null);
     const [synastryPrefill, setSynastryPrefill] = useState<SynastryPrefill>(null);
     const [chartsReturnView, setChartsReturnView] = useState<ViewState>('settings');
     const [chartReturnView, setChartReturnView] = useState<ViewState>('dashboard');
@@ -546,6 +555,40 @@ const AppContent: React.FC<{ androidUpdate: ReturnType<typeof useAndroidUpdateGa
         if (appEntryAnnouncement) markAppEntryAnnouncementSeen(appEntryAnnouncement);
         setAppEntryAnnouncement(null);
     }, [appEntryAnnouncement]);
+
+    useEffect(() => {
+        if (typeof window === 'undefined') return undefined;
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('promoPreview') === '1') {
+            setAppPromoPopup(DEMO_PROMO_POPUP);
+            return undefined;
+        }
+        if (loading || !profile?.id || view !== 'dashboard') return undefined;
+        let cancelled = false;
+        void loadAppPromoPopup()
+            .then((popup) => {
+                if (cancelled || !popup || !shouldShowAppPromoPopup(popup)) return;
+                setAppPromoPopup(popup);
+            })
+            .catch(() => undefined);
+        return () => { cancelled = true; };
+    }, [loading, profile?.id, view]);
+
+    const closeAppPromoPopup = useCallback(() => {
+        if (appPromoPopup && appPromoPopup.id !== DEMO_PROMO_POPUP.id) markAppPromoPopupSeen(appPromoPopup);
+        setAppPromoPopup(null);
+    }, [appPromoPopup]);
+
+    const handleAppPromoAction = useCallback((popup: AppPromoPopupData) => {
+        if (popup.id !== DEMO_PROMO_POPUP.id) markAppPromoPopupSeen(popup);
+        setAppPromoPopup(null);
+        if (popup.ctaAction === 'shop' || popup.ctaAction === 'plus') {
+            setPaywallContext(createPaywallContextFromRequest({
+                source: popup.ctaAction === 'shop' ? 'promo_popup_shop' : 'promo_popup_plus',
+                currentView: viewRef.current,
+            }));
+        }
+    }, [setPaywallContext]);
 
     useEffect(() => {
         const userId = profile?.id ? String(profile.id) : '';
@@ -809,7 +852,7 @@ const AppContent: React.FC<{ androidUpdate: ReturnType<typeof useAndroidUpdateGa
         if (flow === 'pay') void requestPremium('canvas');
         if (flow === 'synastry') openSynastryFromHome();
         if (flow === 'ask') openBottomNatal();
-        if (['friends', 'moon', 'tarot', 'runes', 'services', 'settings', 'charts'].includes(flow)) navigateTo(flow as ViewState);
+        if (['friends', 'moon', 'tarot', 'runes', 'services', 'settings', 'charts', 'stories', 'mood'].includes(flow)) navigateTo(flow as ViewState);
         if (flow === 'week' || flow === 'month') setDashboardPeriod(flow);
         window.setTimeout(() => { classicReturnArmed.current = true; }, 1500);
         if (flow === 'logout' || flow === 'delete') {
@@ -2490,7 +2533,7 @@ const AppContent: React.FC<{ androidUpdate: ReturnType<typeof useAndroidUpdateGa
         }
         void setNativeNotificationContext({
             accountId: String(profile.id), language: profile.language === 'en' ? 'en' : 'ru', isSetup: !!profile.isSetup,
-            name: profile.name, birthDate: profile.birthDate, selectedSign: profile.selectedZodiacSign,
+            name: profile.name, birthDate: profile.birthDate, selectedSign: profile.selectedZodiacSign, forecastProfile: profile,
         });
     }, [loading, profile?.id, profile?.language, profile?.isSetup, profile?.name, profile?.birthDate, profile?.selectedZodiacSign, authSessionMode]);
 
@@ -2533,6 +2576,13 @@ const AppContent: React.FC<{ androidUpdate: ReturnType<typeof useAndroidUpdateGa
             else if (route === 'horoscope') openBottomZodiac();
             else if (route === 'mood') navigateTo('mood');
             else if (route === 'stories') navigateTo('stories');
+            else if (route === 'day-card') {
+                openOnNextEntry('nebo.open.tarot', 'day');
+                setNativeDayCardVersion((version) => version + 1);
+                navigateTo('tarot');
+            }
+            else if (route === 'answer') { openBottomNatal(); setNatalQuestionRequest(Date.now()); }
+            else if (route.startsWith('friend:')) { setPushFriendId(route.slice('friend:'.length)); navigateTo('friends'); }
             else openSynastryFromHome();
         });
     }, [loading, profile?.id, profile?.legalAcknowledgements, authSessionMode, nativeActive, nativeTapVersion, openBottomToday, openBottomNatal, openBottomZodiac, openSynastryFromHome, setPaywallContext, navigateTo]);
@@ -2543,13 +2593,7 @@ const AppContent: React.FC<{ androidUpdate: ReturnType<typeof useAndroidUpdateGa
             || requiresExplicitAuthentication(authSessionMode)
             || !legalAcknowledgementGateContract.hasAcceptedEveryDocument(profile.legalAcknowledgements || null)) return;
         const accountId = String(profile.id);
-        // The soft question from the canvas comes first; Android asks for its permission only after «Да».
-        // It waits until the first-visit hints on Today are done.
-        const timer = window.setTimeout(() => {
-            let hintsDone = false;
-            try { hintsDone = window.localStorage.getItem('nebo.coach.v1:dashboard') === '1'; } catch { hintsDone = true; }
-            if (hintsDone && shouldOfferNativeNotifications(accountId)) setNotifyOfferOpen(true);
-        }, 4000);
+        const timer = window.setTimeout(() => void offerNativeNotificationsOnce(accountId), 4000);
         return () => window.clearTimeout(timer);
     }, [loading, profile?.id, profile?.isSetup, profile?.legalAcknowledgements, nativeActive, view, paywallContext, navigationSheet, authSessionMode]);
 
@@ -2873,6 +2917,8 @@ const AppContent: React.FC<{ androidUpdate: ReturnType<typeof useAndroidUpdateGa
                     <div className="lumia-main-scroll lumia-bottom-tab-scroll scrollbar-hide" ref={appScrollRef}>
                         <FriendsRoom
                             profile={profile}
+                            pushFriendId={pushFriendId}
+                            onPushFriendHandled={() => setPushFriendId(null)}
                             onBack={() => { void handleBack(); }}
                             onRequestPremium={openServiceStore}
                             onOpenCompatibility={() => navigateTo('synastry')}
@@ -2895,7 +2941,7 @@ const AppContent: React.FC<{ androidUpdate: ReturnType<typeof useAndroidUpdateGa
                         {view === 'numbers' ? (
                             <NumerologyRoom profile={profile} onOpenSegment={openMyChartSegment} onRequestPremium={() => { void requestPremium('esoterica', { placement: 'today', featureKey: 'personal_daily_full', triggerType: 'locked_feature', returnView: 'numbers' }); }} />
                         ) : view === 'tarot' ? (
-                            <TarotRoom profile={profile} onOpenSegment={openMyChartSegment} onRequestPremium={() => { void requestPremium('esoterica', { placement: 'today', featureKey: 'personal_daily_full', triggerType: 'locked_feature', returnView: 'tarot' }); }} />
+                            <TarotRoom key={nativeDayCardVersion} profile={profile} onOpenSegment={openMyChartSegment} onRequestPremium={() => { void requestPremium('esoterica', { placement: 'today', featureKey: 'personal_daily_full', triggerType: 'locked_feature', returnView: 'tarot' }); }} />
                         ) : (
                             <RunesRoom profile={profile} onOpenSegment={openMyChartSegment} onRequestPremium={() => { void requestPremium('esoterica', { placement: 'today', featureKey: 'personal_daily_full', triggerType: 'locked_feature', returnView: 'runes' }); }} />
                         )}
@@ -3133,11 +3179,14 @@ const AppContent: React.FC<{ androidUpdate: ReturnType<typeof useAndroidUpdateGa
                 />
             ) : null}
 
-            {notifyOfferOpen && profile ? (
-                <NotifyOffer
-                    onAnswer={(accept) => { setNotifyOfferOpen(false); void answerNativeNotificationsOffer(String(profile.id), accept); }}
+            {!paywallContext && !navigationSheet && !androidUpdate.promptOpen && !appEntryAnnouncement ? (
+                <AppPromoPopup
+                    popup={appPromoPopup}
+                    onAction={handleAppPromoAction}
+                    onClose={closeAppPromoPopup}
                 />
             ) : null}
+
             {offline ? <OfflineNotice onClose={() => setOffline(false)} /> : null}
             {plusWelcomeOpen && profile ? <PlusWelcome name={profile.name?.trim() || 'Ты'} onClose={() => setPlusWelcomeOpen(false)} /> : null}
             <CoachMarks view={view} enabled={Boolean(profile) && !paywallContext && !navigationSheet && !androidUpdate.promptOpen && !appEntryAnnouncement} />

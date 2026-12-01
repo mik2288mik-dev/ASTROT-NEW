@@ -49,9 +49,9 @@ function fakePool() {
       const found = [...gifts.entries()].find(([, gift]) => gift.invoice === params[0]);
       return { rows: found ? [{ code: found[0] }] : [] };
     }
-    if (text.startsWith('SELECT eso_until, spread_credits')) {
+    if (text.startsWith('SELECT eso_until, season_ahead_until, spread_credits')) {
       const current = state.get(params[0]);
-      return { rows: current ? [{ eso_until: current.eso ? new Date(current.eso) : null, spread_credits: current.spreads }] : [] };
+      return { rows: current ? [{ eso_until: current.eso ? new Date(current.eso) : null, season_ahead_until: null, spread_credits: current.spreads }] : [] };
     }
     if (text.startsWith('SELECT code, months, redeemed_at, created_at FROM plus_gift_codes')) {
       return { rows: [...gifts.entries()].filter(([, gift]) => gift.buyer === params[0]).map(([code, gift]) => ({ code, months: gift.months, redeemed_at: gift.redeemedBy ? new Date() : null, created_at: new Date() })) };
@@ -73,15 +73,25 @@ function fakePool() {
 
 describe('one-time products', () => {
   it('sells only products whose feature exists, with what the console says', () => {
-    expect(Object.keys(ONE_TIME_PRODUCTS).sort()).toEqual(['eso_year', 'gift_plus_12m', 'gift_plus_1m', 'gift_plus_3m', 'natal_full', 'person_reading', 'poster_sky', 'questions_10', 'spread_one', 'tips_149', 'year_ahead']);
-    expect(ONE_TIME_PRODUCTS.natal_full.priceRub).toBe(490);
-    expect(ONE_TIME_PRODUCTS.year_ahead.priceRub).toBe(690);
-    expect(ONE_TIME_PRODUCTS.questions_10.priceRub).toBe(390);
-    expect(ONE_TIME_PRODUCTS.person_reading.priceRub).toBe(290);
-    expect(ONE_TIME_PRODUCTS.poster_sky.priceRub).toBe(249);
+    expect(Object.keys(ONE_TIME_PRODUCTS).sort()).toEqual([
+      'eso_month', 'eso_year', 'gift_plus_12m', 'gift_plus_1m', 'gift_plus_3m',
+      'natal_full', 'person_reading', 'poster_sky', 'questions_10', 'questions_3',
+      'season_ahead', 'spread_3', 'spread_one', 'tips_149', 'year_ahead',
+    ]);
+    expect(ONE_TIME_PRODUCTS.natal_full.priceRub).toBe(99);
+    expect(ONE_TIME_PRODUCTS.year_ahead.priceRub).toBe(299);
+    expect(ONE_TIME_PRODUCTS.season_ahead.priceRub).toBe(99);
+    expect(ONE_TIME_PRODUCTS.eso_month.priceRub).toBe(49);
+    expect(ONE_TIME_PRODUCTS.spread_3.priceRub).toBe(49);
+    expect(ONE_TIME_PRODUCTS.questions_3.priceRub).toBe(49);
+    expect(ONE_TIME_PRODUCTS.person_reading.priceRub).toBe(49);
+    expect(ONE_TIME_PRODUCTS.poster_sky.priceRub).toBe(49);
+    expect(ONE_TIME_PRODUCTS.tips_149.priceRub).toBe(49);
     expect(ONE_TIME_PRODUCTS.eso_year.consumable).toBe(false);
     expect(ONE_TIME_PRODUCTS.gift_plus_12m.priceRub).toBe(2999);
     expect(isOneTimeProductId('natal_full')).toBe(true);
+    expect(isOneTimeProductId('eso_month')).toBe(true);
+    expect(isOneTimeProductId('season_ahead')).toBe(true);
     expect(isOneTimeProductId('unknown_product')).toBe(false);
     expect(hasEsoAccess({ esoUntil: new Date(Date.now() + 1000).toISOString(), spreadCredits: 0, giftCodes: [] })).toBe(true);
     expect(hasEsoAccess({ esoUntil: new Date(Date.now() - 1000).toISOString(), spreadCredits: 0, giftCodes: [] })).toBe(false);

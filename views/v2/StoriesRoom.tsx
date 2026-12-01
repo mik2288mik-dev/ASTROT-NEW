@@ -6,10 +6,10 @@ import { AssetSlot } from '../../components/lumia-ui/AssetSlot';
 import { lumiaSelectionHaptic } from '../../lib/haptics';
 import { useScreenBack } from '../../lib/useScreenBack';
 import { STORY_GENRE_LABELS } from '../../lib/stories/series';
+import { noteNativeStoryRead } from '../../services/nativeNotifications';
 import { FREE_STORY_EPISODES, isFreeStorySeries } from '../../lib/stories/access';
 import { loadEpisode, loadStories, type StoriesOverview, type StoryEpisode, type StorySeriesSummary } from '../../services/storiesService';
 import { loadFeatureState, peekFeatureState, saveFeatureState } from '../../services/featureStateService';
-import { noteNativeStoryRead } from '../../services/nativeNotifications';
 import { VideoBackground } from '../../components/lumia-ui/VideoBackground';
 import type { VideoBackgroundId } from '../../lib/videoBackgrounds';
 import { StoryInlineScene } from '../../components/lumia-ui/StoryInlineScene';
@@ -85,7 +85,7 @@ export function StoriesRoom({ profile, onBack, onRequestPremium }: StoriesRoomPr
       const mark: ReadMark = { number: Math.max(number, (marks[`read:${seriesId}`] as ReadMark | undefined)?.number ?? 0), at: new Date().toISOString() };
       setMarks((current) => ({ ...current, [`read:${seriesId}`]: mark }));
       void saveFeatureState(userId, 'stories', `read:${seriesId}`, mark);
-      noteNativeStoryRead(userId);
+      noteNativeStoryRead(userId, seriesId, mark.number);
       if (unlock) refresh();
     } catch (cause) {
       const code = (cause as { code?: string }).code;

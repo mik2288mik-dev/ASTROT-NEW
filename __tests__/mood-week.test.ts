@@ -56,7 +56,7 @@ describe('«Неделя настроения»', () => {
     expect(buildMoodReport(week({}), {}, 'ru').summary).toContain('отчёт пустой');
   });
 
-  it('puts two mood reminders instead of the usual ones, inside the daily limit', () => {
+  it('puts one daytime reminder into each active mood week day', () => {
     const plan = planNativeNotifications({
       accountId: '42', language: 'ru', isSetup: true,
       settings: { ...DEFAULT_NATIVE_NOTIFICATION_SETTINGS, enabled: true },
@@ -67,14 +67,14 @@ describe('«Неделя настроения»', () => {
     plan.forEach((item) => byDay.set(item.dayKey, [...(byDay.get(item.dayKey) ?? []), item]));
     for (const day of ['2026-10-06', '2026-10-07', '2026-10-08']) {
       const items = byDay.get(day) ?? [];
-      expect(items.filter((item) => item.kind === 'mood')).toHaveLength(2);
-      expect(items.filter((item) => item.kind === 'daily' || item.kind === 'invite')).toHaveLength(0);
+      expect(items.filter((item) => item.kind === 'mood')).toHaveLength(1);
+      expect(items.filter((item) => item.kind === 'daily')).toHaveLength(0);
       expect(items.length).toBeLessThanOrEqual(3);
     }
     const mood = plan.filter((item) => item.kind === 'mood');
     expect(mood.every((item) => item.route === 'mood')).toBe(true);
     expect(mood.every((item) => item.dayKey <= '2026-10-11')).toBe(true);
-    expect(new Date(mood[1].at).getHours()).toBe(10);
+    expect(mood.every((item) => new Date(item.at).getHours() === 10)).toBe(true);
   });
 
   it('teaches the installed notification receiver the new kind and route', () => {

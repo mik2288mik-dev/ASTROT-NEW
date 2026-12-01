@@ -52,18 +52,21 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
     private static final int POLL_REQUEST_CODE = 61999;
     private static final long POLL_INTERVAL_MS = 2L * 60 * 60 * 1000;
     private static final int MAX_ENTRIES = 32;
-    private static final int MAX_PER_DAY = 3;
+    private static final int MAX_PER_DAY = 2;
     private static final String NOTIFICATION_TAG = "nebo_local";
     private static final String EXTRA_KIND = "nebo_notification_kind";
     private static final String EXTRA_DAY_KEY = "nebo_notification_day_key";
     private static final String PENDING = "pending";
+    private static final int PLAN_VERSION = 2;
     private static final Object LOCK = new Object();
     private static final long HORIZON_MS = 16L * 24 * 60 * 60 * 1000;
-    private static final long WINDOW_MS = 15L * 60 * 1000;
     private static final long MIN_INTERVAL_MS = 3L * 60 * 60 * 1000;
     private static volatile boolean foreground;
 
-    public static void setForeground(boolean value) {
+    public static void setForeground(Context context, boolean value) {
+        if (value || foreground) {
+            preferences(context).edit().putString("lastForegroundDay", localDate(System.currentTimeMillis())).apply();
+        }
         foreground = value;
     }
 
@@ -77,13 +80,14 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
 
     static boolean validRoute(String value) {
         return "today".equals(value) || "natal".equals(value) || "horoscope".equals(value) || "compatibility".equals(value)
-            || "mood".equals(value) || "stories".equals(value);
+            || "mood".equals(value) || "stories".equals(value) || "answer".equals(value) || "day-card".equals(value)
+            || (value != null && value.matches("friend:-?[0-9]{1,20}"));
     }
 
     private static boolean validKind(String value) {
-        return "daily".equals(value) || "ready".equals(value) || "invite".equals(value) || "comeback".equals(value)
+        return "daily".equals(value) || "ready".equals(value)
             || "holiday".equals(value) || "birthday".equals(value) || "season".equals(value) || "sky".equals(value)
-            || "mood".equals(value) || "story".equals(value);
+            || "mood".equals(value) || "story".equals(value) || "return".equals(value);
     }
 
     static boolean hasRuntimePermission(Context context) {
@@ -92,13 +96,7 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
     }
 
     private static boolean canDisplay(Context context) {
-        if (!hasRuntimePermission(context) || !NotificationManagerCompat.from(context).areNotificationsEnabled()) return false;
-        if (Build.VERSION.SDK_INT >= 26) {
-            NotificationManager manager = context.getSystemService(NotificationManager.class);
-            NotificationChannel channel = manager == null ? null : manager.getNotificationChannel(CHANNEL_ID);
-            if (channel != null && channel.getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
-        }
-        return true;
+        return hasRuntimePermission(context) && NotificationManagerCompat.from(context).areNotificationsEnabled();
     }
 
     static String permissionState(Context context) {
@@ -143,11 +141,15 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
             SharedPreferences prefs = preferences(context);
             boolean readDateChanged = !readDate.equals(prefs.getString("readDate", ""));
             boolean accountChanged = !accountId.equals(prefs.getString("accountId", ""));
-            if (accountChanged || !enabled) cancelOwned(context, prefs);
+            if (accountChanged || !enabled || prefs.getInt("planVersion", 0) != PLAN_VERSION) {
+                cancelOwned(context, prefs);
+            }
+            if (accountChanged || !enabled) cancelPoll(context);
             // Рассылки прошлого аккаунта не должны прийти новому: токен выдаётся заново из JS.
-            if (accountChanged) prefs.edit().remove("inboxToken").remove("inboxBase").remove("inboxCursor").commit();
+            if (accountChanged) prefs.edit().remove("inboxToken").remove("inboxBase").remove("inboxCursor").remove("inboxShown").commit();
             boolean stored = prefs.edit().putString("accountId", accountId).putBoolean("enabled", enabled)
-                .putString("quietStart", quietStart).putString("quietEnd", quietEnd).putString("readDate", readDate).commit();
+                .putString("quietStart", quietStart).putString("quietEnd", quietEnd).putString("readDate", readDate)
+                .putInt("planVersion", PLAN_VERSION).commit();
             if (stored && readDateChanged && !readDate.isEmpty()) dismissReadDaily(context, accountId, readDate);
             return stored ? "configured" : "unavailable";
         }
@@ -157,7 +159,7 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
         synchronized (LOCK) {
             SharedPreferences prefs = preferences(context);
             prefs.edit().putBoolean("enabled", false).putString("accountId", "").putString("readDate", "")
-                .remove("inboxToken").remove("inboxBase").remove("inboxCursor").commit();
+                .remove("inboxToken").remove("inboxBase").remove("inboxCursor").remove("inboxShown").commit();
             cancelOwned(context, prefs);
             cancelPoll(context);
         }
@@ -195,10 +197,16 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
                         || !plainText(title, 70) || !plainText(body, 180) || !validDate(dayKey)
                         || !validKind(kind) || !validRoute(route)) return "invalid";
                     // Rebuild from the allowlist; arbitrary JS fields never enter persistent storage.
-                    entries.put(new JSONObject().put("id", id).put("title", title).put("body", body)
+                    JSONObject entry = new JSONObject().put("id", id).put("title", title).put("body", body)
                         .put("at", at).put("expiresAt", expiresAt).put("accountId", account)
                         .put("kind", kind).put("dayKey", dayKey).put("route", route)
-                        .put("generation", UUID.randomUUID().toString()));
+                        .put("generation", UUID.randomUUID().toString());
+                    if ("return".equals(kind)) {
+                        String lastVisitDay = string(item, "lastVisitDay");
+                        if (!validDate(lastVisitDay) || lastVisitDay.compareTo(dayKey) >= 0) return "invalid";
+                        entry.put("lastVisitDay", lastVisitDay);
+                    }
+                    entries.put(entry);
                 }
                 cancelPending(context, prefs);
                 if (!prefs.edit().putString(PENDING, entries.toString()).commit()) return "unavailable";
@@ -246,7 +254,7 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
             .putExtra("id", id).putExtra("generation", entry.getString("generation"));
         PendingIntent alarm = PendingIntent.getBroadcast(context, id, intent,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        alarms.setWindow(AlarmManager.RTC_WAKEUP, entry.getLong("at"), WINDOW_MS, alarm);
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, entry.getLong("at"), alarm);
     }
 
     private static void cancelPending(Context context, SharedPreferences prefs) {
@@ -306,7 +314,8 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
             try {
                 if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
                     restoreFuture(context);
-                    if (!preferences(context).getString("inboxToken", "").isEmpty()) schedulePoll(context);
+                    SharedPreferences prefs = preferences(context);
+                    if (prefs.getBoolean("enabled", false) && !prefs.getString("inboxToken", "").isEmpty()) schedulePoll(context);
                 }
                 else if (ACTION_DELIVER.equals(intent.getAction())) {
                     deliver(context, intent.getIntExtra("id", -1), intent.getStringExtra("generation"));
@@ -319,7 +328,8 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
 
     private static void restoreFuture(Context context) throws JSONException {
         SharedPreferences prefs = preferences(context);
-        if (!prefs.getBoolean("enabled", false) || !canDisplay(context)) {
+        if (!prefs.getBoolean("enabled", false) || !canDisplay(context)
+            || prefs.getInt("planVersion", 0) != PLAN_VERSION) {
             cancelOwned(context, prefs);
             return;
         }
@@ -340,6 +350,10 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
 
     private static void deliver(Context context, int id, String generation) throws JSONException {
         SharedPreferences prefs = preferences(context);
+        if (prefs.getInt("planVersion", 0) != PLAN_VERSION) {
+            cancelOwned(context, prefs);
+            return;
+        }
         JSONArray entries = pending(prefs);
         JSONArray retained = new JSONArray();
         JSONObject entry = null;
@@ -353,7 +367,8 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
         Calendar calendar = Calendar.getInstance();
         calendar.setTimeInMillis(now);
         String today = localDate(now);
-        boolean daily = "daily".equals(entry.getString("kind"));
+        String kind = entry.getString("kind");
+        String dayKey = entry.getString("dayKey");
         long lastSentAt = prefs.getLong("lastSentAt", 0);
         int sentToday = today.equals(prefs.getString("lastSentDate", "")) ? prefs.getInt("sentCount", 1) : 0;
         if (!prefs.getBoolean("enabled", false) || foreground || !canDisplay(context)
@@ -361,13 +376,13 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
             || now < entry.getLong("at") || now >= entry.getLong("expiresAt") || quiet(prefs, calendar)
             || sentToday >= MAX_PER_DAY
             || (lastSentAt > 0 && now - lastSentAt < MIN_INTERVAL_MS)
-            || (daily && (!today.equals(entry.getString("dayKey"))
-                || entry.getString("dayKey").equals(prefs.getString("readDate", ""))
-                || calendar.get(Calendar.HOUR_OF_DAY) < 9 || calendar.get(Calendar.HOUR_OF_DAY) >= 21))) return;
+            || ("daily".equals(kind) && (!today.equals(dayKey) || dayKey.equals(prefs.getString("readDate", ""))))
+            || ("return".equals(kind) && (!today.equals(dayKey)
+                || prefs.getString("lastForegroundDay", "").compareTo(entry.getString("lastVisitDay")) > 0))) return;
 
         Bundle metadata = new Bundle();
-        metadata.putString(EXTRA_KIND, entry.getString("kind"));
-        metadata.putString(EXTRA_DAY_KEY, entry.getString("dayKey"));
+        metadata.putString(EXTRA_KIND, kind);
+        metadata.putString(EXTRA_DAY_KEY, dayKey);
         metadata.putString(EXTRA_ACCOUNT, entry.getString("accountId"));
         if (!show(context, CHANNEL_ID, id, entry.getString("title"), entry.getString("body"), entry.getString("route"),
             entry.getString("accountId"), metadata, entry.getLong("expiresAt") - now)) return;
@@ -386,6 +401,8 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
             channel.enableVibration(false);
             channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
             manager.createNotificationChannel(channel);
+            NotificationChannel actual = manager.getNotificationChannel(channelId);
+            if (actual != null && actual.getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
         }
         Intent launch = new Intent(context, MainActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -410,9 +427,12 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
             || token == null || !token.matches("^[a-f0-9]{48}$") || cursor < 0) return "invalid";
         synchronized (LOCK) {
             SharedPreferences prefs = preferences(context);
-            long stored = token.equals(prefs.getString("inboxToken", "")) ? prefs.getLong("inboxCursor", 0) : 0;
-            boolean saved = prefs.edit().putString("inboxBase", baseUrl).putString("inboxToken", token)
-                .putLong("inboxCursor", Math.max(stored, cursor)).commit();
+            boolean sameDevice = token.equals(prefs.getString("inboxToken", ""));
+            long stored = sameDevice ? prefs.getLong("inboxCursor", 0) : 0;
+            SharedPreferences.Editor editor = prefs.edit().putString("inboxBase", baseUrl).putString("inboxToken", token)
+                .putLong("inboxCursor", Math.max(stored, cursor));
+            if (!sameDevice) editor.remove("inboxShown");
+            boolean saved = editor.commit();
             if (!saved) return "unavailable";
             schedulePoll(context);
             return "configured";
@@ -426,9 +446,9 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
 
     private static void schedulePoll(Context context) {
         AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        if (alarms == null) return;
+        if (alarms == null || pollIntent(context, PendingIntent.FLAG_NO_CREATE) != null) return;
         PendingIntent poll = pollIntent(context, PendingIntent.FLAG_UPDATE_CURRENT);
-        alarms.setInexactRepeating(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 15L * 60 * 1000,
+        alarms.setInexactRepeating(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 60_000,
             POLL_INTERVAL_MS, poll);
     }
 
@@ -458,16 +478,19 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
         String base;
         String token;
         long cursor;
+        String shown;
         synchronized (LOCK) {
             SharedPreferences prefs = preferences(context);
             base = prefs.getString("inboxBase", "");
             token = prefs.getString("inboxToken", "");
             cursor = prefs.getLong("inboxCursor", 0);
-            // Пока приложение открыто, тихие часы или уведомления выключены — сообщения ждут на сервере.
+            shown = prefs.getString("inboxShown", "");
+            // Ручная отправка может прийти в любое время. При открытом приложении очередь ждёт.
             if (base.isEmpty() || token.isEmpty() || !prefs.getBoolean("enabled", false) || foreground
-                || !canDisplay(context) || quiet(prefs, Calendar.getInstance())) return;
+                || !canDisplay(context)) return;
         }
-        URL url = new URL(base + "/api/app/push/inbox?token=" + URLEncoder.encode(token, "UTF-8") + "&after=" + cursor);
+        URL url = new URL(base + "/api/app/push/inbox?token=" + URLEncoder.encode(token, "UTF-8") + "&after=" + cursor
+            + "&version=2&shown=" + URLEncoder.encode(shown, "UTF-8"));
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setConnectTimeout(8000);
         connection.setReadTimeout(8000);
@@ -487,14 +510,16 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
         } finally {
             connection.disconnect();
         }
-        JSONArray messages = new JSONObject(body).optJSONArray("messages");
+        JSONObject payload = new JSONObject(body);
+        boolean currentProtocol = payload.optInt("version") == 2;
+        JSONArray messages = payload.optJSONArray("messages");
         if (messages == null) return;
         synchronized (LOCK) {
             SharedPreferences prefs = preferences(context);
             if (!token.equals(prefs.getString("inboxToken", "")) || !prefs.getBoolean("enabled", false)) return;
             String account = prefs.getString("accountId", "");
             long next = prefs.getLong("inboxCursor", 0);
-            long now = System.currentTimeMillis();
+            StringBuilder receipts = new StringBuilder();
             for (int i = 0; i < messages.length() && i < 3; i++) {
                 JSONObject item = messages.optJSONObject(i);
                 if (item == null) continue;
@@ -502,16 +527,21 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
                 String title = item.optString("title", "");
                 String text = item.optString("body", "");
                 String route = item.optString("route", "today");
-                if (id <= next) continue;
-                next = id;
+                if (id <= 0 || (!currentProtocol && id <= next)) continue;
                 if (!plainText(title, 70) || !plainText(text, 240) || !validRoute(route) || !validAccount(account)) continue;
                 Bundle metadata = new Bundle();
                 metadata.putString(EXTRA_KIND, "admin");
                 metadata.putString(EXTRA_ACCOUNT, account);
-                show(context, NEWS_CHANNEL_ID, 900000 + (int) (id % 90000), title, text, route, account, metadata,
-                    24L * 60 * 60 * 1000);
+                if (show(context, NEWS_CHANNEL_ID, 900000 + (int) (id % 90000), title, text, route, account, metadata,
+                    24L * 60 * 60 * 1000)) {
+                    if (receipts.length() > 0) receipts.append(',');
+                    receipts.append(id);
+                    next = Math.max(next, id);
+                }
             }
-            if (next > prefs.getLong("inboxCursor", 0)) prefs.edit().putLong("inboxCursor", next).putLong("lastSentAt", now).commit();
+            SharedPreferences.Editor editor = prefs.edit().putLong("inboxCursor", next);
+            if (currentProtocol) editor.putString("inboxShown", receipts.toString());
+            editor.commit();
         }
     }
 }

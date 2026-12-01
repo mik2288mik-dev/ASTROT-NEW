@@ -8,9 +8,13 @@ import { hasActivePremium } from '../../lib/accessMatrix';
 import { hasEsoAccess } from '../../lib/oneTimeProducts';
 import { buyOneTimeProduct, canBuyOneTimeProducts, spendSpreadCredit, usePurchases } from '../../services/oneTimePurchaseService';
 import { lumiaSelectionHaptic } from '../../lib/haptics';
+import { getMoscowTodayKey } from '../../lib/date-utils';
 import {
   SPREAD_POSITIONS,
   TAROT_BACK,
+  TAROT_CARDS,
+  TAROT_DECK_DETAILS,
+  TAROT_DECK_LABEL,
   TAROT_QUESTIONS,
   cardImage,
   cardOfTheDay,
@@ -19,7 +23,6 @@ import {
   type TarotCard,
 } from '../../lib/tarot';
 import { RUNES, RUNE_QUESTIONS, drawRunes, runeOfTheDay, type Rune } from '../../lib/runes';
-import { TAROT_CARDS } from '../../lib/tarot';
 import { ORACLE_EXAMPLES, OracleShare, RuneList } from '../../components/nebo/OracleExtras';
 
 type Kind = 'tarot' | 'runes';
@@ -146,7 +149,7 @@ export function OracleRoom({ kind, profile, onOpenSegment, onRequestPremium }: O
   const week = weekKeyOf(now);
   const userId = String(profile.id || 'guest');
   const todayOmen = useMemo(
-    () => toOmen(kind, kind === 'tarot' ? cardOfTheDay(userId, dayKeyOf(now)) : runeOfTheDay(userId, dayKeyOf(now))),
+    () => toOmen(kind, kind === 'tarot' ? cardOfTheDay(userId, getMoscowTodayKey(now)) : runeOfTheDay(userId, dayKeyOf(now))),
     [kind, userId, now],
   );
 
@@ -372,7 +375,9 @@ export function OracleRoom({ kind, profile, onOpenSegment, onRequestPremium }: O
           <svg width="66" height="11" viewBox="0 0 58 10"><path d="M3 5h18M37 5h18" stroke="currentColor" strokeWidth="1" strokeLinecap="round" opacity=".7" /><path d="M29 .8l1.3 2.9 2.9 1.3-2.9 1.3L29 9.2l-1.3-2.9L24.8 5l2.9-1.3z" fill="currentColor" /><circle cx="22.6" cy="5" r=".9" fill="currentColor" /><circle cx="35.4" cy="5" r=".9" fill="currentColor" /></svg>
         </span>
         <div className="nebo-oracle-hero-copy">
-          <p className="nebo-kicker">{kind === 'tarot' ? '22 старших аркана' : '24 руны старшего футарка'}</p>
+          <p className="nebo-kicker" title={kind === 'tarot' ? TAROT_DECK_DETAILS : undefined}>
+            {kind === 'tarot' ? TAROT_DECK_LABEL : '24 руны старшего футарка'}
+          </p>
           <h2>{kind === 'tarot' ? 'Спроси о том, что важно' : 'Ответ в трёх знаках'}</h2>
         </div>
       </section>

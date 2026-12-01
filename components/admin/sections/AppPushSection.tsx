@@ -6,7 +6,7 @@ import {
   type AdminAppPushOverview,
   type AdminAppPushRoute,
 } from '../../../services/admin2Service';
-import { ADMIN_PUSH_PRESETS, SIGN_FORMS_RU } from '../../../lib/nativePushCopy';
+import { SIGN_FORMS_RU } from '../../../lib/nativePushCopy';
 import { APP_PUSH_BODY_MAX, APP_PUSH_TITLE_MAX } from '../../../lib/appPushLimits';
 import {
   APP_ENTRY_ANNOUNCEMENT_FLAG,
@@ -14,6 +14,16 @@ import {
   APP_ENTRY_ANNOUNCEMENT_MAX_TITLE_LENGTH,
   readAppEntryAnnouncement,
 } from '../../../lib/appEntryAnnouncement';
+import {
+  APP_PROMO_POPUP_FLAG,
+  APP_PROMO_POPUP_MAX_BADGE_LENGTH,
+  APP_PROMO_POPUP_MAX_CTA_LENGTH,
+  APP_PROMO_POPUP_MAX_MESSAGE_LENGTH,
+  APP_PROMO_POPUP_MAX_TITLE_LENGTH,
+  readAppPromoPopup,
+  type AppPromoPopupAction,
+  type AppPromoPopupFrequency,
+} from '../../../lib/appPromoPopup';
 import { ZODIAC_SIGNS } from '../../../lib/zodiac-utils';
 
 const card = 'admin2-card';
@@ -95,26 +105,15 @@ export function AppPushSection() {
 
       <div className={card}>
         <p className="mb-1 text-base font-bold text-slate-800">Новое уведомление</p>
-        <p className="mb-4 text-sm text-slate-500">
-          Приходит на Android как обычный пуш. Автоматические (утренний гороскоп, «давно не заходил», праздники, ДР)
-          работают сами, здесь только ручные.
-        </p>
-        <div className="mb-3 flex flex-wrap gap-1.5">
-          {ADMIN_PUSH_PRESETS.map((preset) => (
-            <button key={preset.label} type="button" className={btnGhost}
-              onClick={() => { setTitle(preset.title); setBody(preset.body); setRoute(preset.route); }}>
-              {preset.label}
-            </button>
-          ))}
-        </div>
+        <p className="mb-4 text-sm text-slate-500">Напиши сообщение и выбери, на чьи телефоны его отправить.</p>
         <div className="grid gap-3">
           <label className="grid gap-1 text-sm">
             <span>Заголовок <span className="text-slate-400">{title.length}/{APP_PUSH_TITLE_MAX}</span></span>
-            <input className={inputCls} value={title} maxLength={APP_PUSH_TITLE_MAX} onChange={(e) => setTitle(e.target.value)} placeholder="Доброе утро!" />
+            <input className={inputCls} value={title} maxLength={APP_PUSH_TITLE_MAX} onChange={(e) => setTitle(e.target.value)} />
           </label>
           <label className="grid gap-1 text-sm">
             <span>Текст <span className="text-slate-400">{body.length}/{APP_PUSH_BODY_MAX}</span></span>
-            <textarea className={inputCls} rows={3} value={body} maxLength={APP_PUSH_BODY_MAX} onChange={(e) => setBody(e.target.value)} placeholder="Гороскоп на сегодня уже готов. Глянь, пока пьёшь кофе" />
+            <textarea className={inputCls} rows={3} value={body} maxLength={APP_PUSH_BODY_MAX} onChange={(e) => setBody(e.target.value)} />
           </label>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="grid gap-1 text-sm">
@@ -198,6 +197,7 @@ export function AppPushSection() {
       </div>
 
       <EntryAnnouncementCard />
+      <PromoPopupCard />
     </div>
   );
 }
@@ -245,6 +245,125 @@ function EntryAnnouncementCard() {
       <div className="grid gap-3">
         <input className={inputCls} value={title} maxLength={APP_ENTRY_ANNOUNCEMENT_MAX_TITLE_LENGTH} onChange={(e) => setTitle(e.target.value)} placeholder="Заголовок" />
         <textarea className={inputCls} rows={4} value={message} maxLength={APP_ENTRY_ANNOUNCEMENT_MAX_MESSAGE_LENGTH} onChange={(e) => setMessage(e.target.value)} placeholder="Текст сообщения" />
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={btnPrimary} disabled={busy} onClick={() => void save(true)}>Опубликовать</button>
+          <button type="button" className={btnGhost} disabled={busy || !live} onClick={() => void save(false)}>Снять</button>
+        </div>
+        {note ? <p className="text-sm text-slate-500">{note}</p> : null}
+      </div>
+    </div>
+  );
+}
+
+/** Отдельное всплывающее рекламное окно (постер) с управлением из админки (флаг app_promo_popup). */
+function PromoPopupCard() {
+  const [imageUrl, setImageUrl] = useState('');
+  const [badge, setBadge] = useState('До 15 января');
+  const [title, setTitle] = useState('');
+  const [message, setMessage] = useState('');
+  const [ctaLabel, setCtaLabel] = useState('Открыть акции');
+  const [ctaAction, setCtaAction] = useState<AppPromoPopupAction>('shop');
+  const [frequency, setFrequency] = useState<AppPromoPopupFrequency>('per_visit');
+  const [id, setId] = useState('');
+  const [live, setLive] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    admin2.listFlags().then(({ flags }) => {
+      const value = flags.find((flag) => flag.key === APP_PROMO_POPUP_FLAG)?.value;
+      if (!value || typeof value !== 'object') return;
+      setImageUrl(typeof value.imageUrl === 'string' ? value.imageUrl : '');
+      setBadge(typeof value.badge === 'string' ? value.badge : '');
+      setTitle(typeof value.title === 'string' ? value.title : '');
+      setMessage(typeof value.message === 'string' ? value.message : '');
+      setCtaLabel(typeof value.ctaLabel === 'string' ? value.ctaLabel : 'Открыть акции');
+      setCtaAction(value.ctaAction === 'plus' || value.ctaAction === 'close' ? value.ctaAction : 'shop');
+      setFrequency(value.frequency === 'once_per_day' || value.frequency === 'once_ever' ? value.frequency : 'per_visit');
+      setId(typeof value.id === 'string' ? value.id : '');
+      setLive(readAppPromoPopup(value) !== null);
+    }).catch(() => undefined);
+  }, []);
+
+  const onFilePick = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (file.size > 200_000) {
+      setNote('Картинка больше 200 КБ — сожми в WebP/JPG или укажи ссылку (https://... или /assets/...).');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setImageUrl(reader.result);
+        setNote('Картинка загружена в форму. Нажми «Опубликовать», чтобы включить окно.');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const save = async (enabled: boolean) => {
+    if (enabled && !title.trim() && !imageUrl.trim()) {
+      setNote('Укажи картинку-постер или заголовок.');
+      return;
+    }
+    setBusy(true); setNote(null);
+    try {
+      const nextId = enabled ? `promo-${Date.now().toString(36)}` : id || `promo-${Date.now().toString(36)}`;
+      await admin2.setFlag(
+        APP_PROMO_POPUP_FLAG,
+        {
+          enabled,
+          id: nextId,
+          imageUrl: imageUrl.trim() || null,
+          badge: badge.trim() || null,
+          title: title.trim(),
+          message: message.trim() || null,
+          ctaLabel: ctaLabel.trim() || 'Смотреть в магазине',
+          ctaAction,
+          frequency,
+        },
+        'Рекламное всплывающее окно (постер)',
+      );
+      setId(nextId); setLive(enabled);
+      setNote(enabled ? 'Рекламное окно включено. Пользователи увидят его по выбранной частоте.' : 'Рекламное окно выключено.');
+    } catch (e: any) { setNote(e.message); } finally { setBusy(false); }
+  };
+
+  return (
+    <div className={card}>
+      <p className="mb-1 text-base font-bold text-slate-800">Рекламное всплывающее окно (постер)</p>
+      <p className="mb-4 text-sm text-slate-500">
+        Отдельное рекламное окно поверх приложения (не связано с сервисным объявлением выше).
+        Сейчас: <b>{live ? 'включено' : 'выключено'}</b>.
+      </p>
+      <div className="grid gap-3">
+        <input className={inputCls} value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="Ссылка на постер (/assets/... или https://...)" />
+        <label className="text-xs text-slate-500">
+          Или загрузи файл постера (WebP/JPG/PNG до 200 КБ):
+          <input type="file" accept="image/webp,image/jpeg,image/png" className="mt-1 block text-xs" onChange={onFilePick} />
+        </label>
+        {imageUrl ? (
+          <img src={imageUrl} alt="Предпросмотр постера" className="max-h-48 w-auto rounded-xl border border-slate-200 object-cover" />
+        ) : null}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <input className={inputCls} value={badge} maxLength={APP_PROMO_POPUP_MAX_BADGE_LENGTH} onChange={(e) => setBadge(e.target.value)} placeholder="Плашка (например: До 15 января)" />
+          <input className={inputCls} value={ctaLabel} maxLength={APP_PROMO_POPUP_MAX_CTA_LENGTH} onChange={(e) => setCtaLabel(e.target.value)} placeholder="Текст кнопки" />
+        </div>
+        <input className={inputCls} value={title} maxLength={APP_PROMO_POPUP_MAX_TITLE_LENGTH} onChange={(e) => setTitle(e.target.value)} placeholder="Заголовок (можно оставить пустым, если текст на постере)" />
+        <textarea className={inputCls} rows={3} value={message} maxLength={APP_PROMO_POPUP_MAX_MESSAGE_LENGTH} onChange={(e) => setMessage(e.target.value)} placeholder="Короткое описание акции (опционально)" />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <select className={inputCls} value={ctaAction} onChange={(e) => setCtaAction(e.target.value as AppPromoPopupAction)}>
+            <option value="shop">Кнопка ведёт в Магазин</option>
+            <option value="plus">Кнопка ведёт на NEBO Plus</option>
+            <option value="close">Кнопка просто закрывает окно</option>
+          </select>
+          <select className={inputCls} value={frequency} onChange={(e) => setFrequency(e.target.value as AppPromoPopupFrequency)}>
+            <option value="per_visit">Показывать раз в посещение</option>
+            <option value="once_per_day">Показывать раз в день</option>
+            <option value="once_ever">Показать один раз</option>
+          </select>
+        </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={btnPrimary} disabled={busy} onClick={() => void save(true)}>Опубликовать</button>
           <button type="button" className={btnGhost} disabled={busy || !live} onClick={() => void save(false)}>Снять</button>

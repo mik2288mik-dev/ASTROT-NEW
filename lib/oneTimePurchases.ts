@@ -45,6 +45,7 @@ export const ONE_TIME_PURCHASES_SCHEMA_SQL = `
   );
   ALTER TABLE user_product_state ADD COLUMN IF NOT EXISTS natal_full_at TIMESTAMPTZ;
   ALTER TABLE user_product_state ADD COLUMN IF NOT EXISTS year_ahead_at TIMESTAMPTZ;
+  ALTER TABLE user_product_state ADD COLUMN IF NOT EXISTS season_ahead_until TIMESTAMPTZ;
   ALTER TABLE user_product_state ADD COLUMN IF NOT EXISTS question_credits INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE user_product_state ADD COLUMN IF NOT EXISTS person_credits INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE user_product_state ADD COLUMN IF NOT EXISTS poster_credits INTEGER NOT NULL DEFAULT 0;
@@ -142,12 +143,13 @@ export async function unlockPersonReading(userId: string, unlockKey: string, poo
 export async function readPurchasesSnapshot(userId: string, pool: Pool = getPool()): Promise<PurchasesSnapshot> {
   await ensureOneTimePurchasesSchema(pool);
   const [state, codes] = await Promise.all([
-    pool.query('SELECT eso_until, spread_credits, natal_full_at, year_ahead_at, question_credits, person_credits, poster_credits FROM user_product_state WHERE user_id = $1', [userId]),
+    pool.query('SELECT eso_until, season_ahead_until, spread_credits, natal_full_at, year_ahead_at, question_credits, person_credits, poster_credits FROM user_product_state WHERE user_id = $1', [userId]),
     pool.query('SELECT code, months, redeemed_at, created_at FROM plus_gift_codes WHERE buyer_user_id = $1 ORDER BY created_at DESC LIMIT 50', [userId]),
   ]);
   const row = state.rows[0];
   return {
     esoUntil: row?.eso_until ? new Date(row.eso_until).toISOString() : null,
+    seasonAheadUntil: row?.season_ahead_until ? new Date(row.season_ahead_until).toISOString() : null,
     spreadCredits: Number(row?.spread_credits || 0),
     natalFull: Boolean(row?.natal_full_at),
     yearAhead: Boolean(row?.year_ahead_at),
@@ -207,6 +209,14 @@ export async function validateOneTimePurchase(input: {
           `INSERT INTO user_product_state (user_id, eso_until) VALUES ($1, NOW() + make_interval(days => $2))
            ON CONFLICT (user_id) DO UPDATE
              SET eso_until = GREATEST(COALESCE(user_product_state.eso_until, NOW()), NOW()) + make_interval(days => $2),
+                 updated_at = NOW()`,
+          [input.userId, grant.days],
+        );
+      } else if (grant.kind === 'season_days') {
+        await client.query(
+          `INSERT INTO user_product_state (user_id, season_ahead_until) VALUES ($1, NOW() + make_interval(days => $2))
+           ON CONFLICT (user_id) DO UPDATE
+             SET season_ahead_until = GREATEST(COALESCE(user_product_state.season_ahead_until, NOW()), NOW()) + make_interval(days => $2),
                  updated_at = NOW()`,
           [input.userId, grant.days],
         );
