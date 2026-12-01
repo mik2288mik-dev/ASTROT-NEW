@@ -1,9 +1,10 @@
 jest.mock('../lib/db', () => ({ getPool: jest.fn() }));
 
-import { isAppPushToken, validateAppPushDraft } from '../lib/appPush';
+import { getPool } from '../lib/db';
+import { isAppPushToken, readAppPushInbox, validateAppPushDraft } from '../lib/appPush';
 
 const now = new Date('2026-10-02T09:00:00Z');
-const base = { title: 'Доброе утро!', body: 'Гороскоп на сегодня уже готов', route: 'horoscope', audience: 'all' };
+const base = { title: 'Доброе утро!', body: 'Новый выпуск уже в приложении.', route: 'horoscope', audience: 'all' };
 
 describe('admin app push draft', () => {
   it('accepts a broadcast and defaults to now with a 48h lifetime', () => {
@@ -40,5 +41,33 @@ describe('admin app push draft', () => {
     expect(isAppPushToken('a'.repeat(48))).toBe(true);
     expect(isAppPushToken('A'.repeat(48))).toBe(false);
     expect(isAppPushToken("' OR 1=1 --")).toBe(false);
+  });
+});
+
+describe('Android inbox compatibility', () => {
+  const device = { user_id: '12', sign: null, start_cursor: 4, created_at: now };
+  const message = { id: '5', title: 'Оля', body: 'Привет!', route: 'today', created_by: 'friend:8' };
+
+  it('returns a scheduled lower ID and acknowledges only IDs included by the new client', async () => {
+    const query = jest.fn().mockImplementation(async (statement: string) => ({
+      rows: statement.startsWith('UPDATE') ? [device] : statement.startsWith('SELECT') ? [message] : [],
+    }));
+    (getPool as jest.Mock).mockReturnValue({ query });
+    const token = 'a'.repeat(48);
+    expect(await readAppPushInbox(token, 9, [9])).toEqual([{ id: 5, title: 'Оля', body: 'Привет!', route: 'friend:8' }]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('NOT EXISTS'), [token, '12', '', 4, now]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('ANY'), [token, '12', '', [9]]);
+    expect(query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO app_push_deliveries'))).toHaveLength(1);
+  });
+
+  it('keeps the old cursor and tap route for released APKs', async () => {
+    const query = jest.fn().mockImplementation(async (statement: string) => ({
+      rows: statement.startsWith('UPDATE') ? [device] : statement.startsWith('SELECT') ? [message] : [],
+    }));
+    (getPool as jest.Mock).mockReturnValue({ query });
+    const token = 'b'.repeat(48);
+    expect(await readAppPushInbox(token, 4)).toEqual([{ id: 5, title: 'Оля', body: 'Привет!', route: 'today' }]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('ORDER BY id ASC'), [4, '12', '']);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('UNNEST'), [['5'], token]);
   });
 });

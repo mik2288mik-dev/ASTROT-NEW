@@ -2,6 +2,7 @@ package ru.tvoygoroskop.app.notifications;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -16,13 +17,13 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
-/** Local reminders plus a periodic inbox poll for admin messages. Permission prompts are never part of configuration or scheduling. */
+/** Local reminders plus a periodic inbox poll for admin messages. Permission requests are separate from configuration and scheduling. */
 @CapacitorPlugin(name = "NeboNotifications", permissions = {
     @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS })
 })
 public class NativeNotificationsPlugin extends Plugin {
-    public static void setForeground(boolean foreground) {
-        NeboNotificationReceiver.setForeground(foreground);
+    public static void setForeground(Context context, boolean foreground) {
+        NeboNotificationReceiver.setForeground(context, foreground);
     }
 
     private void resolvePermission(PluginCall call) {
@@ -42,7 +43,7 @@ public class NativeNotificationsPlugin extends Plugin {
         resolvePermission(call);
     }
 
-    /** Called only from the user's notification toggle, never from a lifecycle callback. */
+    /** Requests the Android runtime permission without changing the app preference. */
     @PluginMethod
     public void requestDisplayPermission(PluginCall call) {
         if (Build.VERSION.SDK_INT < 33
@@ -88,7 +89,7 @@ public class NativeNotificationsPlugin extends Plugin {
             resolveStatus(call, NeboNotificationReceiver.configure(
                 getContext(), call.getString("accountId", ""),
                 Boolean.TRUE.equals(call.getBoolean("enabled", false)),
-                call.getString("quietStart", "22:00"), call.getString("quietEnd", "09:00"),
+                call.getString("quietStart", "22:00"), call.getString("quietEnd", "08:30"),
                 call.getString("readDate", "")
             ));
         } catch (RuntimeException ignored) {

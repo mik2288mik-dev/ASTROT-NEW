@@ -53,31 +53,55 @@ export async function registerAppPushDevice(input: {
 
 export type AppPushInboxMessage = { id: number; title: string; body: string; route: AppPushRoute };
 
-export async function readAppPushInbox(token: string, after: number): Promise<AppPushInboxMessage[] | null> {
+type NativeInboxMessage = Omit<AppPushInboxMessage, 'route'> & { route: AppPushRoute | `friend:${string}` };
+
+export async function readAppPushInbox(token: string, after: number, shown?: number[]): Promise<NativeInboxMessage[] | null> {
   const pool = getPool();
   await ensureAppPushSchema(pool);
   const device = await pool.query(
-    `UPDATE app_push_devices SET last_seen_at = NOW() WHERE token = $1 RETURNING user_id, sign, start_cursor`,
+    `UPDATE app_push_devices SET last_seen_at = NOW() WHERE token = $1 RETURNING user_id, sign, start_cursor, created_at`,
     [token],
   );
   const row = device.rows[0];
   if (!row) return null;
-  const cursor = Math.max(after, Number(row.start_cursor || 0));
-  const messages = await pool.query(
-    `SELECT id, title, body, route FROM app_push_messages
-     WHERE id > $1 AND cancelled_at IS NULL AND send_at <= NOW() AND expires_at > NOW()
-       AND (audience = 'all' OR (audience = 'user' AND target = $2) OR (audience = 'sign' AND target = $3))
-     ORDER BY id ASC LIMIT ${INBOX_BATCH}`,
-    [cursor, String(row.user_id), row.sign || ''],
-  );
-  if (messages.rows.length) {
+  const start = Number(row.start_cursor || 0);
+  const userId = String(row.user_id);
+  const sign = row.sign || '';
+  const visible = `cancelled_at IS NULL AND send_at <= NOW() AND expires_at > NOW()
+       AND (audience = 'all' OR (audience = 'user' AND target = $2) OR (audience = 'sign' AND target = $3))`;
+  if (shown?.length) {
+    await pool.query(
+      `INSERT INTO app_push_deliveries (message_id, device_token)
+       SELECT m.id, $1 FROM app_push_messages m WHERE m.id = ANY($4::bigint[]) AND ${visible}
+       ON CONFLICT DO NOTHING`,
+      [token, userId, sign, shown],
+    );
+  }
+
+  const messages = shown
+    ? await pool.query(
+      `SELECT m.id, m.title, m.body, m.route, m.created_by FROM app_push_messages m
+       WHERE (m.id > $4 OR m.send_at >= $5) AND ${visible}
+         AND NOT EXISTS (SELECT 1 FROM app_push_deliveries d WHERE d.message_id = m.id AND d.device_token = $1)
+       ORDER BY m.send_at, m.id LIMIT ${INBOX_BATCH}`,
+      [token, userId, sign, start, row.created_at],
+    )
+    : await pool.query(
+      `SELECT id, title, body, route FROM app_push_messages
+       WHERE id > $1 AND ${visible} ORDER BY id ASC LIMIT ${INBOX_BATCH}`,
+      [Math.max(after, start), userId, sign],
+    );
+  if (!shown && messages.rows.length) {
     await pool.query(
       `INSERT INTO app_push_deliveries (message_id, device_token)
        SELECT UNNEST($1::bigint[]), $2 ON CONFLICT DO NOTHING`,
-      [messages.rows.map((m: any) => m.id), token],
+      [messages.rows.map((m) => m.id), token],
     );
   }
-  return messages.rows.map((m: any) => ({ id: Number(m.id), title: m.title, body: m.body, route: m.route }));
+  return messages.rows.map((m) => ({
+    id: Number(m.id), title: m.title, body: m.body,
+    route: shown && /^friend:-?\d{1,20}$/.test(m.created_by) ? m.created_by : m.route,
+  }));
 }
 
 export type AppPushDraft = {

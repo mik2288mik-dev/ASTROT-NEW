@@ -1,21 +1,11 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { RUNES, type Rune } from '../../lib/runes';
+import { TAROT_EXAMPLE } from '../../lib/tarot';
 
 /** Canvas examples (TarotExample, RuneExample): an invented person's question and a ready answer. */
 export const ORACLE_EXAMPLES = {
-  tarot: {
-    who: 'Кати',
-    question: 'Стоит ли мне менять работу этой осенью?',
-    keys: ['strength', 'star', 'wheel'] as const,
-    texts: [
-      'Ты долго держался на терпении и не позволял себе уйти, пока всё не будет сделано как надо. Это вытянуло работу, но и вымотало.',
-      'Появилась ясность: ты уже знаешь, чего хочешь. Сейчас время восстановиться и спокойно смотреть вперёд.',
-      'Ситуация сдвинется сама: придёт предложение или поменяются условия. Важно не пропустить этот момент.',
-    ],
-    meaning: 'Карты не про «бросай всё завтра». Они говорят, что старый способ держаться на терпении исчерпан, а новый вариант появится в ближайшие недели.',
-    advice: 'Обнови резюме и скажи знакомым, что открыт к предложениям. Решение принимай, когда предложение будет на руках, а не заранее.',
-  },
+  tarot: TAROT_EXAMPLE,
   runes: {
     who: 'Ильи',
     question: 'Что мне важно понять про работу?',

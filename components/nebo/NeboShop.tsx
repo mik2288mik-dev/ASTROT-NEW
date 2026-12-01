@@ -3,7 +3,7 @@ import { Copy, Share2 } from 'lucide-react';
 import { CosmicSheet } from '../lumia-ui/CosmicSheet';
 import type { UserProfile } from '../../types';
 import { hasActivePremium } from '../../lib/accessMatrix';
-import { ONE_TIME_PRODUCTS, hasEsoAccess, type OneTimeProductId } from '../../lib/oneTimeProducts';
+import { ONE_TIME_PRODUCTS, hasEsoAccess, hasSeasonAheadAccess, type OneTimeProductId } from '../../lib/oneTimeProducts';
 import {
   buyOneTimeProduct,
   canBuyOneTimeProducts,
@@ -63,6 +63,7 @@ export function NeboShop({ profile, plusContent }: NeboShopProps) {
   const [doneText, setDoneText] = useState({ title: '', text: '', code: '', months: 0, reload: false });
   const canBuy = canBuyOneTimeProducts();
   const esoActive = hasEsoAccess(purchases);
+  const seasonActive = hasSeasonAheadAccess(purchases);
 
   useEffect(() => {
     if (!userId) return;
@@ -84,9 +85,24 @@ export function NeboShop({ profile, plusContent }: NeboShopProps) {
       if (grant.kind === 'gift_code' && result.giftCode) {
         setDoneText({ title: 'Подарок готов', text: 'Отправь этот код другу. Он введёт его в NEBO и получит Plus.', code: result.giftCode, months: grant.months, reload: false });
       } else if (grant.kind === 'eso_days') {
-        setDoneText({ title: 'Эзотерика открыта', text: 'Таро, руны и числа имени теперь без ограничений на 12 месяцев.', code: '', months: 0, reload: false });
+        const periodLabel = grant.days >= 360 ? '12 месяцев' : `${grant.days} дней`;
+        setDoneText({ title: 'Эзотерика открыта', text: `Таро, руны и числа имени теперь без ограничений на ${periodLabel}.`, code: '', months: 0, reload: false });
+      } else if (grant.kind === 'season_days') {
+        setDoneText({ title: 'Сезон вперёд открыт', text: 'Прогноз по твоей карте на 3 месяца уже доступен.', code: '', months: 0, reload: false });
+      } else if (grant.kind === 'unlock') {
+        setDoneText({
+          title: grant.unlock === 'natal' ? 'Натальная карта открыта' : 'Год вперёд открыт',
+          text: grant.unlock === 'natal' ? 'Все главы о тебе и 3 вопроса по карте теперь доступны навсегда.' : 'Прогноз на 12 месяцев по твоей карте уже открыт.',
+          code: '', months: 0, reload: false,
+        });
       } else if (grant.kind === 'credit') {
-        setDoneText({ title: 'Расклад твой', text: 'Открой Таро или Руны в «Моей карте». Купленный расклад не сгорает.', code: '', months: 0, reload: false });
+        const creditCopy: Record<typeof grant.credit, { title: string; text: string }> = {
+          spread: { title: 'Расклады добавлены', text: `Добавили раскладов: ${grant.amount}. Открой Таро или Руны в «Моей карте» — они не сгорают.` },
+          questions: { title: 'Вопросы добавлены', text: `Добавили вопросов по карте: ${grant.amount}. Они не сгорают.` },
+          person: { title: 'Разбор пары добавлен', text: 'Теперь можно открыть полный разбор совместимости двух карт.' },
+          poster: { title: 'Постер доступен', text: 'Теперь можно сохранить постер твоей карты в высоком качестве.' },
+        };
+        setDoneText({ ...creditCopy[grant.credit], code: '', months: 0, reload: false });
       } else {
         setDoneText({ title: 'Спасибо!', text: 'Спасибо, что угощаешь команду NEBO кофе. Нам очень приятно.', code: '', months: 0, reload: false });
       }
@@ -145,7 +161,7 @@ export function NeboShop({ profile, plusContent }: NeboShopProps) {
       <div className="nebo-shop-list">
         {hasActivePremium(profile)
           ? row('/assets/shop/plus.webp', 'NEBO Plus', 'всё в NEBO уже открыто', 'активна', () => undefined, true)
-          : row('/assets/shop/plus.webp', 'NEBO Plus', 'всё в NEBO открыто: месяц, 3 месяца или год', plusOpen ? 'Свернуть' : 'от 399 ₽', () => setPlusOpen((open) => !open))}
+          : row('/assets/shop/plus.webp', 'NEBO Plus', 'первый месяц 1 ₽, далее 399 ₽/мес · или 3 мес / год', plusOpen ? 'Свернуть' : '1 ₽', () => setPlusOpen((open) => !open))}
       </div>
       {plusOpen && !hasActivePremium(profile) ? <div className="nebo-shop-plus">{plusContent}</div> : null}
 
@@ -154,12 +170,28 @@ export function NeboShop({ profile, plusContent }: NeboShopProps) {
       ) : null}
       {note ? <p className="nebo-shop-note is-alert" role="alert">{note}</p> : null}
 
+      <h2 className="nebo-shop-head">Прогнозы и карта</h2>
+      <div className="nebo-shop-list">
+        {purchases.natalFull
+          ? row(ONE_TIME_PRODUCTS.natal_full.image, ONE_TIME_PRODUCTS.natal_full.title, 'Уже открыто навсегда', 'Есть', () => undefined, true)
+          : product('natal_full')}
+        {seasonActive && purchases.seasonAheadUntil
+          ? row(ONE_TIME_PRODUCTS.season_ahead.image, ONE_TIME_PRODUCTS.season_ahead.title, `Открыто до ${new Date(purchases.seasonAheadUntil).toLocaleDateString('ru-RU')}`, 'Есть', () => undefined, true)
+          : product('season_ahead')}
+        {purchases.yearAhead
+          ? row(ONE_TIME_PRODUCTS.year_ahead.image, ONE_TIME_PRODUCTS.year_ahead.title, 'Уже открыто навсегда', 'Есть', () => undefined, true)
+          : product('year_ahead')}
+        {product('questions_3', (purchases.questionCredits ?? 0) > 0 ? `${ONE_TIME_PRODUCTS.questions_3.priceRub} ₽ · есть ${purchases.questionCredits}` : undefined)}
+        {product('person_reading', (purchases.personCredits ?? 0) > 0 ? `${ONE_TIME_PRODUCTS.person_reading.priceRub} ₽ · есть ${purchases.personCredits}` : undefined)}
+        {product('poster_sky', (purchases.posterCredits ?? 0) > 0 ? `${ONE_TIME_PRODUCTS.poster_sky.priceRub} ₽ · есть ${purchases.posterCredits}` : undefined)}
+      </div>
+
       <h2 className="nebo-shop-head">Эзотерика</h2>
       <div className="nebo-shop-list">
         {esoActive && purchases.esoUntil
-          ? row(ONE_TIME_PRODUCTS.eso_year.image, 'Вся эзотерика на год', `Открыто до ${new Date(purchases.esoUntil).toLocaleDateString('ru-RU')}`, 'Есть', () => undefined, true)
-          : product('eso_year')}
-        {product('spread_one', purchases.spreadCredits > 0 ? `99 ₽ · есть ${purchases.spreadCredits}` : undefined)}
+          ? row(ONE_TIME_PRODUCTS.eso_month.image, 'Вся эзотерика', `Открыто до ${new Date(purchases.esoUntil).toLocaleDateString('ru-RU')}`, 'Есть', () => undefined, true)
+          : product('eso_month')}
+        {product('spread_3', purchases.spreadCredits > 0 ? `${ONE_TIME_PRODUCTS.spread_3.priceRub} ₽ · есть ${purchases.spreadCredits}` : undefined)}
       </div>
 
       <h2 className="nebo-shop-head">Подарки</h2>

@@ -1,22 +1,27 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { isNativeAndroidRuntime } from './nativeRuntime';
 import { apiFetch, getApiBaseUrl } from './apiClient';
+import { primePersonalForecastDayHorizon, readLocalPersonalForecast } from './personalForecastService';
+import { buildPersonalForecastBirthProfileFingerprint, getPersonalForecastDayHorizon, type PersonalForecastPackage } from '../lib/personalForecastContract';
+import { forecastCopy } from '../lib/nativePushCopy';
+import { loadStories } from './storiesService';
+import type { UserProfile } from '../types';
 import {
-  isNativeNotificationQuiet, localNotificationDayKey, makeNativeReadyNotification, NATIVE_NOTIFICATION_ROUTES,
+  isNativeNotificationQuiet, localNotificationDayKey, makeNativeReadyNotification, NATIVE_NOTIFICATION_ROUTES, NATIVE_PUSH_HOURS,
   normalizeNativeNotificationSettings, normalizeSkyEvents, planNativeNotifications, resolveNotificationSign,
-  type NativeMoodWeek, type NativeNotificationPlan, type NativeNotificationRoute, type NativeNotificationSettings,
+  type NativeDailyCopy, type NativeMoodWeek, type NativeStoryRelease, type NativeNotificationPlan, type NativeNotificationRoute, type NativeNotificationSettings,
 } from '../lib/nativeNotificationPolicy';
 
 type Permission = 'granted' | 'prompt' | 'denied' | 'unavailable';
 type Context = {
   accountId: string; language: 'ru' | 'en'; isSetup: boolean;
-  name?: string; birthDate?: string; selectedSign?: string | null;
+  name?: string; birthDate?: string; selectedSign?: string | null; forecastProfile?: UserProfile;
 };
 interface NotificationBridge {
   getPermissionState(): Promise<{ display: Permission }>;
   requestDisplayPermission(): Promise<{ display: Permission }>;
   openSettings(): Promise<{ status: string }>;
-  configure(input: NativeNotificationSettings & { accountId: string; readDate: string }): Promise<{ status: string }>;
+  configure(input: NativeNotificationSettings & { accountId: string; readDate: string; quietStart: string; quietEnd: string }): Promise<{ status: string }>;
   schedule(input: { notifications: NativeNotificationPlan[] }): Promise<{ status: string }>;
   configureInbox(input: { baseUrl: string; token: string; cursor: number }): Promise<{ status: string }>;
   cancelAll(): Promise<{ status: string }>;
@@ -29,6 +34,10 @@ let generation = 0;
 let operations: Promise<unknown> = Promise.resolve();
 let foreground = true;
 let pendingReady: NativeNotificationPlan | null = null;
+let forecastSyncKey = '';
+let storySyncKey = '';
+let storyRelease: NativeStoryRelease | undefined;
+let permissionRequest: Promise<void> | null = null;
 
 export function nativeNotificationsAvailable(): boolean {
   try { return typeof window !== 'undefined' && isNativeAndroidRuntime() && Capacitor.isPluginAvailable('NeboNotifications'); }
@@ -47,6 +56,12 @@ function preferences(accountId: string): NativeNotificationSettings {
 function readDate(accountId: string): string {
   const value = read(accountId, 'read');
   return typeof value === 'string' ? value : '';
+}
+function rememberVisit(): boolean {
+  if (!context?.isSetup) return false;
+  const accountId = context.accountId;
+  const day = localNotificationDayKey();
+  return read(accountId, 'last-visit') !== day && write(accountId, 'last-visit', day);
 }
 function enqueue<T>(action: () => Promise<T>): Promise<T> {
   const next = operations.catch(() => undefined).then(action);
@@ -101,7 +116,7 @@ async function sync(expectedGeneration: number): Promise<void> {
   if (!nativeNotificationsAvailable() || expectedGeneration !== generation || !context) return;
   const current = context;
   const settings = preferences(current.accountId);
-  const configured = await Native.configure({ ...settings, accountId: current.accountId, readDate: readDate(current.accountId) });
+  const configured = await Native.configure({ ...settings, accountId: current.accountId, readDate: readDate(current.accountId), quietStart: NATIVE_PUSH_HOURS.closing, quietEnd: NATIVE_PUSH_HOURS.opening });
   if (configured.status !== 'configured') throw new Error('unavailable');
   if (expectedGeneration !== generation) return;
   if (!settings.enabled) return;
@@ -113,25 +128,92 @@ async function sync(expectedGeneration: number): Promise<void> {
   if (expectedGeneration !== generation) return;
   await schedulePlan(current, settings);
   if (expectedGeneration !== generation) return;
+  const profile = current.forecastProfile;
+  const refreshKey = profile && `${current.accountId}:${localNotificationDayKey()}:${buildPersonalForecastBirthProfileFingerprint(profile)}:${profile.language}:${profile.isPremium}`;
+  if (profile && refreshKey && refreshKey !== forecastSyncKey && current.isSetup) {
+    forecastSyncKey = refreshKey;
+    void primePersonalForecastDayHorizon(profile).then((results) => {
+      if (expectedGeneration !== generation || refreshKey !== forecastSyncKey || !preferences(current.accountId).enabled) return;
+      if (!results.length) forecastSyncKey = '';
+      void enqueue(async () => {
+        if (expectedGeneration === generation && context?.accountId === current.accountId && preferences(current.accountId).enabled) {
+          await schedulePlan(context, preferences(current.accountId));
+        }
+      }).catch(() => undefined);
+    }).catch(() => { if (forecastSyncKey === refreshKey) forecastSyncKey = ''; });
+  }
+  refreshPublishedStory(current, expectedGeneration);
   // Рассылки из админки и события неба — дополнительный канал; его сбой не ломает локальное расписание.
   const eventsChanged = await registerInbox(current).catch(() => false);
   if (eventsChanged && expectedGeneration === generation) await schedulePlan(current, settings);
 }
 
+function dailyPayload(forecast: PersonalForecastPackage): NativeDailyCopy {
+  return { dayKey: forecast.periodKey, title: forecast.overview.title ?? '', text: forecast.overview.text };
+}
+
+function readyForecasts(profile: UserProfile | undefined): NativeDailyCopy[] {
+  if (!profile) return [];
+  return getPersonalForecastDayHorizon(profile.birthTimezone).flatMap((periodKey) => {
+    const result = readLocalPersonalForecast({ profile, period: 'day', periodKey });
+    return result ? [dailyPayload(result.forecast)] : [];
+  });
+}
+
+type StoryFollow = { id: string; number: number; readAt: number };
+
+function refreshPublishedStory(current: Context, version: number) {
+  const followed = read(current.accountId, 'story-follow') as StoryFollow | null;
+  if (!followed || Date.now() - followed.readAt > 4 * 86_400_000) return;
+  const day = localNotificationDayKey();
+  const key = `${current.accountId}:${day}:${followed.id}:${followed.number}`;
+  if (key === storySyncKey) return;
+  storySyncKey = key;
+  void loadStories().then((overview) => {
+    if (version !== generation || storySyncKey !== key) return;
+    const series = overview.series.find((item) => item.id === followed.id);
+    const episode = series?.episodes.find((item) => item.number === followed.number + 1
+      && item.releaseDate === day && item.access !== 'locked');
+    if (!series || !episode) return;
+    storyRelease = { dayKey: day, seriesTitle: series.title, episodeTitle: episode.title };
+    void enqueue(async () => {
+      if (version === generation && context?.accountId === current.accountId && preferences(current.accountId).enabled) {
+        await schedulePlan(context, preferences(current.accountId));
+      }
+    }).catch(() => undefined);
+  }).catch(() => { if (storySyncKey === key) storySyncKey = ''; });
+}
+
+type CopyRotation = Record<string, { next: number; days: Record<string, number> }>;
+
 async function schedulePlan(current: Context, settings: NativeNotificationSettings): Promise<void> {
+  const rotation = (read(current.accountId, 'copy-rotation') || {}) as CopyRotation;
+  const variant = (group: string, dayKey: string) => {
+    const state = rotation[group] ??= { next: 0, days: {} };
+    if (state.days[dayKey] === undefined) {
+      state.days[dayKey] = state.next++;
+      const first = Object.keys(state.days)[0];
+      if (first && Object.keys(state.days).length > 45) delete state.days[first];
+    }
+    return state.days[dayKey];
+  };
   const planned = planNativeNotifications({
     ...current, settings, readDate: readDate(current.accountId),
+    lastVisitDay: read(current.accountId, 'last-visit') as string | undefined,
     profile: { sign: resolveNotificationSign(current.selectedSign, current.birthDate), name: current.name, birthDate: current.birthDate },
     skyEvents: normalizeSkyEvents(read(current.accountId, 'sky-events')),
     moodWeek: read(current.accountId, 'mood-week') as NativeMoodWeek | null,
-    storyReadAt: typeof read(current.accountId, 'story-read-at') === 'number' ? read(current.accountId, 'story-read-at') as number : null,
+    forecasts: readyForecasts(current.forecastProfile),
+    storyRelease,
+    variant,
   });
   const earliestReadyAt = Date.now() + 2000;
   const ready = pendingReady && pendingReady.accountId === current.accountId
-    && pendingReady.expiresAt > earliestReadyAt && !isNativeNotificationQuiet(new Date(earliestReadyAt), settings)
+    && pendingReady.expiresAt > earliestReadyAt && !isNativeNotificationQuiet(new Date(earliestReadyAt))
     ? { ...pendingReady, at: Math.max(pendingReady.at, earliestReadyAt) } : null;
-  const result = await Native.schedule({ notifications: ready ? [ready, ...planned] : planned });
+  const result = await Native.schedule({ notifications: ready ? [ready, ...planned.slice(0, 31)] : planned.slice(0, 32) });
   if (result.status !== 'scheduled') throw new Error(result.status);
+  write(current.accountId, 'copy-rotation', rotation);
 }
 
 /** Lifecycle synchronization never asks Android for permission. */
@@ -139,22 +221,30 @@ export function setNativeNotificationContext(next: Context): Promise<void> {
   if (!nativeNotificationsAvailable()) return Promise.resolve();
   if (context?.accountId !== next.accountId) {
     generation += 1;
+    forecastSyncKey = '';
+    storySyncKey = '';
+    storyRelease = undefined;
     pendingReady = null;
   }
   context = next;
+  if (foreground) rememberVisit();
   const version = generation;
   return enqueue(() => sync(version)).catch(() => undefined);
 }
 export function clearNativeNotifications(): Promise<void> {
   generation += 1;
   context = null;
+  forecastSyncKey = '';
+  storySyncKey = '';
+  storyRelease = undefined;
   pendingReady = null;
   return enqueue(async () => { if (nativeNotificationsAvailable()) await Native.cancelAll(); }).then(() => undefined).catch(() => undefined);
 }
 export function setNativeNotificationForeground(active: boolean): void {
+  const visited = (active || foreground) && nativeNotificationsAvailable() && rememberVisit();
   foreground = active;
-  if (active) {
-    pendingReady = null;
+  if (active) pendingReady = null;
+  if (active || visited) {
     const version = generation;
     void enqueue(() => sync(version)).catch(() => undefined);
   }
@@ -185,35 +275,25 @@ export async function saveNativeNotificationSettings(
   await enqueue(() => sync(version));
 }
 
-/** Is the soft «каждое утро присылать?» question still to be asked (never offered, nothing chosen yet)? */
-export function shouldOfferNativeNotifications(accountId: string): boolean {
-  return nativeNotificationsAvailable() && context?.accountId === accountId && Boolean(context?.isSetup)
-    && read(accountId, 'settings') === null && read(accountId, 'offered') !== true;
-}
-
-/** The person answered the soft question: «Да» turns daily notifications on at the chosen morning time. */
-export async function answerNativeNotificationsOffer(accountId: string, accept: boolean, morningTime = '07:00'): Promise<void> {
-  if (!nativeNotificationsAvailable() || context?.accountId !== accountId) return;
-  write(accountId, 'offered', true);
-  if (!accept) return;
-  try {
-    await saveNativeNotificationSettings(accountId, { enabled: true, mode: 'daily', morningTime }, true);
-  } catch { /* Android refused or the account changed: stay off. */ }
-}
-
-/**
- * Один раз после онбординга предлагаем включить уведомления (системный диалог Android).
- * Если человек уже что-то выбирал в настройках или отказал — больше не спрашиваем.
- */
+/** Ask Android once on the first real use, unless the app was disabled. */
 export async function offerNativeNotificationsOnce(accountId: string): Promise<void> {
-  if (!nativeNotificationsAvailable() || context?.accountId !== accountId || !context.isSetup) return;
-  if (read(accountId, 'settings') !== null || read(accountId, 'offered') === true) return;
-  if (!write(accountId, 'offered', true)) return;
-  try {
-    const permission = (await Native.getPermissionState()).display;
-    if (permission !== 'granted' && permission !== 'prompt') return;
-    await saveNativeNotificationSettings(accountId, { enabled: true, mode: 'daily' }, true);
-  } catch { /* Отказ или смена аккаунта, остаёмся выключенными. */ }
+  if (!nativeNotificationsAvailable() || context?.accountId !== accountId || !context.isSetup
+    || !foreground || !preferences(accountId).enabled || read(accountId, 'system-offered') === true) return;
+  if (permissionRequest) return permissionRequest;
+  const version = generation;
+  const stillActive = () => version === generation && context?.accountId === accountId && foreground && preferences(accountId).enabled;
+  permissionRequest = (async () => {
+    const permission = await Native.getPermissionState();
+    if (!stillActive()) return;
+    if (permission.display === 'unavailable') return;
+    if (permission.display === 'prompt') {
+      await Native.requestDisplayPermission();
+      if (!stillActive()) return;
+    }
+    write(accountId, 'system-offered', true);
+    await enqueue(() => sync(version));
+  })().catch(() => undefined).finally(() => { permissionRequest = null; });
+  return permissionRequest;
 }
 /**
  * «Неделя настроения» reminders. Starting a week also offers notifications once
@@ -222,27 +302,23 @@ export async function offerNativeNotificationsOnce(accountId: string): Promise<v
 export async function setNativeMoodWeek(accountId: string, week: NativeMoodWeek | null): Promise<'scheduled' | 'off' | 'unavailable'> {
   if (!nativeNotificationsAvailable() || context?.accountId !== accountId) return 'unavailable';
   write(accountId, 'mood-week', week);
-  if (week && !preferences(accountId).enabled) {
-    try {
-      await saveNativeNotificationSettings(accountId, { enabled: true, mode: preferences(accountId).mode }, true);
-    } catch {
-      return 'off';
-    }
-  }
+  if (!preferences(accountId).enabled) return 'off';
+  if (week && (await Native.getPermissionState()).display !== 'granted') return 'off';
   const version = generation;
   await enqueue(() => sync(version)).catch(() => undefined);
   return preferences(accountId).enabled ? 'scheduled' : 'off';
 }
-/** Reading a series episode switches the daily «загляни» to «Вышла новая серия». */
-export function noteNativeStoryRead(accountId: string): void {
+export function noteNativeStoryRead(accountId: string, id: string, number: number): void {
   if (!nativeNotificationsAvailable() || context?.accountId !== accountId) return;
-  const previous = read(accountId, 'story-read-at');
-  const today = localNotificationDayKey();
-  if (typeof previous === 'number' && localNotificationDayKey(new Date(previous)) === today) return;
-  write(accountId, 'story-read-at', Date.now());
+  const previous = read(accountId, 'story-follow') as StoryFollow | null;
+  if (previous?.id === id && previous.number > number) return;
+  write(accountId, 'story-follow', { id, number, readAt: Date.now() });
+  storyRelease = undefined;
+  storySyncKey = '';
   const version = generation;
   void enqueue(() => sync(version)).catch(() => undefined);
 }
+
 export async function openNativeNotificationSettings(): Promise<void> {
   if (!nativeNotificationsAvailable() || (await Native.openSettings()).status !== 'opened') throw new Error('unavailable');
 }
@@ -257,15 +333,20 @@ export function markNativeTodayRead(accountId: string): void {
 }
 
 /** Called by a real successful result. Cached/visible results are remembered, never replayed later. */
-export function notifyNativeResultReady(accountId: string, route: 'today' | 'natal', contentKey: string, eligible: boolean): void {
+export function notifyNativeResultReady(accountId: string, route: 'today' | 'natal' | 'answer', contentKey: string, eligible: boolean, forecast?: PersonalForecastPackage): void {
   if (!nativeNotificationsAvailable() || context?.accountId !== accountId || !contentKey) return;
+  if (forecast && forecast.period === 'day') {
+    const version = generation;
+    void enqueue(() => sync(version)).catch(() => undefined);
+  }
   const value = read(accountId, 'seen');
   const seen = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string').slice(-16) : [];
   const resultKey = `${route}:${contentKey}`;
   if (seen.includes(resultKey)) return;
   try { localStorage.setItem(key(accountId, 'seen'), JSON.stringify([...seen, resultKey].slice(-16))); } catch { return; }
   if (!eligible || foreground) return;
-  pendingReady = makeNativeReadyNotification({ ...context, route, settings: preferences(accountId) });
+  const copy = forecast ? forecastCopy(forecast.overview.title ?? '', forecast.overview.text) : undefined;
+  pendingReady = makeNativeReadyNotification({ ...context, route, settings: preferences(accountId), copy: copy ?? undefined });
   if (!pendingReady) return;
   const version = generation;
   void enqueue(() => sync(version)).catch(() => undefined);
@@ -276,7 +357,8 @@ export async function consumeNativeNotificationTap(accountId: string): Promise<N
   try {
     const tap = await Native.consumeTap();
     return version === generation && context?.accountId === accountId && tap.accountId === accountId
-      && NATIVE_NOTIFICATION_ROUTES.includes(tap.route as NativeNotificationRoute) ? tap.route as NativeNotificationRoute : null;
+      && (NATIVE_NOTIFICATION_ROUTES.includes(tap.route as NativeNotificationRoute) || /^friend:-?\d{1,20}$/.test(tap.route || ''))
+      ? tap.route as NativeNotificationRoute : null;
   } catch { return null; }
 }
 export function listenNativeNotificationTap(callback: () => void): Promise<PluginListenerHandle> | null {

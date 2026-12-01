@@ -39,7 +39,7 @@ it('keeps a generated body even if it contains astrology wording', async()=>{
   })});
   expect((await generatePersonalForecastPackage(input)).overview.text).toContain('Твоя карта показывает перемены.');
 });
-it.each(['title','closing'] as const)('preserves generated wording in %s', async field=>{
+it.each(['title','closing'] as const)('keeps the forecast readable with sentence copy in %s', async field=>{
   const body = 'Сегодня разговор может пройти легко. Ты услышишь деталь, которую раньше пропускал.';
   writer.mockResolvedValue({content:JSON.stringify({
     title:'Приятный разговор', body, closing:'Приятное впечатление останется.',
@@ -49,7 +49,7 @@ it.each(['title','closing'] as const)('preserves generated wording in %s', async
   expect(result.meta.diagnosticCode).toBeNull();
   expect(result.meta.status).toBe('ready');
   expect(result.meta.validationStatus).toBe('valid');
-  expect(result.overview.title).toBe(field === 'title' ? 'Твоя карта показывает перемены.' : 'Приятный разговор');
+  expect(result.overview.title).toBe(field === 'title' ? 'Личный прогноз' : 'Приятный разговор');
   expect(result.overview.text).toBe(field === 'closing' ? `${body}\n\nТвоя карта показывает перемены.` : `${body}\n\nПриятное впечатление останется.`);
   expect(getPersonalForecastPackageValidationError(result)).toBeNull();
 });
@@ -96,6 +96,28 @@ it.each([{title:'Title',body:''},{}])('rejects output with no reading', async ou
   writer.mockResolvedValue({content:JSON.stringify(output)});
   await expect(generatePersonalForecastPackage(input)).rejects.toThrow('PERSONAL_FORECAST_GENERATION_INVALID');
 });
+it.each(['Куда я это положил?', 'Вечер с характером', 'А я бы пошла'])('uses the alternate day name for %s without another request', async title => {
+  const body = 'Тебя легко может увлечь игра. Особенно приятно снова попробовать свои силы.';
+  writer.mockResolvedValue({ content: JSON.stringify({ title, alternate_title: 'День азарта', body, closing: '' }) });
+  const result = await generatePersonalForecastPackage(input);
+  expect(result.overview.title).toBe('День азарта');
+  expect(result.meta.semanticSignature?.title).toBe('День азарта');
+  expect(result.overview.text).toBe(body);
+  expect(writer).toHaveBeenCalledTimes(1);
+});
+
+it('selects a fresh name against the history of the current reader', async () => {
+  const title = 'Игровой день';
+  const alternate = 'День азарта';
+  writer.mockResolvedValue({ content: JSON.stringify({ title, alternate_title: alternate, body: 'Тебя легко увлечь игрой.', closing: '' }) });
+  const first = await generatePersonalForecastPackage({ ...input, userId: 'reader-a', history: [{
+    period: 'day', periodKey: '2026-07-25', fragments: [{ kind: 'title', text: title, semanticFingerprint: null }],
+  }] });
+  const second = await generatePersonalForecastPackage({ ...input, userId: 'reader-b', history: [] });
+  expect([first.overview.title, second.overview.title]).toEqual([alternate, title]);
+  expect(writer).toHaveBeenCalledTimes(2);
+});
+
 it('uses a generic title when the writer returned only a body', async()=>{
   writer.mockResolvedValue({content:JSON.stringify({title:'',body:'Любой полученный прогноз',closing:''})});
   const result = await generatePersonalForecastPackage(input);

@@ -27,7 +27,7 @@ import { nativeNotificationsAvailable, setNativeMoodWeek } from '../../services/
 import { loadExploreCharts, peekExploreCharts } from '../../components/PersonalForecastFeed/exploreCharts';
 import { tr, trf } from '../../lib/i18n';
 
-const REMINDER_OPTIONS = ['09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00'];
+const REMINDER_OPTIONS = ['09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00'];
 
 let moodEngine: Promise<typeof import('astronomy-engine')> | null = null;
 
@@ -289,21 +289,13 @@ export function MoodWeekRoom({ profile, onBack }: MoodWeekRoomProps) {
         </div>
         <fieldset className="mood-times">
           <legend>{ru ? 'Когда напоминать' : tr('When to remind')}</legend>
-          {[0, 1].map((index) => (
-            <label key={index}>
-              <span>{index === 0 ? (ru ? 'Первое' : tr('First')) : (ru ? 'Второе' : tr('Second'))}</span>
-              <select
-                value={times[index]}
-                onChange={(event) => setTimes((current) => (index === 0 ? [event.target.value, current[1]] : [current[0], event.target.value]))}
-              >
-                {REMINDER_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
-              </select>
-            </label>
-          ))}
-          {!validReminderTimes(times) ? (
-            <p className="mood-error" role="alert">{ru ? 'Между напоминаниями нужно хотя бы три часа, с 9:00 до 21:00.' : tr('Reminders need at least three hours between them, 9:00–21:00.')}</p>
-          ) : null}
-          <p className="mood-note">{ru ? 'Два напоминания в день, и только в эти семь дней, вместо обычных уведомлений.' : tr('Two reminders a day, only for these seven days, instead of the usual notifications.')}</p>
+          <label>
+            <span>{ru ? 'Время' : tr('Time')}</span>
+            <select value={times[0]} onChange={(event) => setTimes([event.target.value, DEFAULT_REMINDER_TIMES[1]])}>
+              {REMINDER_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+            </select>
+          </label>
+          <p className="mood-note">{ru ? 'Одно напоминание в день, пока идёт неделя настроения.' : tr('One reminder a day during your mood week.')}</p>
         </fieldset>
         <button type="button" className="mood-primary" disabled={!validReminderTimes(times)} onClick={() => { void startWeek(); }}>
           {ru ? 'Начать неделю' : tr('Start the week')}

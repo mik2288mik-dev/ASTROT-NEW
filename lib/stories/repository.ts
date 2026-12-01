@@ -116,7 +116,7 @@ export function ensureEpisodeBuffer(seriesId: string, options: { today?: string;
       if (releaseDate > addDays(today, STORY_BUFFER_DAYS - 1)) break;
       const number = (last?.number ?? 0) + 1;
       const episode = await writer(series, number, previous, plans.get(number) ?? null);
-      if (!episode) break;
+      if (!episode) throw new Error('STORY_EPISODE_TEXT_MISSING');
       const issues = checkEpisodeConsistency(series, episode, previous);
       const status = issues.length ? 'needs_review' : 'ready';
       const scenes = scenesFromCues(seriesId, episode.text, episode.sceneCues);

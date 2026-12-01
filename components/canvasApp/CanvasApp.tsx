@@ -1,10 +1,13 @@
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import React, { useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { AppPromoPopup } from '../AppPromoPopup';
+import { DEMO_PROMO_POPUP, type AppPromoPopup as AppPromoPopupData } from '../../lib/appPromoPopup';
+import { loadAppPromoPopup, markAppPromoPopupSeen, shouldShowAppPromoPopup } from '../../services/appPromoPopupService';
 import Component from '../../lib/canvasApp/canvasLogic';
 import { CANVAS_CSS, CANVAS_FONTS } from '../../lib/canvasApp/canvasStyles';
-import { buildCanvasChapters, buildCanvasMood, buildCanvasOracle, buildCanvasPeriod, buildCanvasPeople, buildCanvasYear, buildCanvasPurchases, buildCanvasRealData, buildCanvasToday, canvasDateLine, canvasSignKey, type CanvasRealData } from '../../lib/canvasApp/realData';
+import { buildCanvasChapters, buildCanvasDayCard, buildCanvasMood, buildCanvasOracle, buildCanvasPeriod, buildCanvasPeople, buildCanvasYear, buildCanvasPurchases, buildCanvasRealData, buildCanvasToday, canvasDateLine, canvasSignKey, type CanvasRealData } from '../../lib/canvasApp/realData';
 import { calculateExtendedSynastry, getCachedDailySignHoroscope, getCachedWeeklySignHoroscope, getCompatibilityPreview, type CompatibilityPreviewPerson } from '../../services/astrologyService';
 import { apiFetch } from '../../services/apiClient';
 import { drawPoster, savePoster } from '../../lib/canvasApp/poster';
@@ -14,6 +17,7 @@ import { RELATIONSHIP_CONTEXT_OPTIONS } from '../../lib/synastry/relationshipCon
 import type { CompatibilityPreview } from '../../lib/synastry/compatibilityPreview';
 import type { RelationshipContext } from '../../lib/synastry/relationshipContext';
 import { loadPersonalForecast } from '../../services/personalForecastService';
+import { getPersonalForecastPeriodKey } from '../../lib/personalForecastContract';
 import type { NatalUnifiedReading } from '../../lib/natalReading/unifiedReading';
 import { ensureNatalUnifiedReading } from '../../services/natalUnifiedReadingService';
 import type { NatalChartData, UserProfile } from '../../types';
@@ -33,17 +37,17 @@ import { askNatalQuestion, loadNatalQuestionSnapshot } from '../../services/nata
 import type { NatalQuestionSnapshot } from '../../lib/natalReading/natalQuestion';
 import { requestRuStorePayment } from '../../services/rustorePayService';
 import {
-  answerNativeNotificationsOffer,
+  offerNativeNotificationsOnce,
+  openNativeNotificationSettings,
+  notifyNativeResultReady,
   getNativeNotificationSettings,
   saveNativeNotificationSettings,
   clearNativeNotifications,
   consumeNativeNotificationTap,
   listenNativeNotificationTap,
-  markNativeTodayRead,
   nativeNotificationsAvailable,
   setNativeNotificationContext,
   setNativeNotificationForeground,
-  shouldOfferNativeNotifications,
 } from '../../services/nativeNotifications';
 import { explainMapSelection } from '../NatalReading/mapExplanation';
 import { SIGN_NOMINATIVE_RU } from '../../lib/natalMoments';
@@ -101,8 +105,8 @@ function fitToScreen(mount: HTMLElement): void {
 const PLAN_BY_LABEL: ReadonlyArray<[RegExp, PremiumPlanId]> = [[/месяц/, 'premium_month'], [/3 месяца/, 'premium_quarter'], [/год/, 'premium_year']];
 const GIFT_BY_LABEL: ReadonlyArray<[RegExp, OneTimeProductId]> = [[/3 месяца/, 'gift_plus_3m'], [/год/, 'gift_plus_12m'], [/месяц/, 'gift_plus_1m']];
 const ONE_TIME_BY_KIND: Record<string, OneTimeProductId> = {
-  spread: 'spread_one', runes: 'spread_one', numbers: 'eso_year', tips: 'tips_149',
-  buyNatal: 'natal_full', year: 'year_ahead', packs: 'questions_10', buyPair: 'person_reading', buyPerson: 'person_reading', poster: 'poster_sky',
+  spread: 'spread_3', runes: 'spread_3', numbers: 'eso_month', tips: 'tips_149',
+  buyNatal: 'natal_full', season: 'season_ahead', year: 'year_ahead', packs: 'questions_3', buyPair: 'person_reading', buyPerson: 'person_reading', poster: 'poster_sky',
 };
 
 const readPref = (key: string): string | undefined => {
@@ -152,6 +156,43 @@ async function loadReading({ profile, chart }: LoadedAccount): Promise<NatalUnif
  */
 export default function CanvasApp() {
   const host = useRef<HTMLDivElement | null>(null);
+  const instanceRef = useRef<CanvasInstance | null>(null);
+  const [promoPopup, setPromoPopup] = useState<AppPromoPopupData | null>(null);
+
+  const closePromoPopup = useCallback(() => {
+    setPromoPopup((current) => {
+      if (current && current.id !== DEMO_PROMO_POPUP.id) markAppPromoPopupSeen(current);
+      return null;
+    });
+  }, []);
+
+  const handlePromoAction = useCallback((popup: AppPromoPopupData) => {
+    if (popup.id !== DEMO_PROMO_POPUP.id) markAppPromoPopupSeen(popup);
+    setPromoPopup(null);
+    if (popup.ctaAction === 'shop') {
+      instanceRef.current?.setState({ screen: 'shop', popup: null });
+    } else if (popup.ctaAction === 'plus') {
+      instanceRef.current?.setState({ screen: 'plus', popup: null });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    let cancelled = false;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('promoPreview') === '1') {
+      setPromoPopup(DEMO_PROMO_POPUP);
+      return undefined;
+    }
+    void loadAppPromoPopup()
+      .then((popup) => {
+        if (cancelled || !popup || !shouldShowAppPromoPopup(popup)) return;
+        setPromoPopup(popup);
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
+
   useEffect(() => {
     const element = host.current;
     if (!element) return undefined;
@@ -190,7 +231,12 @@ export default function CanvasApp() {
     // The canvas splash holds the screen while the account loads.
     root = createRoot(mount);
     root.render(<CanvasRoot key="loading" start="splash" hold />);
-    const instance = React.createRef<CanvasInstance>();
+    const instance = instanceRef;
+    let handlePendingTap: (() => void) | undefined;
+    const attachCanvas = (app: CanvasInstance | null) => {
+      instance.current = app;
+      if (app) handlePendingTap?.();
+    };
     const handoff = (flow: string) => window.location.assign(`/?classic=${flow}`);
     let currentProfile: UserProfile | null = null;
     let afterPurchase: ((product: OneTimeProductId) => Promise<void>) | null = null;
@@ -213,7 +259,7 @@ export default function CanvasApp() {
       }
       const result = await buyOneTimeProduct(String(profile.id), product as OneTimeProductId);
       if (result.status === 'completed') {
-        if (product === 'spread_one') {
+        if (product === 'spread_one' || product === 'spread_3') {
           const opened = await spendSpreadCredit(String(profile.id)).catch(() => false);
           if (!opened) { app.toast('Не получилось открыть купленный расклад. Проверь интернет.'); return; }
         }
@@ -225,21 +271,37 @@ export default function CanvasApp() {
     };
     // Notifications: the same native plumbing the old app uses.
     const notifyCleanup: Array<() => void> = [];
-    const startNotifications = (profile: UserProfile) => {
+    const startNotifications = (profile: UserProfile, refreshSettings: () => void, openDaily: (route: 'today' | 'day-card', app: CanvasInstance) => void) => {
       if (!nativeNotificationsAvailable()) return;
       const accountId = String(profile.id);
       void setNativeNotificationContext({
         accountId, language: profile.language === 'en' ? 'en' : 'ru', isSetup: !!profile.isSetup,
-        name: profile.name, birthDate: profile.birthDate, selectedSign: profile.selectedZodiacSign,
+        name: profile.name, birthDate: profile.birthDate, selectedSign: profile.selectedZodiacSign, forecastProfile: profile,
       });
       setNativeNotificationForeground(true);
-      markNativeTodayRead(accountId);
-      const openTap = () => void consumeNativeNotificationTap(accountId).then((route) => {
-        const app = instance.current;
-        if (!route || !app) return;
-        const screen = route === 'today' ? 'today' : route === 'natal' ? 'mine' : route === 'horoscope' ? 'signs' : route === 'mood' ? 'today' : route === 'stories' ? 'rest' : 'pair';
-        app.setState({ screen, popup: null });
-      });
+      const openTap = () => {
+        if (!instance.current || cancelled) return;
+        void consumeNativeNotificationTap(accountId).then((route) => {
+          const app = instance.current;
+          if (!route || !app || cancelled) return;
+          if (route.startsWith('friend:')) {
+            const friendId = route.slice('friend:'.length);
+            void loadFriends().then((state) => {
+              if (cancelled || String(currentProfile?.id) !== accountId) return;
+              const friend = state.friends.find((item) => item.id === friendId);
+              if (friend) {
+                app.setState({ screen: 'friends', fScr: 'chat', fWho: friend.id, popup: null });
+              } else app.setState({ screen: 'friends', fScr: 'list', popup: null });
+            }).catch(() => app.setState({ screen: 'friends', fScr: 'list', popup: null }));
+            return;
+          }
+          if (route === 'stories' || route === 'mood') { handoff(route); return; }
+          if (route === 'today' || route === 'day-card') { openDaily(route, app); return; }
+          const screen = route === 'natal' ? 'mine' : route === 'horoscope' ? 'signs' : route === 'answer' ? 'askAnswer' : 'pair';
+          app.setState({ screen, popup: null });
+        });
+      };
+      handlePendingTap = openTap;
       openTap();
       void listenNativeNotificationTap(openTap)?.then((listener) => notifyCleanup.push(() => void listener.remove()));
       const onVisibility = () => {
@@ -249,13 +311,8 @@ export default function CanvasApp() {
       };
       document.addEventListener('visibilitychange', onVisibility);
       notifyCleanup.push(() => document.removeEventListener('visibilitychange', onVisibility));
-      const offer = window.setTimeout(() => {
-        if (shouldOfferNativeNotifications(accountId)) instance.current?.setState({ popup: 'notify' });
-      }, 4000);
+      const offer = window.setTimeout(() => void offerNativeNotificationsOnce(accountId).then(refreshSettings), 4000);
       notifyCleanup.push(() => window.clearTimeout(offer));
-    };
-    const answerNotify = (accept: boolean) => {
-      if (currentProfile?.id) void answerNativeNotificationsOffer(String(currentProfile.id), accept);
     };
     const backListener = Capacitor.isNativePlatform()
       ? CapacitorApp.addListener('backButton', () => {
@@ -653,21 +710,25 @@ export default function CanvasApp() {
         }
         app.setState({ restoring: false });
       };
-      const saveNotif = async (key: string, value: boolean | string, app: CanvasInstance) => {
-        if (!loaded?.profile.id || !nativeNotificationsAvailable()) { app.toast('Уведомления настраиваются в приложении на телефоне.'); return; }
-        const patch: Record<string, unknown> = key === 'all' ? { enabled: value }
-          : key === 'morning' ? { mode: value ? 'daily' : 'important' }
-            : key === 'quiet' ? { quietEnabled: value }
-              : key === 'time' ? { morningTime: String(value).padStart(5, '0') }
-                : { [key]: value };
-        try {
-          await saveNativeNotificationSettings(String(loaded.profile.id), patch, true);
-          notif = await getNativeNotificationSettings(String(loaded.profile.id));
-          if (!cancelled) renderNow();
-        } catch (error) {
-          app.toast((error as Error).message === 'permission_required' ? 'Разреши уведомления для NEBO в настройках телефона.' : 'Не получилось сохранить. Попробуй ещё раз.');
-        }
+      const refreshNotif = () => {
+        if (!loaded?.profile.id || !nativeNotificationsAvailable()) return;
+        void getNativeNotificationSettings(String(loaded.profile.id)).then((value) => {
+          if (!cancelled) { notif = value; renderNow(); }
+        }).catch(() => undefined);
       };
+      const saveNotif = async (_key: string, enabled: boolean, app: CanvasInstance) => {
+        if (!loaded?.profile.id || !nativeNotificationsAvailable()) return;
+        try {
+          if (enabled && notif?.permission === 'denied') await openNativeNotificationSettings();
+          else await saveNativeNotificationSettings(String(loaded.profile.id), { enabled }, enabled);
+        } catch {
+          app.toast('Не получилось включить уведомления. Проверь настройки Android.');
+        }
+        refreshNotif();
+      };
+      const refreshNotifOnReturn = () => { if (document.visibilityState === 'visible') refreshNotif(); };
+      document.addEventListener('visibilitychange', refreshNotifOnReturn);
+      notifyCleanup.push(() => document.removeEventListener('visibilitychange', refreshNotifOnReturn));
       // Questions about the chart: the same service and limits as the old screen.
       const ask: { question: string; answer: string; error: string; sending: boolean; remaining: number | null } = { question: '', answer: '', error: '', sending: false, remaining: null };
       const askState = () => ask;
@@ -684,8 +745,13 @@ export default function CanvasApp() {
         if (ask.sending) return;
         Object.assign(ask, { question, answer: '', error: '', sending: true });
         renderNow();
-        void askNatalQuestion(String(loaded.profile.id), question)
-          .then(applySnapshot)
+        const accountId = String(loaded.profile.id);
+        void askNatalQuestion(accountId, question)
+          .then((snapshot) => {
+            applySnapshot(snapshot);
+            const answer = snapshot.messages.findLast((message) => message.role === 'assistant');
+            if (answer) notifyNativeResultReady(accountId, 'answer', String(answer.id), true);
+          })
           .catch(() => { ask.error = 'Сейчас не получилось ответить. Попробуй ещё раз чуть позже.'; })
           .finally(() => { ask.sending = false; if (!cancelled) renderNow(); });
       };
@@ -721,14 +787,14 @@ export default function CanvasApp() {
       let esoAccess = false;
       const oracle = buildCanvasOracle(() => Boolean(loaded?.profile.isPremium) || esoAccess);
       void reloadPurchases().catch(() => undefined);
-      if (loaded?.profile.id && nativeNotificationsAvailable()) void getNativeNotificationSettings(String(loaded.profile.id)).then((value) => { notif = value; if (!cancelled) renderNow(); }).catch(() => undefined);
+      refreshNotif();
       const render = (real: CanvasRealData | null) => root?.render(
         <CanvasRoot
           key="app"
-          ref={instance}
+          ref={attachCanvas}
           handoff={real ? handoff : undefined}
           buy={real ? buy : undefined}
-          answerNotify={real && nativeNotificationsAvailable() ? answerNotify : undefined}
+
           start={params.get('start') ?? (real?.me.chartMissing ? 'error' : real ? 'today' : undefined)}
           account={params.get('account') ?? real?.account}
           real={real}
@@ -761,10 +827,10 @@ export default function CanvasApp() {
         />,
       );
       currentProfile = loaded?.profile ?? null;
-      if (loaded?.profile) startNotifications(loaded.profile);
       let people: NonNullable<CanvasRealData['people']> = [];
       let reading: NatalUnifiedReading | null = null;
       let today: Record<string, unknown> = { dateLine: canvasDateLine() };
+      let requestedDay = '';
       let moon: Record<string, string> | undefined;
       let mood: CanvasRealData['mood'];
       let retro: CanvasRealData['retro'];
@@ -776,6 +842,34 @@ export default function CanvasApp() {
       renderNow = () => render(compose());
       render(compose());
       if (loaded) {
+        const refreshToday = () => {
+          if (!loaded.profile.isSetup) return;
+          const periodKey = getPersonalForecastPeriodKey('day');
+          if (requestedDay === periodKey) return;
+          requestedDay = periodKey;
+          today = { dateLine: canvasDateLine() };
+          renderNow();
+          void loadPersonalForecast({ profile: loaded.profile, period: 'day', periodKey })
+            .then((result) => {
+              if (cancelled || requestedDay !== periodKey) return;
+              today = buildCanvasToday(result.forecast);
+              renderNow();
+              notifyNativeResultReady(String(loaded.profile.id), 'today', result.forecast.periodKey, false, result.forecast);
+            })
+            .catch(() => { if (requestedDay === periodKey) requestedDay = ''; });
+        };
+        startNotifications(loaded.profile, refreshNotif, (route, app) => {
+          if (route === 'today') {
+            refreshToday();
+            app.setState({ screen: 'today', period: 'day', card: -1, popup: null });
+            return;
+          }
+          loaded.real.dayCard = buildCanvasDayCard(String(loaded.profile.id));
+          const cardDone = readPref('dayCardOpen') === new Date().toDateString();
+          renderNow();
+          app.setState({ screen: 'today', period: 'day', card: cardDone ? 2 : 0, cardDone, popup: null });
+        });
+        refreshToday();
         void import('astronomy-engine').then((engine) => {
           const dayMs = 86400000;
           // The calendar from the 1st of this month to the end of the next one.
@@ -824,11 +918,6 @@ export default function CanvasApp() {
           }
         } catch { /* the hints are optional */ }
         void loadReading(loaded).then((value) => { if (!cancelled && value) { reading = value; render(compose()); } });
-        if (loaded.profile.isSetup) {
-          void loadPersonalForecast({ profile: loaded.profile, period: 'day' })
-            .then((result) => { if (!cancelled) { today = buildCanvasToday(result.forecast); render(compose()); } })
-            .catch(() => undefined);
-        }
       }
     });
     return () => {
@@ -840,5 +929,10 @@ export default function CanvasApp() {
       links.forEach((link) => link.remove());
     };
   }, []);
-  return <div ref={host} />;
+  return (
+    <>
+      <div ref={host} />
+      <AppPromoPopup popup={promoPopup} onAction={handlePromoAction} onClose={closePromoPopup} />
+    </>
+  );
 }

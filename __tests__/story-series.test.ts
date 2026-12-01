@@ -91,15 +91,14 @@ describe('story series', () => {
     expect(storyGenerationEnabled({ STORY_GENERATION_ENABLED: '0', OPENAI_API_KEY: 'k' } as any)).toBe(false);
   });
 
-  it('turns the daily invite into «Вышла новая серия» for readers, without extra pushes', () => {
+  it('does not announce a new episode without a published story', () => {
     const base = {
       accountId: '42', language: 'ru' as const, isSetup: true,
-      settings: { ...DEFAULT_NATIVE_NOTIFICATION_SETTINGS, enabled: true }, now: new Date(2026, 9, 5, 8, 0),
+      settings: DEFAULT_NATIVE_NOTIFICATION_SETTINGS, now: new Date(2026, 9, 5, 8, 0),
     };
-    const plain = planNativeNotifications(base);
-    const reader = planNativeNotifications({ ...base, storyReadAt: new Date(2026, 9, 5, 7, 0).getTime() });
-    expect(reader.length).toBe(plain.length);
-    expect(reader.some((item) => item.kind === 'story' && item.route === 'stories')).toBe(true);
-    expect(reader.filter((item) => item.kind === 'invite').length).toBeLessThan(plain.filter((item) => item.kind === 'invite').length);
+    expect(planNativeNotifications(base).some((item) => item.route === 'stories')).toBe(false);
+    expect(planNativeNotifications({
+      ...base, storyRelease: { dayKey: '2026-10-05', seriesTitle: 'Станция', episodeTitle: 'Ночной поезд' },
+    })).toContainEqual(expect.objectContaining({ dayKey: '2026-10-05', route: 'stories', body: '«Станция». Ночной поезд' }));
   });
 });

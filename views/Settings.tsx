@@ -344,8 +344,6 @@ export const Settings: React.FC<SettingsProps> = ({
         hasActivePremium(profile) ? profileEditsThisMonth(profile.id) : readProfileEdits(profile.id).length
     );
     const [notifEnabled, setNotifEnabled] = useState(!nativeNotifications);
-    const [notificationMode, setNotificationMode] = useState<'important' | 'daily'>('important');
-    const [nativeExtras, setNativeExtras] = useState<Pick<NativeNotificationSettings, 'morningTime' | 'special' | 'answers' | 'quietEnabled'>>({ morningTime: null, special: true, answers: true, quietEnabled: true });
     const [notificationBusy, setNotificationBusy] = useState(false);
     const [notificationError, setNotificationError] = useState('');
     const [notificationPermission, setNotificationPermission] = useState('prompt');
@@ -464,10 +462,10 @@ export const Settings: React.FC<SettingsProps> = ({
             const refresh = () => void getNativeNotificationSettings(String(profile.id)).then((settings) => {
                 if (!alive) return;
                 setNotifEnabled(settings.enabled && settings.permission === 'granted');
-                setNotificationMode(settings.mode);
-                setNativeExtras({ morningTime: settings.morningTime, special: settings.special, answers: settings.answers, quietEnabled: settings.quietEnabled });
-                setQuietStart(settings.quietStart);
-                setQuietEnd(settings.quietEnd);
+
+
+
+
                 setNotificationPermission(settings.permission);
             });
             refresh();
@@ -602,10 +600,10 @@ export const Settings: React.FC<SettingsProps> = ({
             await saveNativeNotificationSettings(String(profile.id), patch, requestPermission);
             const settings = await getNativeNotificationSettings(String(profile.id));
             setNotifEnabled(settings.enabled && settings.permission === 'granted');
-            setNotificationMode(settings.mode);
-            setNativeExtras({ morningTime: settings.morningTime, special: settings.special, answers: settings.answers, quietEnabled: settings.quietEnabled });
-            setQuietStart(settings.quietStart);
-            setQuietEnd(settings.quietEnd);
+
+
+
+
             setNotificationPermission(settings.permission);
             showActionFeedback(ACTION_FEEDBACK.settingsUpdated);
         } catch (error) {
@@ -627,15 +625,18 @@ export const Settings: React.FC<SettingsProps> = ({
     };
     const toggleNotif = () => {
         const next = !notifEnabled;
-        if (nativeNotifications) { void saveNativeNotif({ enabled: next }, next); return; }
+        if (nativeNotifications) {
+            if (next && notificationPermission === 'denied') {
+                void openNativeNotificationSettings().catch(() => setNotificationError(
+                    profile.language === 'en' ? 'Open NEBO notification settings in Android.' : 'Открой настройки уведомлений NEBO в Android.',
+                ));
+            } else void saveNativeNotif({ enabled: next }, next);
+            return;
+        }
         setNotifEnabled(next);
         saveNotif({ enabled: next });
     };
     const changeQuiet = (which: 'start' | 'end', value: string) => {
-        if (nativeNotifications) {
-            void saveNativeNotif(which === 'start' ? { quietStart: value } : { quietEnd: value });
-            return;
-        }
         if (which === 'start') setQuietStart(value); else setQuietEnd(value);
         saveNotif(which === 'start' ? { quietHoursStart: value } : { quietHoursEnd: value });
     };
@@ -1159,7 +1160,7 @@ export const Settings: React.FC<SettingsProps> = ({
                                 ? tr('Morning horoscope, holidays, full moons and news. Usually one or two a day, only while NEBO is closed.') : 'Гороскоп по утрам, праздники, полнолуния и новости. Обычно одно-два в день и только пока NEBO свёрнуто.'}
                         </p> : null}
                         <div className="settings-toggle-row">
-                            <label htmlFor="settings-notifications-toggle">{profile.language === 'en' ? 'Notifications' : nativeNotifications ? 'Уведомлять по делу' : 'Уведомления'}</label>
+                            <label htmlFor="settings-notifications-toggle">{profile.language === 'en' ? 'Notifications' : 'Уведомления'}</label>
                             <button
                                 id="settings-notifications-toggle"
                                 type="button"
@@ -1174,85 +1175,7 @@ export const Settings: React.FC<SettingsProps> = ({
                             </button>
                         </div>
                         {notificationError ? <p className="settings-helper-text" role="alert">{notificationError}</p> : null}
-                        {nativeNotifications && notificationPermission === 'denied' ? <button type="button" className="settings-selection-row"
-                            onClick={() => void openNativeNotificationSettings().catch(() => setNotificationError(profile.language === 'en'
-                                ? tr('Open Android settings → Apps → NEBO → Notifications.') : 'Открой настройки Android → Приложения → NEBO → Уведомления.'))}>
-                            {profile.language === 'en' ? tr('Open Android settings') : 'Открыть настройки Android'}
-                        </button> : null}
-                        {nativeNotifications && notifEnabled ? (
-                            <div className="nebo-notif">
-                                <div className="nebo-notif-preview" aria-hidden="true">
-                                    <img src="/assets/brand/nebo-mark.webp" alt="" width={40} height={40} />
-                                    <span>
-                                        <small>NEBO <i>{nativeExtras.morningTime || '9:00'}</i></small>
-                                        <strong>{profile.language === 'en' ? tr('An easy day for talking') : 'Сегодня легко договориться'}</strong>
-                                        <em>{profile.language === 'en' ? tr('If you need to write someone something important, better do it before lunch.') : 'Если нужно написать кому-то важное сообщение, лучше сделай это до обеда.'}</em>
-                                    </span>
-                                </div>
-                                <p className="settings-helper-text">{profile.language === 'en' ? tr('This is how the morning notification looks') : 'Так выглядит утреннее уведомление'}</p>
-                                <div className="nebo-notif-list">
-                                    {([
-                                        ['daily', profile.language === 'en' ? tr('Name of the day in the morning') : 'Утром название дня', profile.language === 'en' ? tr('a short line and what it means for you') : 'короткая фраза и что это значит для тебя', notificationMode === 'daily'],
-                                        ['special', profile.language === 'en' ? tr('Special days') : 'Особые дни', profile.language === 'en' ? tr('retrograde planets, full moon, birthdays') : 'ретроградные планеты, полнолуние, твой день рождения', nativeExtras.special],
-                                        ['answers', profile.language === 'en' ? tr('Answers') : 'Ответы на вопросы', profile.language === 'en' ? tr('when a reading is ready') : 'когда ответ по карте готов', nativeExtras.answers],
-                                    ] as const).map(([id, label, hint, on]) => (
-                                        <div key={id} className="nebo-notif-row">
-                                            <span><strong>{label}</strong><small>{hint}</small></span>
-                                            <button
-                                                type="button"
-                                                role="switch"
-                                                aria-checked={on}
-                                                aria-label={label}
-                                                className={'settings-switch' + (on ? ' settings-switch--on' : '')}
-                                                disabled={notificationBusy}
-                                                onClick={() => void saveNativeNotif(id === 'daily' ? { mode: on ? 'important' : 'daily' } : { [id]: !on })}
-                                            >
-                                                <span aria-hidden />
-                                            </button>
-                                        </div>
-                                    ))}
-                                </div>
-                                {notificationMode === 'daily' ? (
-                                    <>
-                                        <h2 className="nebo-notif-head">{profile.language === 'en' ? tr('Morning notification time') : 'Время утреннего уведомления'}</h2>
-                                        <div className="nebo-notif-times" role="radiogroup">
-                                            {['06:30', '07:00', '08:00', '09:00'].map((time) => (
-                                                <button
-                                                    key={time}
-                                                    type="button"
-                                                    role="radio"
-                                                    aria-checked={nativeExtras.morningTime === time}
-                                                    className={nativeExtras.morningTime === time ? 'is-active' : ''}
-                                                    disabled={notificationBusy}
-                                                    onClick={() => void saveNativeNotif({ morningTime: time })}
-                                                >
-                                                    {time.replace(/^0/, '')}
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </>
-                                ) : null}
-                                <div className="nebo-notif-list">
-                                    <div className="nebo-notif-row">
-                                        <span><strong>{profile.language === 'en' ? tr('Quiet hours') : 'Тихие часы'}</strong><small>{profile.language === 'en' ? trf('from {0} to {1}, no disturbing', quietStart, quietEnd) : `с ${quietStart} до ${quietEnd} не беспокоим`}</small></span>
-                                        <button
-                                            type="button"
-                                            role="switch"
-                                            aria-checked={nativeExtras.quietEnabled}
-                                            aria-label={profile.language === 'en' ? tr('Quiet hours') : 'Тихие часы'}
-                                            className={'settings-switch' + (nativeExtras.quietEnabled ? ' settings-switch--on' : '')}
-                                            disabled={notificationBusy}
-                                            onClick={() => void saveNativeNotif({ quietEnabled: !nativeExtras.quietEnabled })}
-                                        >
-                                            <span aria-hidden />
-                                        </button>
-                                    </div>
-                                </div>
-                                <p className="settings-helper-text">{profile.language === 'en'
-                                    ? tr('No more than two notifications a day. On special days, like a full moon or your birthday, a third may come.') : 'Не больше двух уведомлений в день. В особые дни, например в полнолуние или в твой день рождения, может прийти третье.'}</p>
-                            </div>
-                        ) : null}
-                        {notifEnabled && (!nativeNotifications || nativeExtras.quietEnabled) ? (
+                        {notifEnabled && !nativeNotifications ? (
                             <div className="settings-detail-section settings-detail-section--separated">
                                 <h2>{profile.language === 'en' ? tr('Quiet hours') : 'Тихие часы'}</h2>
                                 <div className="settings-time-grid">
@@ -1278,9 +1201,7 @@ export const Settings: React.FC<SettingsProps> = ({
                                     />
                                 </div>
                                 <p className="settings-helper-text">
-                                    {nativeNotifications && quietStart === quietEnd
-                                        ? profile.language === 'en' ? tr('Matching times mean a full day of quiet.') : 'Одинаковое время, тишина на весь день.'
-                                        : profile.language === 'en'
+                                    {profile.language === 'en'
                                         ? tr('We do not send notifications during this interval.') : 'В этот промежуток уведомления не приходят.'}
                                 </p>
                             </div>
@@ -1931,7 +1852,7 @@ export const Settings: React.FC<SettingsProps> = ({
                                 <SettingsRow
                                     icon={icon('bell')}
                                     label={en ? tr('Notifications') : 'Уведомления'}
-                                    value={notifEnabled ? (nativeExtras.morningTime || (en ? tr('On') : 'Включены')) : (en ? tr('Off') : 'Выключены')}
+                                    value={notifEnabled ? (en ? tr('On') : 'Включены') : (en ? tr('Off') : 'Выключены')}
                                     target="notifications"
                                     onClick={() => openSettingsScreen('notifications')}
                                 />
