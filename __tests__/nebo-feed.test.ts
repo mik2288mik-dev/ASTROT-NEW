@@ -1,0 +1,229 @@
+import fs from 'fs';
+import path from 'path';
+import type { NextApiRequest, NextApiResponse } from 'next';
+import {
+  getAutoFeedForDate,
+  getRecentAutoFeed,
+  type NeboFeedPost,
+} from '../lib/neboFeed';
+import feedHandler from '../pages/api/app/feed';
+import {
+  getUnreadFeedCount,
+  markFeedSeen,
+} from '../services/neboFeedService';
+
+jest.mock('../lib/auth/appAuth', () => ({
+  requireAppUser: jest.fn().mockResolvedValue({ id: 'guest-user', isGuest: true }),
+}));
+
+function publicAssetPath(imageUrl: string): string {
+  const relative = imageUrl.replace(/^\/+/, '');
+  return path.join(process.cwd(), 'public', ...relative.split('/'));
+}
+
+describe('NEBO automatic daily feed (lib/neboFeed)', () => {
+  it('caps every day to 1–3 posts across dates inside and outside the dataset', () => {
+    const sampleDates = [
+      '2026-05-10', // outside dataset -> fallback fill
+      '2026-08-08', // outside dataset + exact MM-DD holiday (День кошек)
+      '2026-11-18', // outside dataset + exact MM-DD holiday (День принцесс)
+      '2026-12-01', // exact dataset match (2 posts)
+      '2026-12-04', // dataset + exact MM-DD holiday
+      '2027-01-21', // dataset + exact MM-DD holiday (День объятий)
+      '2027-03-20', // dataset + exact MM-DD holiday (День счастья)
+      '2027-06-15',
+      '2027-11-30',
+      '2028-02-14', // outside dataset -> fallback fill
+    ];
+
+    for (const dateKey of sampleDates) {
+      const posts = getAutoFeedForDate(dateKey);
+      expect(posts.length).toBeGreaterThanOrEqual(1);
+      expect(posts.length).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it('matches exact dataset dates and exact MM-DD holidays', () => {
+    const dec1 = getAutoFeedForDate('2026-12-01');
+    const dec1Ids = dec1.map((p) => p.id);
+    expect(dec1Ids).toContain('nebo-news-0001');
+    expect(dec1Ids).toContain('nebo-news-0002');
+
+    const princessDay = getAutoFeedForDate('2026-11-18');
+    expect(princessDay.some((p) => p.title.includes('День принцесс'))).toBe(true);
+    expect(princessDay.length).toBeGreaterThanOrEqual(2);
+    expect(princessDay.length).toBeLessThanOrEqual(3);
+  });
+
+  it('is deterministic and avoids repeats across a 14-day window', () => {
+    const runA = getAutoFeedForDate('2026-07-12');
+    const runB = getAutoFeedForDate('2026-07-12');
+    expect(runA).toEqual(runB);
+
+    // Fallback date should include at least one image post and one short
+    expect(runA.some((p) => p.imageUrl !== null)).toBe(true);
+    expect(runA.some((p) => p.kind === 'short')).toBe(true);
+
+    // 14-day recent feed must have no duplicate base IDs
+    const recent = getRecentAutoFeed(14, new Date('2026-12-15T18:00:00Z'));
+    expect(recent.length).toBeGreaterThanOrEqual(14);
+    expect(recent.length).toBeLessThanOrEqual(14 * 3);
+
+    const baseIds = recent.map((p) => p.id.split(':')[0]);
+    expect(new Set(baseIds).size).toBe(baseIds.length);
+  });
+
+  it('filters today posts by Moscow publish_time_msk while keeping full past days', () => {
+    const earlyMorning = getAutoFeedForDate('2026-12-01', 8 * 60); // 08:00 MSK
+    expect(earlyMorning).toHaveLength(0);
+
+    const midMorning = getAutoFeedForDate('2026-12-01', 10 * 60); // 10:00 MSK
+    expect(midMorning.some((p) => p.id === 'nebo-news-0001')).toBe(true);
+    expect(midMorning.some((p) => p.id === 'nebo-news-0002')).toBe(false);
+
+    const lateEvening = getAutoFeedForDate('2026-12-01', 23 * 60 + 59); // 23:59 MSK
+    expect(lateEvening.some((p) => p.id === 'nebo-news-0001')).toBe(true);
+    expect(lateEvening.some((p) => p.id === 'nebo-news-0002')).toBe(true);
+
+    // At 06:00 UTC (09:00 MSK) on 2026-12-02, past day 2026-12-01 still has all its posts
+    const feed = getRecentAutoFeed(2, new Date('2026-12-02T06:00:00Z'));
+    const dec1InFeed = feed.filter((p) => p.dateKey === '2026-12-01');
+    expect(dec1InFeed.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('never returns broken imageUrl paths and always assigns emoji when imageUrl is null', () => {
+    const allChecked: NeboFeedPost[] = [
+      ...getRecentAutoFeed(30, new Date('2026-12-20T18:00:00Z')),
+      ...getRecentAutoFeed(30, new Date('2026-05-20T18:00:00Z')),
+    ];
+    expect(allChecked.length).toBeGreaterThan(40);
+
+    let withImageCount = 0;
+    let withoutImageCount = 0;
+
+    for (const post of allChecked) {
+      if (post.imageUrl !== null) {
+        withImageCount += 1;
+        expect(post.imageUrl.startsWith('/assets/nebo-feed/')).toBe(true);
+        expect(fs.existsSync(publicAssetPath(post.imageUrl))).toBe(true);
+        expect(post.emoji).toBeNull();
+      } else {
+        withoutImageCount += 1;
+        expect(typeof post.emoji).toBe('string');
+        expect((post.emoji || '').trim().length).toBeGreaterThan(0);
+      }
+    }
+
+    expect(withImageCount).toBeGreaterThan(0);
+    expect(withoutImageCount).toBeGreaterThan(0);
+
+    // Specifically verify nebo-news-0002 (no image on disk) falls back to category emoji
+    const dec1 = getAutoFeedForDate('2026-12-01');
+    const moonPost = dec1.find((p) => p.id === 'nebo-news-0002');
+    expect(moonPost).toBeDefined();
+    expect(moonPost?.imageUrl).toBeNull();
+    expect(moonPost?.emoji).toBe('🌙');
+  });
+
+  it('loads data/neboFeedViral130.json when present and safely falls back missing viral images to emoji', () => {
+    const viralPath = path.join(process.cwd(), 'data', 'neboFeedViral130.json');
+    if (!fs.existsSync(viralPath)) return;
+
+    const feed = getRecentAutoFeed(30, new Date('2026-08-30T18:00:00Z'));
+    const viralPosts = feed.filter((p) => p.id.startsWith('viral-'));
+    expect(viralPosts.length).toBeGreaterThan(0);
+
+    for (const post of viralPosts) {
+      if (post.imageUrl !== null) {
+        expect(fs.existsSync(publicAssetPath(post.imageUrl))).toBe(true);
+      } else {
+        expect(typeof post.emoji).toBe('string');
+        expect((post.emoji || '').trim().length).toBeGreaterThan(0);
+      }
+    }
+  });
+});
+
+describe('NEBO feed API route (/api/app/feed)', () => {
+  function createMockRes() {
+    let statusCode = 200;
+    let body: unknown = null;
+    const headers: Record<string, string> = {};
+    const res = {
+      setHeader(key: string, value: string) {
+        headers[key] = value;
+        return res;
+      },
+      status(code: number) {
+        statusCode = code;
+        return res;
+      },
+      json(payload: unknown) {
+        body = payload;
+        return res;
+      },
+    } as unknown as NextApiResponse;
+    return { res, getStatus: () => statusCode, getBody: () => body, headers };
+  }
+
+  it('returns 200 with posts and generatedAt on GET', async () => {
+    const req = { method: 'GET', query: {} } as unknown as NextApiRequest;
+    const mock = createMockRes();
+    await feedHandler(req, mock.res);
+    expect(mock.getStatus()).toBe(200);
+    const payload = mock.getBody() as { posts: NeboFeedPost[]; generatedAt: string };
+    expect(Array.isArray(payload.posts)).toBe(true);
+    expect(payload.posts.length).toBeGreaterThan(0);
+    expect(typeof payload.generatedAt).toBe('string');
+  });
+
+  it('returns 405 on non-GET requests', async () => {
+    const req = { method: 'POST', query: {} } as unknown as NextApiRequest;
+    const mock = createMockRes();
+    await feedHandler(req, mock.res);
+    expect(mock.getStatus()).toBe(405);
+  });
+});
+
+describe('NEBO feed client unread tracking (services/neboFeedService)', () => {
+  const originalWindow = (globalThis as { window?: unknown }).window;
+
+  beforeEach(() => {
+    const store = new Map<string, string>();
+    (globalThis as { window?: unknown }).window = {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        },
+        removeItem: (k: string) => {
+          store.delete(k);
+        },
+      },
+    };
+  });
+
+  afterAll(() => {
+    if (originalWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = originalWindow;
+    }
+  });
+
+  it('computes unread count and updates after markFeedSeen', () => {
+    const posts = getRecentAutoFeed(3, new Date('2026-12-05T18:00:00Z'));
+    expect(posts.length).toBeGreaterThanOrEqual(3);
+
+    // Before seeing anything -> all posts unread
+    expect(getUnreadFeedCount(posts)).toBe(posts.length);
+
+    // Mark third post as seen -> 2 newer posts unread
+    markFeedSeen(posts[2].id);
+    expect(getUnreadFeedCount(posts)).toBe(2);
+
+    // Mark latest post as seen -> 0 unread
+    markFeedSeen(posts[0].id);
+    expect(getUnreadFeedCount(posts)).toBe(0);
+  });
+});
