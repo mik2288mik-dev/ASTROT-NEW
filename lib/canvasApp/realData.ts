@@ -20,6 +20,7 @@ import { LIFE_PATH, lifePathNumber, parseBirthDate, PERSONAL_YEAR, personalDayNu
 import { buildBigThree, buildChartMoments, SIGN_NOMINATIVE_RU } from '../natalMoments';
 import type { NatalUnifiedReading } from '../natalReading/unifiedReading';
 import type { PersonalForecastPackage } from '../personalForecastContract';
+import { forecastCoverObjectPosition, pickForecastCover } from '../forecastCovers';
 
 /** The account's own data in the shape the canvas keeps for «me». */
 export type CanvasRealData = {
@@ -173,6 +174,10 @@ export function buildCanvasToday(forecast: PersonalForecastPackage): Record<stri
   const notes = forecast.overview.dayNotes;
   const paragraphs = forecast.overview.text.split(/\n\s*\n/u).map((part) => part.trim()).filter(Boolean);
   const noted = (list: string[] | undefined, other: string[]) => (list?.length ? list : other);
+  const moodSection = forecast.sections.find((section) => section.fixedKey === 'mood');
+  const moodHint = [notes?.theme, forecast.overview.title, moodSection?.title].filter(Boolean).join(' ');
+  const cover = pickForecastCover(forecast.periodKey || getMoscowTodayKey(), moodHint);
+  const coverObjectPosition = forecastCoverObjectPosition(cover);
   return {
     dateLine: canvasDateLine(),
     dayTitle: forecast.overview.title?.trim() || (forecast.overview.text.trim() ? 'Личный гороскоп' : ''),
@@ -180,6 +185,17 @@ export function buildCanvasToday(forecast: PersonalForecastPackage): Record<stri
     horoText: paragraphs.length > 1 ? paragraphs.slice(0, -1).join('\n\n') : forecast.overview.text,
     closing: paragraphs.length > 1 ? paragraphs[paragraphs.length - 1] : '',
     theme: notes?.theme ?? null,
+    cover: {
+      id: cover.id,
+      url: cover.url,
+      altRu: cover.altRu,
+      focus: cover.focus,
+      objectPosition: coverObjectPosition,
+      moods: cover.moods,
+    },
+    coverUrl: cover.url,
+    coverAlt: cover.altRu,
+    coverObjectPosition,
     why: notes?.why.length ? notes.why.map((item) => [item.fact, item.meaning]) : (forecast.overview.explanationAnchors ?? []).slice(0, 3).map((anchor) => [anchor.conclusion, anchor.explanation]),
     yes: noted(notes?.do, [...new Set([...actions.filter((section) => section.actionType !== 'stop').map((section) => firstSentence(String(section.actionText))), ...pick('action')])].slice(0, 4)),
     no: noted(notes?.dont, [...new Set([...actions.filter((section) => section.actionType === 'stop').map((section) => firstSentence(String(section.actionText))), ...pick('risk')])].slice(0, 4)),

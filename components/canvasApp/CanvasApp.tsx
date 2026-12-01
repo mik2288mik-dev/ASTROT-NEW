@@ -3,8 +3,11 @@ import { Capacitor } from '@capacitor/core';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { AppPromoPopup } from '../AppPromoPopup';
+import { NeboFeedSheet } from '../nebo/NeboFeedBlock';
 import { DEMO_PROMO_POPUP, type AppPromoPopup as AppPromoPopupData } from '../../lib/appPromoPopup';
+import { forecastCoverObjectPosition, pickForecastCover } from '../../lib/forecastCovers';
 import { loadAppPromoPopup, markAppPromoPopupSeen, shouldShowAppPromoPopup } from '../../services/appPromoPopupService';
+import { getUnreadFeedCount, loadNeboFeed, markFeedSeen, type NeboFeedPost } from '../../services/neboFeedService';
 import Component from '../../lib/canvasApp/canvasLogic';
 import { CANVAS_CSS, CANVAS_FONTS } from '../../lib/canvasApp/canvasStyles';
 import { buildCanvasChapters, buildCanvasDayCard, buildCanvasMood, buildCanvasOracle, buildCanvasPeriod, buildCanvasPeople, buildCanvasYear, buildCanvasPurchases, buildCanvasRealData, buildCanvasToday, canvasDateLine, canvasSignKey, type CanvasRealData } from '../../lib/canvasApp/realData';
@@ -158,6 +161,32 @@ export default function CanvasApp() {
   const host = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<CanvasInstance | null>(null);
   const [promoPopup, setPromoPopup] = useState<AppPromoPopupData | null>(null);
+  const [canvasReady, setCanvasReady] = useState(false);
+  const [feedPosts, setFeedPosts] = useState<NeboFeedPost[]>([]);
+  const [feedLoading, setFeedLoading] = useState(false);
+  const [feedOpen, setFeedOpen] = useState(false);
+  const [feedUnreadCount, setFeedUnreadCount] = useState(0);
+  const [feedSnapshotUnread, setFeedSnapshotUnread] = useState(0);
+
+  const openFeed = useCallback(() => {
+    setFeedSnapshotUnread(feedUnreadCount);
+    setFeedOpen(true);
+    if (feedPosts[0]?.id) {
+      markFeedSeen(feedPosts[0].id);
+      setFeedUnreadCount(0);
+    }
+  }, [feedPosts, feedUnreadCount]);
+
+  const closeFeed = useCallback(() => {
+    setFeedOpen(false);
+  }, []);
+
+  const handleFeedNavigate = useCallback((screen: string) => {
+    setFeedOpen(false);
+    if (screen === 'today' || screen === 'moon' || screen === 'pair' || screen === 'mine') {
+      instanceRef.current?.setState({ screen, popup: null });
+    }
+  }, []);
 
   const closePromoPopup = useCallback(() => {
     setPromoPopup((current) => {
@@ -174,6 +203,29 @@ export default function CanvasApp() {
     } else if (popup.ctaAction === 'plus') {
       instanceRef.current?.setState({ screen: 'plus', popup: null });
     }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    let cancelled = false;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('feed') === '1' || params.get('feedPreview') === '1') {
+      setFeedOpen(true);
+    }
+    setFeedLoading(true);
+    void loadNeboFeed()
+      .then((posts) => {
+        if (cancelled) return;
+        setFeedPosts(posts);
+        const unread = getUnreadFeedCount(posts);
+        setFeedUnreadCount(unread);
+        setFeedSnapshotUnread((prev) => (prev > 0 ? prev : unread));
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setFeedLoading(false);
+      });
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
@@ -827,9 +879,20 @@ export default function CanvasApp() {
         />,
       );
       currentProfile = loaded?.profile ?? null;
+      setCanvasReady(true);
       let people: NonNullable<CanvasRealData['people']> = [];
       let reading: NatalUnifiedReading | null = null;
-      let today: Record<string, unknown> = { dateLine: canvasDateLine() };
+      const defaultTodayCover = (seed: string) => {
+        const cover = pickForecastCover(seed);
+        const coverObjectPosition = forecastCoverObjectPosition(cover);
+        return {
+          cover: { id: cover.id, url: cover.url, altRu: cover.altRu, focus: cover.focus, objectPosition: coverObjectPosition, moods: cover.moods },
+          coverUrl: cover.url,
+          coverAlt: cover.altRu,
+          coverObjectPosition,
+        };
+      };
+      let today: Record<string, unknown> = { dateLine: canvasDateLine(), ...defaultTodayCover(getMoscowTodayKey()) };
       let requestedDay = '';
       let moon: Record<string, string> | undefined;
       let mood: CanvasRealData['mood'];
@@ -847,7 +910,7 @@ export default function CanvasApp() {
           const periodKey = getPersonalForecastPeriodKey('day');
           if (requestedDay === periodKey) return;
           requestedDay = periodKey;
-          today = { dateLine: canvasDateLine() };
+          today = { dateLine: canvasDateLine(), ...defaultTodayCover(periodKey || getMoscowTodayKey()) };
           renderNow();
           void loadPersonalForecast({ profile: loaded.profile, period: 'day', periodKey })
             .then((result) => {
@@ -932,6 +995,65 @@ export default function CanvasApp() {
   return (
     <>
       <div ref={host} />
+      {canvasReady && feedPosts.length > 0 && !promoPopup && !feedOpen ? (
+        <button
+          type="button"
+          onClick={openFeed}
+          aria-label={feedUnreadCount > 0 ? `Лента, новых: ${feedUnreadCount}` : 'Лента'}
+          style={{
+            position: 'fixed',
+            right: 'max(14px, calc(50% - 181px))',
+            bottom: 'max(98px, calc(90px + env(safe-area-inset-bottom)))',
+            zIndex: 9950,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '7px',
+            height: '44px',
+            padding: '0 14px',
+            borderRadius: '999px',
+            border: '1px solid rgba(11, 13, 18, 0.08)',
+            background: 'rgba(255, 255, 255, 0.94)',
+            backdropFilter: 'blur(14px)',
+            WebkitBackdropFilter: 'blur(14px)',
+            color: '#0B0D12',
+            fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", Onest, "Segoe UI", sans-serif',
+            fontSize: '14px',
+            fontWeight: 600,
+            letterSpacing: '-0.01em',
+            boxShadow: '0 8px 24px rgba(11, 13, 18, 0.12)',
+            cursor: 'pointer',
+          }}
+        >
+          <span>Лента</span>
+          {feedUnreadCount > 0 ? (
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                minWidth: '20px',
+                height: '20px',
+                padding: '0 6px',
+                borderRadius: '999px',
+                background: '#2563EB',
+                color: '#FFFFFF',
+                fontSize: '11.5px',
+                fontWeight: 700,
+              }}
+            >
+              {feedUnreadCount > 99 ? '99+' : feedUnreadCount}
+            </span>
+          ) : null}
+        </button>
+      ) : null}
+      <NeboFeedSheet
+        open={feedOpen}
+        posts={feedPosts}
+        unreadCount={feedSnapshotUnread}
+        loading={feedLoading}
+        onClose={closeFeed}
+        onNavigate={handleFeedNavigate}
+      />
       <AppPromoPopup popup={promoPopup} onAction={handlePromoAction} onClose={closePromoPopup} />
     </>
   );
