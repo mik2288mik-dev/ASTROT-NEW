@@ -10,6 +10,7 @@ import feedHandler from '../pages/api/app/feed';
 import {
   getUnreadFeedCount,
   markFeedSeen,
+  resolveFeedImageUrl,
 } from '../services/neboFeedService';
 
 jest.mock('../lib/auth/appAuth', () => ({
@@ -225,5 +226,25 @@ describe('NEBO feed client unread tracking (services/neboFeedService)', () => {
     // Mark latest post as seen -> 0 unread
     markFeedSeen(posts[0].id);
     expect(getUnreadFeedCount(posts)).toBe(0);
+  });
+
+  it('keeps relative feed image URLs on web and resolves via NEXT_PUBLIC_API_URL on native', () => {
+    const sample = '/assets/nebo-feed/nebo-news-0001.webp';
+    expect(resolveFeedImageUrl(null)).toBeNull();
+    expect(resolveFeedImageUrl('https://cdn.example.com/x.webp')).toBe('https://cdn.example.com/x.webp');
+    expect(resolveFeedImageUrl(sample)).toBe(sample);
+
+    const prevApiUrl = process.env.NEXT_PUBLIC_API_URL;
+    const prevMobileBuild = process.env.NEXT_PUBLIC_MOBILE_BUILD;
+    try {
+      process.env.NEXT_PUBLIC_API_URL = 'https://api.tvoi-goroskop.ru';
+      process.env.NEXT_PUBLIC_MOBILE_BUILD = '1';
+      expect(resolveFeedImageUrl(sample)).toBe('https://api.tvoi-goroskop.ru/assets/nebo-feed/nebo-news-0001.webp');
+    } finally {
+      if (prevApiUrl === undefined) delete process.env.NEXT_PUBLIC_API_URL;
+      else process.env.NEXT_PUBLIC_API_URL = prevApiUrl;
+      if (prevMobileBuild === undefined) delete process.env.NEXT_PUBLIC_MOBILE_BUILD;
+      else process.env.NEXT_PUBLIC_MOBILE_BUILD = prevMobileBuild;
+    }
   });
 });

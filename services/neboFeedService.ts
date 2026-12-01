@@ -1,5 +1,5 @@
 import type { NeboFeedPost, NeboFeedCtaScreen } from '../lib/neboFeed';
-import { apiFetch } from './apiClient';
+import { apiFetch, apiUrl } from './apiClient';
 import { getTelegramInitDataHeaders } from './sessionService';
 
 export type { NeboFeedPost, NeboFeedCtaScreen };
@@ -59,6 +59,13 @@ function isValidFeedPost(value: unknown): value is NeboFeedPost {
   );
 }
 
+const NEBO_FEED_ASSET_PREFIX = '/assets/nebo-feed/';
+
+export function resolveFeedImageUrl(imageUrl: string | null): string | null {
+  if (!imageUrl || !imageUrl.startsWith(NEBO_FEED_ASSET_PREFIX)) return imageUrl;
+  return apiUrl(imageUrl);
+}
+
 export async function loadNeboFeed(days = 14): Promise<NeboFeedPost[]> {
   try {
     const safeDays = Math.min(30, Math.max(1, Math.floor(days) || 14));
@@ -73,7 +80,10 @@ export async function loadNeboFeed(days = 14): Promise<NeboFeedPost[]> {
       posts?: unknown;
     } | null;
     if (!payload || !Array.isArray(payload.posts)) return [];
-    return payload.posts.filter(isValidFeedPost);
+    return payload.posts.filter(isValidFeedPost).map((post) => ({
+      ...post,
+      imageUrl: resolveFeedImageUrl(post.imageUrl),
+    }));
   } catch {
     return [];
   }
