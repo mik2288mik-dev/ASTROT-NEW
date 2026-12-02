@@ -131,7 +131,7 @@ export function buildCanvasRealData(profile: UserProfile, chart: NatalChartData 
       name,
       sex: profile.gender === 'female' ? 'f' : 'm',
       buyLabel: 'Открыть всю карту',
-      price: '490 ₽',
+      price: '99 ₽',
       sub: birth,
       over: [name, sunSign].filter(Boolean).join(' · '),
       // Without a chart nothing from the examples may stay on screen.
