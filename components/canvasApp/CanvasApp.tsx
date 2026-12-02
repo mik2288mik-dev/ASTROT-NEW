@@ -79,13 +79,15 @@ type CanvasInstance = {
 };
 const CanvasRoot = Component as unknown as React.ComponentType<Record<string, unknown> & { ref?: React.Ref<CanvasInstance> }>;
 
-/** App-wide touches: no tap flash, no text selection, moving stars on the night buttons, calm painting while scrolling. */
+/** App-wide touches: no tap flash, no text selection, moving stars on the night buttons, silky-smooth mobile scrolling & 160ms tap feedback. */
 const APP_CSS = `
-.nbs{overflow-x:hidden!important;overscroll-behavior-x:none;touch-action:pan-y;-webkit-overflow-scrolling:touch;}
+.nbs,.h28-scroll,.nebo-chat-log{overflow-x:hidden!important;overscroll-behavior-x:none;overscroll-behavior-y:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;}
+.h28-post,.h28-card,.ast-card,.n29-card,.g-card{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}
 *{-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}
 input,textarea{-webkit-user-select:text;user-select:text;}
 img,video{-webkit-user-drag:none;pointer-events:none;}
-button{touch-action:manipulation;outline:none;}
+button{touch-action:manipulation;outline:none;transition:transform 160ms cubic-bezier(.22,1,.36,1);}
+button:not(:disabled):active{transform:scale(.97);}
 .nbCta{animation:none!important;position:relative;overflow:hidden;isolation:isolate;}
 .nbCta::before{content:'';position:absolute;z-index:-1;left:0;top:0;width:200%;height:100%;pointer-events:none;background-image:radial-gradient(1.4px 1.4px at 8% 30%,rgba(255,255,255,.95),transparent),radial-gradient(1px 1px at 19% 72%,rgba(255,255,255,.7),transparent),radial-gradient(1.7px 1.7px at 33% 24%,rgba(255,231,170,.95),transparent),radial-gradient(1px 1px at 41% 60%,rgba(255,255,255,.7),transparent),radial-gradient(1.4px 1.4px at 58% 30%,rgba(255,255,255,.95),transparent),radial-gradient(1px 1px at 69% 72%,rgba(255,255,255,.7),transparent),radial-gradient(1.7px 1.7px at 83% 24%,rgba(255,231,170,.95),transparent),radial-gradient(1px 1px at 91% 60%,rgba(255,255,255,.7),transparent);animation:nbStars 16s linear infinite;will-change:transform;}
 @keyframes nbStars{from{transform:translate3d(0,0,0)}to{transform:translate3d(-50%,0,0)}}
@@ -93,6 +95,7 @@ button{touch-action:manipulation;outline:none;}
 @keyframes nbSway{from{transform:translate3d(-9px,0,0) scale(1,.97)}to{transform:translate3d(9px,0,0) scale(.97,1)}}
 @keyframes nbDrop0{from{transform:translateY(0) scale(1);opacity:1}to{transform:translateY(-34px) scale(.3);opacity:0}}
 .nb-scrolling *{animation-play-state:paused!important;}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:0.01ms!important;animation-iteration-count:1!important;transition-duration:0.01ms!important;scroll-behavior:auto!important;}button:not(:disabled):active{transform:none!important;}}
 `;
 
 const DESIGN_WIDTH = 390;
@@ -108,8 +111,8 @@ function fitToScreen(mount: HTMLElement): void {
 const PLAN_BY_LABEL: ReadonlyArray<[RegExp, PremiumPlanId]> = [[/месяц/, 'premium_month'], [/3 месяца/, 'premium_quarter'], [/год/, 'premium_year']];
 const GIFT_BY_LABEL: ReadonlyArray<[RegExp, OneTimeProductId]> = [[/3 месяца/, 'gift_plus_3m'], [/год/, 'gift_plus_12m'], [/месяц/, 'gift_plus_1m']];
 const ONE_TIME_BY_KIND: Record<string, OneTimeProductId> = {
-  spread: 'spread_3', runes: 'spread_3', numbers: 'eso_month', tips: 'tips_149',
-  buyNatal: 'natal_full', season: 'season_ahead', year: 'year_ahead', packs: 'questions_3', buyPair: 'person_reading', buyPerson: 'person_reading', poster: 'poster_sky',
+  spread: 'spread_3', spread3: 'spread_3', runes: 'spread_3', numbers: 'eso_month', esoteric60: 'eso_month', tips: 'tips_149',
+  buyNatal: 'natal_full', season: 'season_ahead', season3: 'season_ahead', year: 'year_ahead', packs: 'questions_3', buyPair: 'person_reading', buyPerson: 'person_reading', poster: 'poster_sky',
 };
 
 const readPref = (key: string): string | undefined => {
@@ -840,13 +843,18 @@ export default function CanvasApp() {
       const oracle = buildCanvasOracle(() => Boolean(loaded?.profile.isPremium) || esoAccess);
       void reloadPurchases().catch(() => undefined);
       refreshNotif();
-      const render = (real: CanvasRealData | null) => root?.render(
+      const render = (real: (CanvasRealData & { feed?: NeboFeedPost[] }) | null) => root?.render(
         <CanvasRoot
           key="app"
           ref={attachCanvas}
           handoff={real ? handoff : undefined}
           buy={real ? buy : undefined}
-
+          vr={params.get('vr') ?? 'navN4'}
+          homeNov={params.get('homeNov') ?? 'true'}
+          forecastCover={params.get('forecastCover') ?? 'photo'}
+          natalStyle={params.get('natalStyle') ?? 'b'}
+          layout={params.get('layout') ?? 'f'}
+          nextPage={params.get('nextPage') ?? 'home'}
           start={params.get('start') ?? (real?.me.chartMissing ? 'error' : real ? 'today' : undefined)}
           account={params.get('account') ?? real?.account}
           real={real}
@@ -899,11 +907,18 @@ export default function CanvasApp() {
       let retro: CanvasRealData['retro'];
       let moonDays: unknown[][] | undefined;
       let period: CanvasRealData['period'];
-      const compose = (): CanvasRealData | null => (loaded
-        ? { ...loaded.real, ...productState, friendCode, friendLink: friendCode ? inviteLink(friendCode) : '', year, mood, retro, period, moonDays, friends, notif, purchases, today: { ...today, moon }, people, me: { ...loaded.real.me, chReal: buildCanvasChapters(loaded.chart, reading, loaded.profile.isPremium || natalOwned) ?? undefined } }
+      let feed: NeboFeedPost[] = [];
+      const compose = (): (CanvasRealData & { feed?: NeboFeedPost[] }) | null => (loaded
+        ? { ...loaded.real, ...productState, feed, friendCode, friendLink: friendCode ? inviteLink(friendCode) : '', year, mood, retro, period, moonDays, friends, notif, purchases, today: { ...today, moon }, people, me: { ...loaded.real.me, chReal: buildCanvasChapters(loaded.chart, reading, loaded.profile.isPremium || natalOwned) ?? undefined } }
         : null);
       renderNow = () => render(compose());
       render(compose());
+      void loadNeboFeed().then((posts) => {
+        if (cancelled) return;
+        feed = posts;
+        if (posts[0]?.id) markFeedSeen(posts[0].id);
+        renderNow();
+      }).catch(() => undefined);
       if (loaded) {
         const refreshToday = () => {
           if (!loaded.profile.isSetup) return;
@@ -995,57 +1010,6 @@ export default function CanvasApp() {
   return (
     <>
       <div ref={host} />
-      {canvasReady && feedPosts.length > 0 && !promoPopup && !feedOpen ? (
-        <button
-          type="button"
-          onClick={openFeed}
-          aria-label={feedUnreadCount > 0 ? `Лента, новых: ${feedUnreadCount}` : 'Лента'}
-          style={{
-            position: 'fixed',
-            right: 'max(14px, calc(50% - 181px))',
-            bottom: 'max(98px, calc(90px + env(safe-area-inset-bottom)))',
-            zIndex: 9950,
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '7px',
-            height: '44px',
-            padding: '0 14px',
-            borderRadius: '999px',
-            border: '1px solid rgba(11, 13, 18, 0.08)',
-            background: 'rgba(255, 255, 255, 0.94)',
-            backdropFilter: 'blur(14px)',
-            WebkitBackdropFilter: 'blur(14px)',
-            color: '#0B0D12',
-            fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", Onest, "Segoe UI", sans-serif',
-            fontSize: '14px',
-            fontWeight: 600,
-            letterSpacing: '-0.01em',
-            boxShadow: '0 8px 24px rgba(11, 13, 18, 0.12)',
-            cursor: 'pointer',
-          }}
-        >
-          <span>Лента</span>
-          {feedUnreadCount > 0 ? (
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                minWidth: '20px',
-                height: '20px',
-                padding: '0 6px',
-                borderRadius: '999px',
-                background: '#2563EB',
-                color: '#FFFFFF',
-                fontSize: '11.5px',
-                fontWeight: 700,
-              }}
-            >
-              {feedUnreadCount > 99 ? '99+' : feedUnreadCount}
-            </span>
-          ) : null}
-        </button>
-      ) : null}
       <NeboFeedSheet
         open={feedOpen}
         posts={feedPosts}
