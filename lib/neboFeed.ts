@@ -48,6 +48,8 @@ interface RawFeedShort {
   ctaScreen?: NeboFeedCtaScreen | string | null;
 }
 
+export const NEBO_FEED_START_DATE = '2026-12-01';
+
 const MAX_POSTS_PER_DAY = 3;
 const DEFAULT_RECENT_DAYS = 14;
 const MSK_OFFSET_MS = 3 * 60 * 60 * 1000;
@@ -367,7 +369,7 @@ function isNearbyDate(rawDate: string | null | undefined, targetDayIndex: number
  * has already passed are returned.
  */
 export function getAutoFeedForDate(dateKey: string, nowMskMinutes?: number): NeboFeedPost[] {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || dateKey < NEBO_FEED_START_DATE) {
     return [];
   }
 
@@ -513,6 +515,9 @@ export function getRecentAutoFeed(days = DEFAULT_RECENT_DAYS, now: Date = new Da
 
   for (let offset = 0; offset < safeDays; offset += 1) {
     const dateKey = formatDayIndexToDateKey(todayDayIndex - offset);
+    if (dateKey < NEBO_FEED_START_DATE) {
+      break;
+    }
     const dayPosts = offset === 0
       ? getAutoFeedForDate(dateKey, nowMskMinutes)
       : getAutoFeedForDate(dateKey);

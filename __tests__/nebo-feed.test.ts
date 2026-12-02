@@ -4,6 +4,7 @@ import type { NextApiRequest, NextApiResponse } from 'next';
 import {
   getAutoFeedForDate,
   getRecentAutoFeed,
+  NEBO_FEED_START_DATE,
   type NeboFeedPost,
 } from '../lib/neboFeed';
 import feedHandler from '../pages/api/app/feed';
@@ -23,11 +24,20 @@ function publicAssetPath(imageUrl: string): string {
 }
 
 describe('NEBO automatic daily feed (lib/neboFeed)', () => {
+  it('starts strictly from 2026-12-01 and never returns posts from before NEBO_FEED_START_DATE', () => {
+    expect(NEBO_FEED_START_DATE).toBe('2026-12-01');
+    expect(getAutoFeedForDate('2026-11-30')).toEqual([]);
+    expect(getAutoFeedForDate('2026-05-10')).toEqual([]);
+    expect(getRecentAutoFeed(14, new Date('2026-11-30T18:00:00+03:00'))).toEqual([]);
+
+    const recent = getRecentAutoFeed(14, new Date('2026-12-02T12:00:00+03:00'));
+    expect(recent.length).toBeGreaterThan(0);
+    expect(recent.every((p) => p.dateKey >= '2026-12-01')).toBe(true);
+    expect(recent.some((p) => p.id === 'nebo-news-0001')).toBe(true);
+  });
+
   it('caps every day to 1–3 posts across dates inside and outside the dataset', () => {
     const sampleDates = [
-      '2026-05-10', // outside dataset -> fallback fill
-      '2026-08-08', // outside dataset + exact MM-DD holiday (День кошек)
-      '2026-11-18', // outside dataset + exact MM-DD holiday (День принцесс)
       '2026-12-01', // exact dataset match (2 posts)
       '2026-12-04', // dataset + exact MM-DD holiday
       '2027-01-21', // dataset + exact MM-DD holiday (День объятий)
@@ -35,6 +45,9 @@ describe('NEBO automatic daily feed (lib/neboFeed)', () => {
       '2027-06-15',
       '2027-11-30',
       '2028-02-14', // outside dataset -> fallback fill
+      '2028-05-10', // outside dataset -> fallback fill
+      '2028-08-08', // outside dataset + exact MM-DD holiday (День кошек)
+      '2028-11-18', // outside dataset + exact MM-DD holiday (День принцесс)
     ];
 
     for (const dateKey of sampleDates) {
@@ -50,15 +63,15 @@ describe('NEBO automatic daily feed (lib/neboFeed)', () => {
     expect(dec1Ids).toContain('nebo-news-0001');
     expect(dec1Ids).toContain('nebo-news-0002');
 
-    const princessDay = getAutoFeedForDate('2026-11-18');
+    const princessDay = getAutoFeedForDate('2028-11-18');
     expect(princessDay.some((p) => p.title.includes('День принцесс'))).toBe(true);
     expect(princessDay.length).toBeGreaterThanOrEqual(2);
     expect(princessDay.length).toBeLessThanOrEqual(3);
   });
 
   it('is deterministic and avoids repeats across a 14-day window', () => {
-    const runA = getAutoFeedForDate('2026-07-12');
-    const runB = getAutoFeedForDate('2026-07-12');
+    const runA = getAutoFeedForDate('2028-07-12');
+    const runB = getAutoFeedForDate('2028-07-12');
     expect(runA).toEqual(runB);
 
     // Fallback date should include at least one image post and one short
@@ -95,7 +108,7 @@ describe('NEBO automatic daily feed (lib/neboFeed)', () => {
   it('never returns broken imageUrl paths and always assigns emoji when imageUrl is null', () => {
     const allChecked: NeboFeedPost[] = [
       ...getRecentAutoFeed(30, new Date('2026-12-20T18:00:00Z')),
-      ...getRecentAutoFeed(30, new Date('2026-05-20T18:00:00Z')),
+      ...getRecentAutoFeed(30, new Date('2028-05-20T18:00:00Z')),
     ];
     expect(allChecked.length).toBeGreaterThan(40);
 
@@ -130,7 +143,7 @@ describe('NEBO automatic daily feed (lib/neboFeed)', () => {
     const viralPath = path.join(process.cwd(), 'data', 'neboFeedViral130.json');
     if (!fs.existsSync(viralPath)) return;
 
-    const feed = getRecentAutoFeed(30, new Date('2026-08-30T18:00:00Z'));
+    const feed = getRecentAutoFeed(30, new Date('2028-08-30T18:00:00Z'));
     const viralPosts = feed.filter((p) => p.id.startsWith('viral-'));
     expect(viralPosts.length).toBeGreaterThan(0);
 
