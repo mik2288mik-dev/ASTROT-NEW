@@ -12,7 +12,7 @@ import Component from '../../lib/canvasApp/canvasLogic';
 import { CANVAS_CSS, CANVAS_FONTS } from '../../lib/canvasApp/canvasStyles';
 import { buildCanvasChapters, buildCanvasDayCard, buildCanvasMood, buildCanvasOracle, buildCanvasPeriod, buildCanvasPeople, buildCanvasYear, buildCanvasPurchases, buildCanvasRealData, buildCanvasToday, canvasDateLine, canvasSignKey, type CanvasRealData } from '../../lib/canvasApp/realData';
 import { calculateExtendedSynastry, getCachedDailySignHoroscope, getCachedWeeklySignHoroscope, getCompatibilityPreview, type CompatibilityPreviewPerson } from '../../services/astrologyService';
-import { apiFetch } from '../../services/apiClient';
+import { apiFetch, apiUrl } from '../../services/apiClient';
 import { drawPoster, savePoster } from '../../lib/canvasApp/poster';
 import { isCanonicalNatalChart } from '../../lib/natalCalculationProof';
 import type { NatalChartDataV2 } from '../../lib/natalChartV2Types';
@@ -866,6 +866,26 @@ export default function CanvasApp() {
       const oracle = buildCanvasOracle(() => Boolean(loaded?.profile.isPremium) || esoAccess);
       void reloadPurchases().catch(() => undefined);
       refreshNotif();
+      const sharePost = async (payload: { title: string; text: string }, app: CanvasInstance) => {
+        try {
+          if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+            await navigator.share({ title: payload.title, text: payload.text });
+            return;
+          }
+        } catch (err) {
+          if (err && typeof err === 'object' && 'name' in err && (err as { name?: string }).name === 'AbortError') {
+            return;
+          }
+        }
+        try {
+          if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(payload.text);
+            app.toast('Новость скопирована — можно вставить в любой чат');
+            return;
+          }
+        } catch {}
+        app.toast('Не получилось открыть окно отправки');
+      };
       const render = (real: (CanvasRealData & { feed?: NeboFeedPost[] }) | null) => root?.render(
         <CanvasErrorBoundary>
         <CanvasRoot
@@ -882,6 +902,8 @@ export default function CanvasApp() {
           start={params.get('start') ?? (real?.me.chartMissing ? 'error' : 'today')}
           account={params.get('account') ?? real?.account}
           real={real}
+          kpUrl={apiUrl('/api/app/kp-weather')}
+          sharePost={sharePost}
           signText={signText}
           periodText={real ? periodText : undefined}
           ambient={real ? ambient : undefined}

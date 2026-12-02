@@ -1,42 +1,48 @@
 import fs from 'fs';
 import path from 'path';
+import { parseNoaa27DayOutlook, parseNoaaKpForecast } from '../lib/spaceWeather';
+
+function loadCanvasComponent() {
+  const file = path.join(process.cwd(), 'lib', 'canvasApp', 'canvasLogic.js');
+  let code = fs.readFileSync(file, 'utf8');
+  code = code.replace(/^import .*$/mg, '').replace(/export default Component;?/, 'return Component;');
+  class DCLogic {
+    props: Record<string, unknown>;
+    state: Record<string, unknown> = {};
+    constructor(props: Record<string, unknown>) {
+      this.props = props || {};
+    }
+    setState(p: unknown) {
+      Object.assign(this.state, typeof p === 'function' ? (p as (s: unknown) => unknown)(this.state) : p);
+    }
+    toast() {}
+  }
+  return new Function(
+    'DCLogic', 'TAROT_DECK_LABEL', 'TAROT_DECK_DETAILS', 'TAROT_EXAMPLE',
+    'window', 'document', 'localStorage', 'navigator',
+    code,
+  )(
+    DCLogic,
+    'Колода Уэйта — Смит',
+    '78 карт',
+    { question: 'Q', texts: ['a', 'b', 'c'], meaning: 'm', advice: 'adv' },
+    { innerWidth: 390, innerHeight: 844, addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false }), location: { href: 'https://localhost/', search: '', pathname: '/' } },
+    { createElement() { return { style: {} }; } },
+    { getItem() { return null; }, setItem() {} },
+    { userAgent: 'Android' },
+  );
+}
 
 describe('CanvasApp real-account render smoke', () => {
   test('renders all main tabs and screens with a real logged-in account (empty friends) without throwing', () => {
-    const file = path.join(process.cwd(), 'lib', 'canvasApp', 'canvasLogic.js');
-    let code = fs.readFileSync(file, 'utf8');
-    code = code.replace(/^import .*$/mg, '').replace(/export default Component;?/, 'return Component;');
-    class DCLogic {
-      props: Record<string, unknown>;
-      state: Record<string, unknown> = {};
-      constructor(props: Record<string, unknown>) {
-        this.props = props || {};
-      }
-      setState(p: unknown) {
-        Object.assign(this.state, typeof p === 'function' ? (p as (s: unknown) => unknown)(this.state) : p);
-      }
-    }
-    const Component = new Function(
-      'DCLogic', 'TAROT_DECK_LABEL', 'TAROT_DECK_DETAILS', 'TAROT_EXAMPLE',
-      'window', 'document', 'localStorage', 'navigator',
-      code,
-    )(
-      DCLogic,
-      'Колода Уэйта — Смит',
-      '78 карт',
-      { question: 'Q', texts: ['a', 'b', 'c'], meaning: 'm', advice: 'adv' },
-      { innerWidth: 390, innerHeight: 844, addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false }), location: { href: 'https://localhost/', search: '', pathname: '/' } },
-      { createElement() { return { style: {} }; } },
-      { getItem() { return null; }, setItem() {} },
-      { userAgent: 'Android' },
-    );
+    const Component = loadCanvasComponent();
 
     const realVariants = [
       {
         account: 'plus',
         me: { name: 'Михаил', sign: 'Рыбы', sub: '6 марта 1989', nat: [], big3: [['', ''], ['', ''], ['', '']], highlights: [], chartMissing: false },
-        today: { dateLine: '2 декабря', headline: 'День азарта', summary: 'Тест' },
-        feed: [{ id: 'nebo-news-0001', dateKey: '2026-12-01', timeMsk: '09:00', category: 'Сезон', title: 'С первым днём зимы!', body: 'Текст', imageUrl: 'https://api.tvoi-goroskop.ru/assets/nebo-feed/nebo-news-0001.webp', emoji: null, kind: 'event' }],
+        today: { dateLine: '2 декабря', dayTitle: 'День азарта', horoText: 'Тест', yes: ['Сделать важное'], no: ['Не спорить'] },
+        feed: [{ id: 'nebo-news-0001', publishedAt: '2026-12-01T09:00:00+03:00', dateKey: '2026-12-01', timeMsk: '09:00', category: 'Сезон', title: 'С первым днём зимы!', body: 'Текст новости для проверки', imageUrl: 'https://api.tvoi-goroskop.ru/assets/nebo-feed/nebo-news-0001.webp', emoji: null, kind: 'event' }],
         people: [], purchases: [], friends: [],
         oracle: { needsPayment: () => false },
       },
@@ -64,5 +70,99 @@ describe('CanvasApp real-account render smoke', () => {
         expect(vals).toBeTruthy();
       }
     }
+  });
+
+  test('uses real current Moscow date for cover badge, fills daily yes/no, and publishes feed comments instantly', () => {
+    const Component = loadCanvasComponent();
+    const shared: Array<{ title: string; text: string }> = [];
+    const real = {
+      account: 'plus',
+      me: { name: 'Михаил', sign: 'Рыбы', sub: '6 марта 1989', nat: [], chartMissing: false },
+      today: {
+        dateLine: 'Среда, 2 декабря',
+        dayTitle: 'День тихих решений',
+        horoText: 'Первый абзац.\n\nВторой абзац.',
+        yes: ['Закончить важное дело', 'Прогуляться вечером'],
+        no: ['Спорить в чатах'],
+      },
+      feed: [
+        {
+          id: 'nebo-news-0001',
+          publishedAt: '2026-12-01T09:00:00+03:00',
+          dateKey: '2026-12-01',
+          timeMsk: '09:00',
+          category: 'Сезон',
+          title: 'С первым днём зимы!',
+          body: 'Зима началась мягко и красиво.',
+          imageUrl: 'https://api.tvoi-goroskop.ru/assets/nebo-feed/nebo-news-0001.webp',
+          emoji: null,
+          kind: 'event',
+        },
+      ],
+      people: [], purchases: [], friends: [],
+      oracle: { needsPayment: () => false },
+    };
+
+    const inst = new Component({
+      start: 'today', account: 'plus', vr: 'navN4', homeNov: 'true',
+      forecastCover: 'photo', natalStyle: 'b', layout: 'f', nextPage: 'home',
+      real,
+      sharePost: (payload: { title: string; text: string }) => { shared.push(payload); },
+    });
+    const vals = inst.renderVals();
+
+    const mskNow = new Date(Date.now() + 3 * 3600000);
+    const expectedDay = String(mskNow.getUTCDate());
+    const expectedMonths = ['ЯНВ','ФЕВ','МАР','АПР','МАЙ','ИЮН','ИЮЛ','АВГ','СЕН','ОКТ','НОЯ','ДЕК'];
+    expect(vals.n.coverDay).toBe(expectedDay);
+    expect(vals.n.coverMonth).toBe(expectedMonths[mskNow.getUTCMonth()]);
+
+    expect(vals.n.dayPreview.yes).toEqual(['Закончить важное дело', 'Прогуляться вечером']);
+    expect(vals.n.dayPreview.no).toEqual(['Спорить в чатах']);
+
+    const post = vals.n.h28Posts[0];
+    expect(post.viewsLabel).toMatch(/^\d+(,\dK)?$/);
+    expect(post.metaShort).toContain('09:00');
+    post.share();
+    expect(shared.length).toBe(1);
+    expect(shared[0].text).toContain('NEBO');
+
+    // No demo people (dariya/nika/mark) leak into real user's charts
+    expect(vals.n.whoRows.length).toBe(1);
+    expect(vals.n.whoRows[0].name).toBe('Михаил');
+    expect(vals.n.cataloguePeople.length).toBe(0);
+    expect(vals.n.moonGlowMode).toMatch(/^(warm|amber|blood|silver)$/);
+    expect(vals.n.skyEventTitle).toBeTruthy();
+    expect(vals.t.cardKeyword).toBeTruthy();
+    expect(vals.t.cardAdvice).toBeTruthy();
+
+    post.onDraft({ target: { value: 'Отличная новость!' } });
+    const vals2 = inst.renderVals();
+    vals2.n.h28Posts[0].send();
+    const vals3 = inst.renderVals();
+    expect(vals3.n.h28Posts[0].comments.some((c: { text: string }) => c.text === 'Отличная новость!')).toBe(true);
+    expect(vals3.n.h28Posts[0].feedback).toBe('');
+  });
+
+  test('parses NOAA SWPC live forecast JSON and 27-day outlook text', () => {
+    const hourly = parseNoaaKpForecast([
+      ['time_tag', 'kp', 'observed', 'noaa_scale'],
+      ['2026-12-02 00:00:00', '2.33', 'observed', null],
+      ['2026-12-02 03:00:00', '4.67', 'predicted', null],
+    ]);
+    expect(hourly).toEqual([
+      ['2026-12-02T00:00:00', 2.33, 'observed'],
+      ['2026-12-02T03:00:00', 4.67, 'predicted'],
+    ]);
+
+    const weekly = parseNoaa27DayOutlook([
+      ':Product: 27-day Space Weather Outlook Table',
+      '2026 Dec 02     155          10          3',
+      '2026 Dec 03     160          18          5',
+    ].join('\n'));
+    expect(weekly).toEqual([
+      ['2026-12-02', 3],
+      ['2026-12-03', 5],
+    ]);
   });
 });
