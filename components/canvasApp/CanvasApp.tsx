@@ -79,6 +79,29 @@ type CanvasInstance = {
 };
 const CanvasRoot = Component as unknown as React.ComponentType<Record<string, unknown> & { ref?: React.Ref<CanvasInstance> }>;
 
+class CanvasErrorBoundary extends React.Component<{ children: React.ReactNode }, { error: string | null }> {
+  state: { error: string | null } = { error: null };
+  static getDerivedStateFromError(error: unknown) {
+    return { error: error instanceof Error ? error.message : String(error || 'Ошибка экрана') };
+  }
+  componentDidCatch(error: unknown) {
+    reportClientError('canvas_render_crash', error instanceof Error ? error : new Error(String(error)));
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div style={{ width: '390px', minHeight: '100vh', padding: '48px 24px', background: '#FFFFFF', color: '#0B0D12', fontFamily: 'Onest, sans-serif', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '14px' }}>
+        <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 800 }}>Не удалось открыть экран</h2>
+        <p style={{ margin: 0, fontSize: '14px', color: '#5C6170', lineHeight: 1.45 }}>Попробуй обновить — твои данные и покупки в безопасности.</p>
+        <p style={{ margin: 0, fontSize: '12px', color: '#9AA0AE', wordBreak: 'break-word' }}>{this.state.error}</p>
+        <button type="button" onClick={() => window.location.reload()} style={{ height: '48px', border: 0, borderRadius: '16px', background: '#0B0D12', color: '#FFFFFF', fontSize: '15px', fontWeight: 700, cursor: 'pointer' }}>
+          Обновить
+        </button>
+      </div>
+    );
+  }
+}
+
 /** App-wide touches: no tap flash, no text selection, moving stars on the night buttons, silky-smooth mobile scrolling & 160ms tap feedback. */
 const APP_CSS = `
 .nbs,.h28-scroll,.nebo-chat-log{overflow-x:hidden!important;overscroll-behavior-x:none;overscroll-behavior-y:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;}
@@ -844,6 +867,7 @@ export default function CanvasApp() {
       void reloadPurchases().catch(() => undefined);
       refreshNotif();
       const render = (real: (CanvasRealData & { feed?: NeboFeedPost[] }) | null) => root?.render(
+        <CanvasErrorBoundary>
         <CanvasRoot
           key="app"
           ref={attachCanvas}
@@ -855,7 +879,7 @@ export default function CanvasApp() {
           natalStyle={params.get('natalStyle') ?? 'b'}
           layout={params.get('layout') ?? 'f'}
           nextPage={params.get('nextPage') ?? 'home'}
-          start={params.get('start') ?? (real?.me.chartMissing ? 'error' : real ? 'today' : undefined)}
+          start={params.get('start') ?? (real?.me.chartMissing ? 'error' : 'today')}
           account={params.get('account') ?? real?.account}
           real={real}
           signText={signText}
@@ -884,7 +908,8 @@ export default function CanvasApp() {
           lang={readPref('lang') ?? (loaded?.profile.language === 'en' ? 'en' : undefined)}
           onPrefs={onPrefs}
           explainPoint={real ? explainPoint : undefined}
-        />,
+        />
+        </CanvasErrorBoundary>,
       );
       currentProfile = loaded?.profile ?? null;
       setCanvasReady(true);
