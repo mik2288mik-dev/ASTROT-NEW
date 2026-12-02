@@ -96,6 +96,21 @@ const outputDirectory = path.resolve('out');
 if (!fs.existsSync(outputDirectory)) fail('Next did not produce the static mobile output directory.');
 // Feed images use apiUrl() in native builds so they stay on the server instead of bloating the APK.
 fs.rmSync(path.join(outputDirectory, 'assets', 'nebo-feed'), { recursive: true, force: true });
+// Legacy artwork and video posters stay on the server (public/ is untouched) to keep the APK slim.
+fs.rmSync(path.join(outputDirectory, 'banners'), { recursive: true, force: true });
+fs.rmSync(path.join(outputDirectory, 'natal-art'), { recursive: true, force: true });
+fs.rmSync(path.join(outputDirectory, 'zodiac'), { recursive: true, force: true });
+fs.rmSync(path.join(outputDirectory, 'assets', 'card-backgrounds'), { recursive: true, force: true });
+fs.rmSync(path.join(outputDirectory, 'assets', 'video-posters'), { recursive: true, force: true });
+// Canvas videos stream via apiUrl() on native; keep only static images/icons/JSON in out/canvas-assets/.
+const canvasAssetsOutput = path.join(outputDirectory, 'canvas-assets');
+if (fs.existsSync(canvasAssetsOutput)) {
+  for (const entry of fs.readdirSync(canvasAssetsOutput, { withFileTypes: true })) {
+    if (entry.isFile() && /\.(?:webm|mp4)$/i.test(entry.name)) {
+      fs.rmSync(path.join(canvasAssetsOutput, entry.name), { force: true });
+    }
+  }
+}
 // Images dominate the APK size; shrink the copies that go into it.
 await optimizeMobileImages(outputDirectory);
 // Calm sounds, music and video backgrounds are streamed from the server; only posters stay in the app.

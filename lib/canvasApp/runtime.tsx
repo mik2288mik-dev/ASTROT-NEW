@@ -1,5 +1,27 @@
 import React from 'react';
+import { apiUrl } from '../../services/apiClient';
 import template from './template.json';
+
+const REMOTE_MEDIA_PREFIXES = [
+  '/video/library/',
+  '/assets/nebo-feed/',
+  '/assets/stories/scenes/',
+  '/banners/',
+  '/natal-art/',
+  '/zodiac/',
+  '/assets/card-backgrounds/',
+  '/assets/video-posters/',
+];
+const CANVAS_VIDEO_RE = /^\/canvas-assets\/[^?#]+\.(?:webm|mp4)(?:[?#].*)?$/i;
+
+/** Resolves server-streamed media paths via apiUrl() on native builds while keeping relative paths on web. */
+export function resolveCanvasMediaUrl(url: string): string {
+  if (!url || !url.startsWith('/')) return url;
+  if (CANVAS_VIDEO_RE.test(url) || REMOTE_MEDIA_PREFIXES.some((prefix) => url.startsWith(prefix))) {
+    return apiUrl(url);
+  }
+  return url;
+}
 
 /** Runs the canvas source as it is: its template tree and its logic class. */
 type TreeNode = string | [string, Record<string, string | true>, TreeNode[]];
@@ -119,7 +141,11 @@ function renderNode(node: TreeNode, scope: Scope, key: number): React.ReactNode 
       continue;
     }
     const whole = raw.match(WHOLE_HOLE);
-    props[propName(name)] = whole ? lookup(whole[1], scope) : raw.includes('{{') ? interpolate(raw, scope) : raw;
+    let value = whole ? lookup(whole[1], scope) : raw.includes('{{') ? interpolate(raw, scope) : raw;
+    if ((name === 'src' || name === 'poster') && typeof value === 'string') {
+      value = resolveCanvasMediaUrl(value);
+    }
+    props[propName(name)] = value;
   }
   if (tag === 'style') {
     return <style key={key} dangerouslySetInnerHTML={{ __html: children.filter((c) => typeof c === 'string').join('') }} />;
