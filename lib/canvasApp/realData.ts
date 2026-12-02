@@ -100,7 +100,7 @@ function chartFields(chart: NatalChartDataV2): Record<string, unknown> {
 
 export function buildCanvasDayCard(accountId: string) {
   const card = cardOfTheDay(accountId, getMoscowTodayKey());
-  return { name: tarotCardLabel(card), short: card.name, keyword: card.keyword, meaning: card.day, img: cardImage(card) };
+  return { name: tarotCardLabel(card), short: card.name, keyword: card.keyword, meaning: card.day, advice: card.advice, img: cardImage(card) };
 }
 
 export function buildCanvasRealData(profile: UserProfile, chart: NatalChartData | null): CanvasRealData {
@@ -167,6 +167,34 @@ export function canvasDateLine(now = new Date()): string {
   return date.charAt(0).toUpperCase() + date.slice(1);
 }
 
+const FALLBACK_YES: ReadonlyArray<readonly [string, string]> = [
+  ['Довести до конца одно важное дело', 'Написать тому, с кем давно хотелось поговорить'],
+  ['Сделать короткую прогулку без телефона', 'Навести порядок в одном рабочем вопросе'],
+  ['Выбрать то, что даёт силы, а не просто «надо»', 'Договориться о встрече на ближайшие дни'],
+  ['Отложить лишнюю суету и сосредоточиться на главном', 'Побаловать себя приятной мелочью вечером'],
+  ['Записать идеи, которые придут в голову днём', 'Спокойно обсудить планы с близкими'],
+  ['Сменить обстановку хотя бы на полчаса', 'Закончить мелкий хвост, который давно висит'],
+  ['Прислушаться к первому ощущению в выборе', 'Оставить вечер свободным для отдыха'],
+];
+
+const FALLBACK_NO: ReadonlyArray<readonly [string, string]> = [
+  ['Спорить на эмоциях в переписке', 'Набирать лишние обещания до конца дня'],
+  ['Торопиться с крупными покупками', 'Перегружать вечер сразу всеми делами'],
+  ['Принимать решения на усталую голову', 'Сравнивать свой темп с чужим'],
+  ['Отвечать резко, не взяв короткую паузу', 'Распыляться на десяток мелких задач сразу'],
+  ['Искать подвох там, где всё идёт ровно', 'Засиживаться допоздна с рабочими мыслями'],
+  ['Откладывать отдых, когда силы уже на нуле', 'Делать выводы по одному короткому сообщению'],
+  ['Пытаться успеть всё за один вечер', 'Возвращаться к старым обидам в разговоре'],
+];
+
+export function fallbackDayDosDonts(dateKey: string): { yes: string[]; no: string[] } {
+  const hash = dateKey.split('').reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) >>> 0, 7);
+  return {
+    yes: [...FALLBACK_YES[hash % FALLBACK_YES.length]],
+    no: [...FALLBACK_NO[hash % FALLBACK_NO.length]],
+  };
+}
+
 export function buildCanvasToday(forecast: PersonalForecastPackage): Record<string, unknown> {
   const blocks = [forecast.overview, ...forecast.sections].filter((section) => section.status === 'ready').flatMap((section) => section.contentBlocks ?? []);
   const pick = (role: string) => [...new Set(blocks.filter((block) => block.role === role).map((block) => firstSentence(block.text)))].filter((text) => text.length > 0 && text.length <= 90).slice(0, 4);
@@ -176,8 +204,12 @@ export function buildCanvasToday(forecast: PersonalForecastPackage): Record<stri
   const noted = (list: string[] | undefined, other: string[]) => (list?.length ? list : other);
   const moodSection = forecast.sections.find((section) => section.fixedKey === 'mood');
   const moodHint = [notes?.theme, forecast.overview.title, moodSection?.title].filter(Boolean).join(' ');
-  const cover = pickForecastCover(forecast.periodKey || getMoscowTodayKey(), moodHint);
+  const dateKey = forecast.periodKey || getMoscowTodayKey();
+  const cover = pickForecastCover(dateKey, moodHint);
   const coverObjectPosition = forecastCoverObjectPosition(cover);
+  const derivedYes = noted(notes?.do, [...new Set([...actions.filter((section) => section.actionType !== 'stop').map((section) => firstSentence(String(section.actionText))), ...pick('action')])].slice(0, 4));
+  const derivedNo = noted(notes?.dont, [...new Set([...actions.filter((section) => section.actionType === 'stop').map((section) => firstSentence(String(section.actionText))), ...pick('risk')])].slice(0, 4));
+  const fallback = fallbackDayDosDonts(dateKey);
   return {
     dateLine: canvasDateLine(),
     dayTitle: forecast.overview.title?.trim() || (forecast.overview.text.trim() ? 'Личный гороскоп' : ''),
@@ -197,8 +229,8 @@ export function buildCanvasToday(forecast: PersonalForecastPackage): Record<stri
     coverAlt: cover.altRu,
     coverObjectPosition,
     why: notes?.why.length ? notes.why.map((item) => [item.fact, item.meaning]) : (forecast.overview.explanationAnchors ?? []).slice(0, 3).map((anchor) => [anchor.conclusion, anchor.explanation]),
-    yes: noted(notes?.do, [...new Set([...actions.filter((section) => section.actionType !== 'stop').map((section) => firstSentence(String(section.actionText))), ...pick('action')])].slice(0, 4)),
-    no: noted(notes?.dont, [...new Set([...actions.filter((section) => section.actionType === 'stop').map((section) => firstSentence(String(section.actionText))), ...pick('risk')])].slice(0, 4)),
+    yes: derivedYes.length ? derivedYes : fallback.yes,
+    no: derivedNo.length ? derivedNo : fallback.no,
   };
 }
 
