@@ -259,4 +259,86 @@ describe('CanvasApp real-account render smoke', () => {
     }
     expect(fs.existsSync(path.join(tarotDir, 'back.webp'))).toBe(true);
   });
+
+  test('browse-without-chart mode opens signs/tarot/runes/sign-compatibility freely and gates personal chart actions, with Zodiac Signs next to Tarot under Natal', () => {
+    const Component = loadCanvasComponent();
+    const setupCalls: string[] = [];
+    const browseReal = {
+      account: 'free',
+      signIdx: 11,
+      me: { name: 'Гость', letter: 'Г', sign: 11, signLabel: 'Рыбы' },
+      today: { dateLine: 'Четверг, 3 декабря' },
+      friends: [],
+      purchases: [],
+      feed: [],
+    };
+    const inst = new Component({
+      start: 'today',
+      account: 'guest',
+      vr: 'navN4',
+      homeNov: 'true',
+      forecastCover: 'photo',
+      natalStyle: 'b',
+      layout: 'f',
+      nextPage: 'home',
+      noChart: true,
+      pairMode: 'sign',
+      requestSetup: (reason: string) => setupCalls.push(reason),
+      real: browseReal,
+    });
+
+    const homeVals = inst.renderVals();
+    expect(homeVals.n.h28Button).toBe('Указать дату рождения');
+    expect(homeVals.n.dayPreview.title).toBe('Личный гороскоп по твоей карте');
+
+    // Freely browsable screens without birth data
+    for (const patch of [
+      { screen: 'signs', signsMode: 'zodiac' },
+      { screen: 'tarot' },
+      { screen: 'mine', seg: 'runes' },
+      { screen: 'pair' },
+      { screen: 'pairResult' },
+      { screen: 'moon' },
+      { screen: 'rest' },
+      { screen: 'tests' },
+    ]) {
+      inst.setState(patch);
+      expect(inst.renderVals()).toBeTruthy();
+    }
+    expect(setupCalls).toEqual([]);
+
+    // Chart/account-only actions invoke requestSetup instead of opening empty screens
+    inst.renderVals().n.h28Toggle();
+    inst.setState({ screen: 'mine', seg: 'natal' });
+    inst.setState({ screen: 'mine', seg: 'matrix' });
+    inst.setState({ pairMode: 'date' });
+    inst.setState({ screen: 'year' });
+    expect(setupCalls.length).toBe(5);
+
+    // Zodiac Signs sits directly next to Tarot under Natal Chart in template.json
+    const tpl = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'lib', 'canvasApp', 'template.json'), 'utf8'));
+    const findNode = (node: unknown): unknown[] | null => {
+      if (!Array.isArray(node)) return null;
+      if (typeof node[0] === 'string') {
+        if ((node[1] as { class?: string } | undefined)?.class?.includes('g-astro')) return node;
+        for (const c of (Array.isArray(node[2]) ? node[2] : [])) {
+          const hit = findNode(c);
+          if (hit) return hit;
+        }
+      } else {
+        for (const c of node) {
+          const hit = findNode(c);
+          if (hit) return hit;
+        }
+      }
+      return null;
+    };
+    const gastro = findNode(tpl) as unknown[];
+    const sec4 = (gastro[2] as unknown[])[4] as unknown[];
+    const grid4 = (sec4[2] as unknown[])[2] as unknown[];
+    const grid4Str = JSON.stringify(grid4[2]);
+    expect(grid4Str.indexOf('ast-zodiac')).toBeGreaterThan(-1);
+    expect(grid4Str.indexOf('g-tarot')).toBeGreaterThan(grid4Str.indexOf('ast-zodiac'));
+    expect(grid4Str.indexOf('g-matrix')).toBeGreaterThan(grid4Str.indexOf('g-tarot'));
+  });
 });

@@ -400,8 +400,23 @@ export default function CanvasApp() {
         else void CapacitorApp.exitApp();
       })
       : null;
+    const BROWSE_NO_CHART_KEY = 'nebo.canvas.browse_no_chart';
+    const readBrowseNoChart = (): boolean => {
+      try { return window.localStorage.getItem(BROWSE_NO_CHART_KEY) === '1'; } catch { return false; }
+    };
+    const writeBrowseNoChart = (on: boolean) => {
+      try {
+        if (on) window.localStorage.setItem(BROWSE_NO_CHART_KEY, '1');
+        else window.localStorage.removeItem(BROWSE_NO_CHART_KEY);
+      } catch { /* storage is optional */ }
+    };
+    let renderBrowseNoChart: (profile: UserProfile | null) => void = () => undefined;
     const renderAccess = (profile: UserProfile | null) => {
-      const cameIn = () => { try { window.localStorage.setItem('nebo.canvas.tour', '1'); } catch { /* the hints are optional */ } window.location.replace('/'); };
+      const cameIn = () => {
+        writeBrowseNoChart(false);
+        try { window.localStorage.setItem('nebo.canvas.tour', '1'); } catch { /* the hints are optional */ }
+        window.location.replace('/');
+      };
       let challengeId = '';
       let cityTimer = 0;
       const fail = (app: CanvasInstance, error: unknown) => {
@@ -413,9 +428,15 @@ export default function CanvasApp() {
         provider: (provider: 'yandex' | 'vk', app: CanvasInstance) => {
           void authenticateWithProvider(provider, 'login').then((result) => { if (result) cameIn(); }).catch((error) => fail(app, error));
         },
-        guest: (app: CanvasInstance) => {
+        guest: () => {
           setAuthSessionMode('guest');
-          void startGuestAccount().then(cameIn).catch((error: unknown) => { resetAuthSessionMode(); fail(app, error); });
+          writeBrowseNoChart(true);
+          void startGuestAccount().catch(() => undefined);
+          renderBrowseNoChart(profile);
+        },
+        skip: () => {
+          writeBrowseNoChart(true);
+          renderBrowseNoChart(profile);
         },
         submit: (mode: string, draft: { email?: string; password?: string; confirm?: string; code?: string }, app: CanvasInstance) => {
           const email = (draft.email ?? '').trim();
@@ -462,15 +483,14 @@ export default function CanvasApp() {
           if (!form.city.trim()) { app.toast('Напиши город рождения'); return; }
           if (!form.name.trim()) { app.toast('Напиши, как тебя зовут'); return; }
           if (!form.consent) { app.toast('Отметь согласие, без него мы не можем посчитать карту'); return; }
-          const account = profile;
-          if (!account) return;
           app.setState({ screen: 'calc', calcStep: 0 });
           const steps = window.setInterval(() => app.setState({ calcStep: Math.min(4, Number((app.state as { calcStep?: number }).calcStep ?? 0) + 1) }), 900);
-          void completeEntry(account, {
+          const ensureAccount = profile ? Promise.resolve(profile) : startGuestAccount();
+          void ensureAccount.then((account) => completeEntry(account, {
             name: form.name.trim(), gender: form.gender,
             birthDate: `${form.y}-${String(form.m).padStart(2, '0')}-${String(form.d).padStart(2, '0')}`,
             birthTime: form.noTime ? '' : form.time, birthPlace: form.city.trim(), city: form.pick,
-          }).then(cameIn).catch((error) => {
+          })).then(cameIn).catch((error) => {
             window.clearInterval(steps);
             app.setState({ screen: 'entry' });
             app.toast(readableEntryError(error));
@@ -500,6 +520,111 @@ export default function CanvasApp() {
         />,
       );
     };
+    renderBrowseNoChart = (profile: UserProfile | null) => {
+      setCanvasReady(true);
+      const todayKey = getMoscowTodayKey();
+      const cover = pickForecastCover(todayKey);
+      const coverObjectPosition = forecastCoverObjectPosition(cover);
+      const browseOracle = buildCanvasOracle(() => false);
+      const browseSignTexts = new Map<string, string | null>();
+      let browseFeed: NeboFeedPost[] = [];
+      let renderBrowseNow: () => void = () => undefined;
+      const browseSignText = (index: number, period: string): string | null => {
+        const key = `${index}:${period}`;
+        if (browseSignTexts.has(key)) return browseSignTexts.get(key) ?? null;
+        browseSignTexts.set(key, null);
+        if (period === 'tomorrow') {
+          browseSignTexts.set(key, 'Гороскоп на завтра открывается в NEBO Premium.');
+          return browseSignTexts.get(key) ?? null;
+        }
+        if (period === 'week') {
+          browseSignTexts.set(key, 'Гороскоп на неделю открывается в NEBO Premium.');
+          return browseSignTexts.get(key) ?? null;
+        }
+        const sign = canvasSignKey(index);
+        void getCachedDailySignHoroscope(sign, getMoscowTodayKey(), 'ru', true)
+          .then((reading) => {
+            if (cancelled) return;
+            if (reading?.text) { browseSignTexts.set(key, reading.text); renderBrowseNow(); return; }
+            window.setTimeout(() => browseSignTexts.delete(key), 60000);
+          })
+          .catch(() => { window.setTimeout(() => browseSignTexts.delete(key), 60000); });
+        return null;
+      };
+      const browseSharePost = async (payload: { title: string; text: string }, app: CanvasInstance) => {
+        try {
+          if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+            await navigator.share({ title: payload.title, text: payload.text });
+            return;
+          }
+        } catch (err) {
+          if (err && typeof err === 'object' && 'name' in err && (err as { name?: string }).name === 'AbortError') return;
+        }
+        try {
+          if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(payload.text);
+            app.toast('Новость скопирована — можно вставить в любой чат');
+            return;
+          }
+        } catch {}
+        app.toast('Не получилось открыть окно отправки');
+      };
+      const buildBrowseReal = (): CanvasRealData & { feed?: NeboFeedPost[] } => ({
+        account: 'free',
+        signIdx: 11,
+        me: { name: 'Гость', letter: 'Г', sign: 11, signLabel: 'Рыбы' },
+        today: {
+          dateLine: canvasDateLine(),
+          cover: { id: cover.id, url: cover.url, altRu: cover.altRu, focus: cover.focus, objectPosition: coverObjectPosition, moods: cover.moods },
+          coverUrl: cover.url,
+          coverAlt: cover.altRu,
+          coverObjectPosition,
+        },
+        friends: [],
+        purchases: [],
+        feed: browseFeed,
+      });
+      renderBrowseNow = () => root?.render(
+        <CanvasErrorBoundary>
+          <CanvasRoot
+            key="browse"
+            ref={attachCanvas}
+            noChart={true}
+            requestSetup={() => {
+              writeBrowseNoChart(false);
+              renderAccess(profile);
+            }}
+            vr={params.get('vr') ?? 'navN4'}
+            homeNov={params.get('homeNov') ?? 'true'}
+            forecastCover={params.get('forecastCover') ?? 'photo'}
+            natalStyle={params.get('natalStyle') ?? 'b'}
+            layout={params.get('layout') ?? 'f'}
+            nextPage={params.get('nextPage') ?? 'home'}
+            start="today"
+            account="guest"
+            pairMode="sign"
+            real={buildBrowseReal()}
+            feed={browseFeed}
+            kpUrl={apiUrl('/api/app/kp-weather')}
+            sharePost={browseSharePost}
+            signText={browseSignText}
+            oracle={browseOracle}
+            theme={readPref('theme') ?? undefined}
+            lang={readPref('lang') ?? undefined}
+            onPrefs={(prefs: { theme?: string; lang?: string }) => {
+              if (prefs.theme) writePref('theme', prefs.theme);
+              if (prefs.lang) { writePref('lang', prefs.lang); setUiLanguage(prefs.lang as Parameters<typeof setUiLanguage>[0]); }
+            }}
+          />
+        </CanvasErrorBoundary>,
+      );
+      renderBrowseNow();
+      void loadNeboFeed().then((posts) => {
+        if (cancelled) return;
+        browseFeed = posts;
+        renderBrowseNow();
+      }).catch(() => undefined);
+    };
     void loadAccount().then((loaded) => {
       if (cancelled) return;
       const isDev = process.env.NODE_ENV !== 'production';
@@ -507,6 +632,10 @@ export default function CanvasApp() {
       if (!demo && !loaded?.profile.isSetup) {
         if (hasTelegramMiniAppContext() || accountLoadBroken) {
           window.location.replace('/?classic=auth');
+          return;
+        }
+        if (readBrowseNoChart()) {
+          renderBrowseNoChart(loaded?.profile ?? null);
           return;
         }
         // A silent guest made by the first launch still gets to choose how to come in.
