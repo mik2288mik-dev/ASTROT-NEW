@@ -25,14 +25,29 @@ const EN_MONTHS: Record<string, string> = {
 let cachedWeather: { data: SpaceWeatherPayload; expiresAt: number } | null = null;
 
 export function parseNoaaKpForecast(raw: unknown): KpHourlyRow[] {
-  if (!Array.isArray(raw) || raw.length < 2) return [];
+  if (!Array.isArray(raw) || raw.length === 0) return [];
   const rows: KpHourlyRow[] = [];
-  for (let i = 1; i < raw.length; i += 1) {
+  for (let i = 0; i < raw.length; i += 1) {
     const entry = raw[i];
-    if (!Array.isArray(entry) || entry.length < 3) continue;
-    const rawTime = String(entry[0] ?? '').trim();
-    const kpNum = Number(entry[1]);
-    const rawStatus = String(entry[2] ?? '').trim().toLowerCase();
+    let rawTime = '';
+    let kpNum = NaN;
+    let rawStatus = '';
+
+    if (Array.isArray(entry)) {
+      if (i === 0 && typeof entry[0] === 'string' && entry[0].toLowerCase().includes('time')) continue;
+      if (entry.length < 3) continue;
+      rawTime = String(entry[0] ?? '').trim();
+      kpNum = Number(entry[1]);
+      rawStatus = String(entry[2] ?? '').trim().toLowerCase();
+    } else if (entry && typeof entry === 'object') {
+      const record = entry as Record<string, unknown>;
+      rawTime = String(record.time_tag ?? record.timeTag ?? '').trim();
+      kpNum = Number(record.kp);
+      rawStatus = String(record.observed ?? record.status ?? '').trim().toLowerCase();
+    } else {
+      continue;
+    }
+
     if (!rawTime || !Number.isFinite(kpNum)) continue;
     const iso = rawTime.replace(' ', 'T').slice(0, 19);
     const status: KpPointStatus =

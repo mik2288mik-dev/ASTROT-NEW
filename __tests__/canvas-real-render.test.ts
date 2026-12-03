@@ -144,15 +144,24 @@ describe('CanvasApp real-account render smoke', () => {
     expect(vals3.n.h28Posts[0].feedback).toBe('');
   });
 
-  test('parses NOAA SWPC live forecast JSON and 27-day outlook text', () => {
-    const hourly = parseNoaaKpForecast([
+  test('parses NOAA SWPC live forecast JSON (both object and legacy array formats) and 27-day outlook text', () => {
+    const hourlyLegacy = parseNoaaKpForecast([
       ['time_tag', 'kp', 'observed', 'noaa_scale'],
       ['2026-12-02 00:00:00', '2.33', 'observed', null],
       ['2026-12-02 03:00:00', '4.67', 'predicted', null],
     ]);
-    expect(hourly).toEqual([
+    expect(hourlyLegacy).toEqual([
       ['2026-12-02T00:00:00', 2.33, 'observed'],
       ['2026-12-02T03:00:00', 4.67, 'predicted'],
+    ]);
+
+    const hourlyObjects = parseNoaaKpForecast([
+      { time_tag: '2026-12-03T00:00:00', kp: 1.67, observed: 'observed', noaa_scale: null },
+      { time_tag: '2026-12-03T03:00:00', kp: 5.33, observed: 'predicted', noaa_scale: 'G1' },
+    ]);
+    expect(hourlyObjects).toEqual([
+      ['2026-12-03T00:00:00', 1.67, 'observed'],
+      ['2026-12-03T03:00:00', 5.33, 'predicted'],
     ]);
 
     const weekly = parseNoaa27DayOutlook([
@@ -164,5 +173,48 @@ describe('CanvasApp real-account render smoke', () => {
       ['2026-12-02', 3],
       ['2026-12-03', 5],
     ]);
+  });
+
+  test('never sticks Home tab badge at 2 in real mode and removes Chinese element backdrop and legacy bitmap glyphs', () => {
+    const Component = loadCanvasComponent();
+    const realEmptyFeed = {
+      account: 'plus',
+      me: { name: 'Михаил', sign: 'Рыбы', sub: '6 марта 1989', nat: [], chartMissing: false },
+      today: { dateLine: '3 декабря' },
+      feed: [], people: [], purchases: [], friends: [],
+      oracle: { needsPayment: () => false },
+    };
+    const instAstro = new Component({
+      start: 'today', account: 'plus', vr: 'navN4', homeNov: 'true',
+      forecastCover: 'photo', natalStyle: 'b', layout: 'f', nextPage: 'astro',
+      real: realEmptyFeed,
+    });
+    const valsEmpty = instAstro.renderVals();
+    expect(valsEmpty.tabs[0].badge).toBe(false);
+    expect(valsEmpty.tabs[0].badgeN).toBe(0);
+
+    const realWithFeed = {
+      ...realEmptyFeed,
+      feed: [
+        { id: 'nebo-news-0003', publishedAt: '2026-12-03T09:00:00+03:00', dateKey: '2026-12-03', timeMsk: '09:00', category: 'Небо', title: 'Пост', body: 'Текст', imageUrl: null, emoji: null, kind: 'editorial' },
+      ],
+    };
+    const instHome = new Component({
+      start: 'today', account: 'plus', vr: 'navN4', homeNov: 'true',
+      forecastCover: 'photo', natalStyle: 'b', layout: 'f', nextPage: 'home',
+      real: realWithFeed,
+    });
+    // Active Home tab does not show a red badge on itself
+    const valsHome = instHome.renderVals();
+    expect(valsHome.tabs[0].badge).toBe(false);
+    // Opening the post marks it read and clears unread count completely
+    valsHome.n.h28Posts[0].open();
+    const valsAfterRead = instHome.renderVals();
+    expect(valsAfterRead.tabs[0].badgeN).toBe(0);
+
+    const tplRaw = fs.readFileSync(path.join(process.cwd(), 'lib', 'canvasApp', 'template.json'), 'utf8');
+    expect(tplRaw).not.toContain('cn-detail-element');
+    expect(tplRaw).not.toContain('nebo-glyph-friend');
+    expect(tplRaw).not.toContain('nebo-glyph-plus');
   });
 });

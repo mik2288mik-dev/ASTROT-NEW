@@ -10,7 +10,7 @@ import { loadAppPromoPopup, markAppPromoPopupSeen, shouldShowAppPromoPopup } fro
 import { getUnreadFeedCount, loadNeboFeed, markFeedSeen, type NeboFeedPost } from '../../services/neboFeedService';
 import Component from '../../lib/canvasApp/canvasLogic';
 import { CANVAS_CSS, CANVAS_FONTS } from '../../lib/canvasApp/canvasStyles';
-import { buildCanvasChapters, buildCanvasDayCard, buildCanvasMood, buildCanvasOracle, buildCanvasPeriod, buildCanvasPeople, buildCanvasYear, buildCanvasPurchases, buildCanvasRealData, buildCanvasToday, canvasDateLine, canvasSignKey, type CanvasRealData } from '../../lib/canvasApp/realData';
+import { buildCanvasChapters, buildCanvasDayCard, buildCanvasMood, buildCanvasOracle, buildCanvasPeriod, buildCanvasPeople, buildCanvasYear, buildCanvasPurchases, buildCanvasRealData, buildCanvasToday, canvasDateLine, canvasSignKey, fallbackDayDosDonts, type CanvasRealData } from '../../lib/canvasApp/realData';
 import { calculateExtendedSynastry, getCachedDailySignHoroscope, getCachedWeeklySignHoroscope, getCompatibilityPreview, type CompatibilityPreviewPerson } from '../../services/astrologyService';
 import { apiFetch, apiUrl } from '../../services/apiClient';
 import { drawPoster, savePoster } from '../../lib/canvasApp/poster';
@@ -947,7 +947,7 @@ export default function CanvasApp() {
           coverObjectPosition,
         };
       };
-      let today: Record<string, unknown> = { dateLine: canvasDateLine(), ...defaultTodayCover(getMoscowTodayKey()) };
+      let today: Record<string, unknown> = { dateLine: canvasDateLine(), ...defaultTodayCover(getMoscowTodayKey()), ...fallbackDayDosDonts(getMoscowTodayKey()) };
       let requestedDay = '';
       let moon: Record<string, string> | undefined;
       let mood: CanvasRealData['mood'];
@@ -972,7 +972,7 @@ export default function CanvasApp() {
           const periodKey = getPersonalForecastPeriodKey('day');
           if (requestedDay === periodKey) return;
           requestedDay = periodKey;
-          today = { dateLine: canvasDateLine(), ...defaultTodayCover(periodKey || getMoscowTodayKey()) };
+          today = { dateLine: canvasDateLine(), ...defaultTodayCover(periodKey || getMoscowTodayKey()), ...fallbackDayDosDonts(periodKey || getMoscowTodayKey()) };
           renderNow();
           void loadPersonalForecast({ profile: loaded.profile, period: 'day', periodKey })
             .then((result) => {
