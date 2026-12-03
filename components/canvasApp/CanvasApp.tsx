@@ -410,8 +410,33 @@ export default function CanvasApp() {
         else window.localStorage.removeItem(BROWSE_NO_CHART_KEY);
       } catch { /* storage is optional */ }
     };
+    const buildLiveMoonDays = (engine: typeof import('astronomy-engine')) => {
+      const mskNow = new Date(Date.now() + 3 * 3600000);
+      const y = mskNow.getUTCFullYear();
+      const m = mskNow.getUTCMonth();
+      const firstOfMonth = new Date(Date.UTC(y, m, 1));
+      const span =
+        new Date(Date.UTC(y, m + 1, 0)).getUTCDate() +
+        new Date(Date.UTC(y, m + 2, 0)).getUTCDate() +
+        new Date(Date.UTC(y, m + 3, 0)).getUTCDate();
+      const rows = buildLunarDays(engine, firstOfMonth, span);
+      const moonDays = rows.map((item) => [
+        item.day, item.month, item.sign, item.phase, Math.round(((1 - Math.cos((item.phase * Math.PI) / 180)) / 2) * 100),
+        item.exact ? (item.exact.q === 0 ? 1 : 2) : 0, item.eclipse ? 1 : 0, 0, item.mercuryRetrograde ? 1 : 0, '', -1, item.sign,
+        Math.floor((item.phase / 360) * 29.53) + 1, -1, '', '', item.weekday, item.venusRetrograde ? 1 : 0, Number(item.dayKey.slice(0, 4)),
+      ]);
+      const todayRow = rows.find((item) => item.day === mskNow.getUTCDate() && item.month === m + 1) ?? rows[0];
+      const moonSummary = todayRow ? {
+        moonPhase: phaseName(todayRow.phase),
+        moonSign: `Луна ${SIGNS_IN[todayRow.sign]}`,
+        moonIllum: `Освещена на ${Math.round(((1 - Math.cos((todayRow.phase * Math.PI) / 180)) / 2) * 100)}%`,
+        condition: `Луна ${SIGNS_IN[todayRow.sign]}`,
+      } : undefined;
+      return { moonDays, moonSummary };
+    };
     let renderBrowseNoChart: (profile: UserProfile | null) => void = () => undefined;
-    const renderAccess = (profile: UserProfile | null) => {
+    let guestProfilePromise: Promise<UserProfile | null> | null = null;
+    const renderAccess = (profile: UserProfile | null, startOverride?: 'auth' | 'entry') => {
       const cameIn = () => {
         writeBrowseNoChart(false);
         try { window.localStorage.setItem('nebo.canvas.tour', '1'); } catch { /* the hints are optional */ }
@@ -431,7 +456,7 @@ export default function CanvasApp() {
         guest: () => {
           setAuthSessionMode('guest');
           writeBrowseNoChart(true);
-          void startGuestAccount().catch(() => undefined);
+          guestProfilePromise = startGuestAccount().catch(() => null);
           renderBrowseNoChart(profile);
         },
         skip: () => {
@@ -485,7 +510,9 @@ export default function CanvasApp() {
           if (!form.consent) { app.toast('Отметь согласие, без него мы не можем посчитать карту'); return; }
           app.setState({ screen: 'calc', calcStep: 0 });
           const steps = window.setInterval(() => app.setState({ calcStep: Math.min(4, Number((app.state as { calcStep?: number }).calcStep ?? 0) + 1) }), 900);
-          const ensureAccount = profile ? Promise.resolve(profile) : startGuestAccount();
+          const ensureAccount = profile
+            ? Promise.resolve(profile)
+            : (guestProfilePromise ? guestProfilePromise.then((acc) => acc ?? startGuestAccount()) : startGuestAccount());
           void ensureAccount.then((account) => completeEntry(account, {
             name: form.name.trim(), gender: form.gender,
             birthDate: `${form.y}-${String(form.m).padStart(2, '0')}-${String(form.d).padStart(2, '0')}`,
@@ -506,9 +533,10 @@ export default function CanvasApp() {
       };
       const parts = profile ? parseBirthDate(profile.birthDate) : null;
       const firstName = profile && !profile.isGuest ? (profile.name ?? '').trim().split(/\s+/u)[0] : '';
+      const startScreen = startOverride ?? (profile ? 'entry' : 'auth');
       root?.render(
         <CanvasRoot
-          key="access"
+          key={`access-${startScreen}`}
           ref={(app: CanvasInstance | null) => {
             if (app && !(app as unknown as { accessReady?: boolean }).accessReady) {
               (app as unknown as { accessReady?: boolean }).accessReady = true;
@@ -516,7 +544,7 @@ export default function CanvasApp() {
             }
           }}
           access={access}
-          start={profile ? 'entry' : 'auth'}
+          start={startScreen}
           account="guest"
           theme={readPref('theme') ?? undefined}
           lang={readPref('lang') ?? undefined}
@@ -535,6 +563,14 @@ export default function CanvasApp() {
       const browseOracle = buildCanvasOracle(() => false);
       const browseSignTexts = new Map<string, string | null>();
       let browseFeed: NeboFeedPost[] = [];
+      let browseMoonDays: unknown[][] | undefined;
+      let browseMoonSummary: { moonPhase: string; moonSign: string; moonIllum: string; condition: string } | undefined;
+      let activeProfile: UserProfile | null = profile;
+      if (!activeProfile && guestProfilePromise) {
+        void guestProfilePromise.then((resolved) => {
+          if (resolved) activeProfile = resolved;
+        }).catch(() => undefined);
+      }
       let renderBrowseNow: () => void = () => undefined;
       const browseSignText = (index: number, period: string): string | null => {
         const key = `${index}:${period}`;
@@ -586,7 +622,9 @@ export default function CanvasApp() {
           coverUrl: cover.url,
           coverAlt: cover.altRu,
           coverObjectPosition,
+          ...(browseMoonSummary ? { moon: browseMoonSummary } : {}),
         },
+        moonDays: browseMoonDays,
         friends: [],
         purchases: [],
         feed: browseFeed,
@@ -597,9 +635,14 @@ export default function CanvasApp() {
             key="browse"
             ref={attachCanvas}
             noChart={true}
-            requestSetup={() => {
+            requestSetup={(reason?: string) => {
               writeBrowseNoChart(false);
-              renderAccess(profile);
+              const authReasons = new Set(['profile', 'signin', 'purchases', 'friends', 'chat']);
+              const targetStart: 'auth' | 'entry' =
+                reason && authReasons.has(reason) && (!activeProfile || activeProfile.isGuest)
+                  ? 'auth'
+                  : 'entry';
+              renderAccess(activeProfile, targetStart);
             }}
             vr={params.get('vr') ?? 'navN4'}
             homeNov={params.get('homeNov') ?? 'true'}
@@ -629,6 +672,13 @@ export default function CanvasApp() {
       void loadNeboFeed().then((posts) => {
         if (cancelled) return;
         browseFeed = posts;
+        renderBrowseNow();
+      }).catch(() => undefined);
+      void import('astronomy-engine').then((engine) => {
+        if (cancelled) return;
+        const live = buildLiveMoonDays(engine);
+        browseMoonDays = live.moonDays;
+        browseMoonSummary = live.moonSummary;
         renderBrowseNow();
       }).catch(() => undefined);
     };
@@ -1148,18 +1198,11 @@ export default function CanvasApp() {
         refreshToday();
         void import('astronomy-engine').then((engine) => {
           const dayMs = 86400000;
-          // The calendar from the 1st of this month to the end of the next one.
-          const nowDate = new Date();
-          const firstOfMonth = new Date(Date.UTC(nowDate.getFullYear(), nowDate.getMonth(), 1));
-          const span = new Date(nowDate.getFullYear(), nowDate.getMonth() + 1, 0).getDate() + new Date(nowDate.getFullYear(), nowDate.getMonth() + 2, 0).getDate() + new Date(nowDate.getFullYear(), nowDate.getMonth() + 3, 0).getDate();
+          const live = buildLiveMoonDays(engine);
           period = buildCanvasPeriod(engine, loaded.profile, loaded.chart) ?? undefined;
           mood = buildCanvasMood(engine, loaded.chart) ?? undefined;
           window.setTimeout(() => { if (!cancelled) { try { year = buildCanvasYear(engine, loaded.profile, loaded.chart); renderNow(); } catch { /* the year screen stays on its loading text */ } } }, 300);
-          moonDays = buildLunarDays(engine, firstOfMonth, span).map((item) => [
-            item.day, item.month, item.sign, item.phase, Math.round(((1 - Math.cos((item.phase * Math.PI) / 180)) / 2) * 100),
-            item.exact ? (item.exact.q === 0 ? 1 : 2) : 0, item.eclipse ? 1 : 0, 0, item.mercuryRetrograde ? 1 : 0, '', -1, item.sign,
-            Math.floor((item.phase / 360) * 29.53) + 1, -1, '', '', item.weekday,
-          ]);
+          moonDays = live.moonDays;
           const days = buildLunarDays(engine, new Date(Date.now() - 40 * dayMs), 90);
           const todayIndex = 40;
           const day = days[todayIndex];

@@ -341,4 +341,69 @@ describe('CanvasApp real-account render smoke', () => {
     expect(grid4Str.indexOf('g-tarot')).toBeGreaterThan(grid4Str.indexOf('ast-zodiac'));
     expect(grid4Str.indexOf('g-matrix')).toBeGreaterThan(grid4Str.indexOf('g-tarot'));
   });
+
+  test('lunar calendar and good dates always open on live current Moscow month/day and Premium screen uses 1 RUB CTA', () => {
+    const Component = loadCanvasComponent();
+    const mskNow = new Date(Date.now() + 3 * 3600000);
+    const mskDay = mskNow.getUTCDate();
+    const mskMonth = mskNow.getUTCMonth();
+    const mskYear = mskNow.getUTCFullYear();
+    const MGEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+    const MNOM = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+    const curMgen = MGEN[mskMonth];
+    const curMnom = MNOM[mskMonth];
+
+    const inst = new Component({
+      start: 'today',
+      account: 'free',
+      vr: 'navN4',
+      homeNov: 'true',
+      forecastCover: 'photo',
+      natalStyle: 'b',
+      layout: 'f',
+      nextPage: 'home',
+      noChart: true,
+      pairMode: 'sign',
+      real: {
+        account: 'free',
+        signIdx: 11,
+        me: { name: 'Гость', letter: 'Г', sign: 11, signLabel: 'Рыбы' },
+        today: { dateLine: `${mskDay} ${curMgen}` },
+        friends: [],
+        purchases: [],
+        feed: [],
+      },
+    });
+
+    // Moon calendar opens on today's Moscow date (never stale 18 ноября)
+    inst.setState({ screen: 'moon' });
+    const moonVals = inst.renderVals();
+    expect(moonVals.moon.date).toContain(`${mskDay} ${curMgen}`);
+    expect(moonVals.moon.monthTitle).toBe(`${curMnom} ${mskYear}`);
+    expect(moonVals.moon.todayOver).toContain(`Сегодня, ${mskDay} ${curMgen}`);
+
+    // Good dates opens on current Moscow month and recommends day >= today (never stale 27 ноября)
+    inst.setState({ screen: 'today', period: 'dates', topic: 'Крупная покупка', dPick: null });
+    const datesVals = inst.renderVals();
+    expect(datesVals.topic.bestTitle).toContain(curMgen);
+    expect(datesVals.topicGroups[0].items[0].note).toContain(`до конца ${curMgen}`);
+    const recDay = Number((datesVals.topic.bestTitle.match(/(\d+)/) || [])[1]);
+    expect(recDay).toBeGreaterThanOrEqual(mskDay);
+
+    // Premium screen 1 RUB CTA when free user has default month plan selected
+    const freeInst = new Component({
+      start: 'today',
+      account: 'free',
+      vr: 'navN4',
+      homeNov: 'true',
+      forecastCover: 'photo',
+      natalStyle: 'b',
+      layout: 'f',
+    });
+    freeInst.setState({ navHub: null, screen: 'plus' });
+    const plusVals = freeInst.renderVals();
+    expect(plusVals.show.plus).toBe(true);
+    expect(plusVals.plusIntro).toBe(true);
+    expect(plusVals.plusCtaLabel).toBe('Попробовать за 1 ₽');
+  });
 });
