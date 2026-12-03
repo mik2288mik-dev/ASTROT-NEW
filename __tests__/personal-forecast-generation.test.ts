@@ -141,3 +141,25 @@ it('does not substitute a canned reading on provider failure',async()=>{
   writer.mockRejectedValue(new Error('provider down'));
   await expect(generatePersonalForecastPackage(input)).rejects.toThrow('PERSONAL_FORECAST_WRITER_REQUEST_FAILED');
 });
+
+it('removes long dashes from every displayed forecast field even if the writer ignores the prompt', async () => {
+  writer.mockResolvedValue({content: JSON.stringify({
+    title: 'Quiet \u2014 evening',
+    body: 'A slow evening \u2014 a welcome pause.\n\nKeep the 10–12 range and the word well-known.',
+    closing: 'A little warmth \u2014 and things settle.',
+    do: ['A pause \u2014 if it suits you.'],
+    dont: ['A rush \u2014 no need'],
+    why: [{fact: 'One \u2014 detail', meaning: 'More \u2014 room'}],
+  })});
+  const result = await generatePersonalForecastPackage(input);
+  expect(result.overview.title).toBe('Quiet - evening');
+  expect(result.overview.text).toContain('10–12 range and the word well-known.');
+  expect(result.overview.text).toMatch(/\n\nA little warmth - and things settle\.$/);
+  expect(result.overview.dayNotes).toEqual({
+    theme: null,
+    do: ['A pause - if it suits you'],
+    dont: ['A rush - no need'],
+    why: [{fact: 'One - detail', meaning: 'More - room'}],
+  });
+  expect(JSON.stringify(result)).not.toContain('\u2014');
+});

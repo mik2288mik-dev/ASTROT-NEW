@@ -445,7 +445,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
               ) : (
                 <>
                   <strong><LoaderCircle size={20} className="onboarding-wait-spinner" aria-hidden="true" />{preparationTitle}</strong>
-                  <p>Можешь читать гороскоп — подготовка продолжается.</p>
+                  <p>Можешь читать гороскоп, пока готовится разбор.</p>
                   <button type="button" className="onboarding-wait-link" onClick={() => { telemetry.action('return_wait'); readingOpenRef.current = false; setScreen('waiting'); }}>Вернуться к ожиданию</button>
                 </>
               )}
@@ -604,7 +604,7 @@ export const Onboarding: React.FC<OnboardingProps> = ({
               <>
                 <LoaderCircle size={32} className="onboarding-wait-spinner" aria-hidden="true" />
                 <div role="status"><h1>{preparationTitle}</h1></div>
-                <p>{preparationPhase === 'chart' ? calculationNote : 'Карта рассчитана. Готовим рассказ по твоей карте — он появится, как только будет готов.'}</p>
+                <p>{preparationPhase === 'chart' ? calculationNote : 'Карта рассчитана. Рассказ появится здесь, как только будет готов.'}</p>
                 <p>А пока можешь посмотреть прогноз для своего знака.</p>
               </>
             )}
@@ -612,10 +612,10 @@ export const Onboarding: React.FC<OnboardingProps> = ({
               <div className="onboarding-wait-card">
                 <div className="onboarding-wait-sign">
                   <ZodiacSymbol sign={waitingSign} size={48} />
-                  <div><strong>{getZodiacSign('ru', waitingSign)} — сегодня</strong><span>Гороскоп для твоего знака</span></div>
+                  <div><strong>{getZodiacSign('ru', waitingSign)}: сегодня</strong><span>Гороскоп для твоего знака</span></div>
                 </div>
                 <button type="button" className="fresh-btn-primary" onClick={() => { telemetry.action('read_horoscope'); readingOpenRef.current = true; setScreen('horoscope'); }}>Почитать гороскоп</button>
-                {!preparationError ? <p>Или останься здесь — разбор появится сам.</p> : null}
+                {!preparationError ? <p>Или останься здесь. Разбор появится сам.</p> : null}
               </div>
             ) : null}
           </section>

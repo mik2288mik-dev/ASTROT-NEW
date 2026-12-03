@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { createLunaStructuredResponse, type StrictJsonSchema } from '../../../../lib/openaiResponses';
+import { withoutLongDash } from '../../../../lib/voice/punctuation';
 
 type OracleItemInput = {
   slot: string;
@@ -35,7 +36,7 @@ function checkIpLimit(req: NextApiRequest): boolean {
   return true;
 }
 
-const cleanDash = (s: string): string => s.replace(/\u2014/g, '-').replace(/\s+/g, ' ').trim();
+const cleanDash = (s: string): string => withoutLongDash(s).replace(/\s+/g, ' ').trim();
 
 const ORACLE_SCHEMA: StrictJsonSchema = {
   type: 'object',

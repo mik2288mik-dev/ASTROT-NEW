@@ -175,7 +175,7 @@ export function MoodWeekRoom({ profile, onBack }: MoodWeekRoomProps) {
                     <li key={slot.slot}>
                       <span>{MOOD_SLOT_LABELS[slot.slot][language]}</span>
                       <span className="mood-line-track"><span style={{ width: `${((slot.mood ?? 0) / 5) * 100}%` }} /></span>
-                      <b>{slot.mood === null ? '—' : String(slot.mood).replace('.', ru ? ',' : '.')}</b>
+                      <b>{slot.mood === null ? '-' : String(slot.mood).replace('.', ru ? ',' : '.')}</b>
                     </li>
                   ))}
                 </ul>
