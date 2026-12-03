@@ -90,7 +90,7 @@ class CanvasErrorBoundary extends React.Component<{ children: React.ReactNode },
     return (
       <div style={{ width: '390px', minHeight: '100vh', padding: '48px 24px', background: '#FFFFFF', color: '#0B0D12', fontFamily: 'Onest, sans-serif', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '14px' }}>
         <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 800 }}>Не удалось открыть экран</h2>
-        <p style={{ margin: 0, fontSize: '14px', color: '#5C6170', lineHeight: 1.45 }}>Попробуй обновить — твои данные и покупки в безопасности.</p>
+        <p style={{ margin: 0, fontSize: '14px', color: '#5C6170', lineHeight: 1.45 }}>Попробуй обновить - твои данные и покупки в безопасности.</p>
         <p style={{ margin: 0, fontSize: '12px', color: '#9AA0AE', wordBreak: 'break-word' }}>{this.state.error}</p>
         <button type="button" onClick={() => window.location.reload()} style={{ height: '48px', border: 0, borderRadius: '16px', background: '#0B0D12', color: '#FFFFFF', fontSize: '15px', fontWeight: 700, cursor: 'pointer' }}>
           Обновить
@@ -606,7 +606,7 @@ export default function CanvasApp() {
         try {
           if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
             await navigator.clipboard.writeText(payload.text);
-            app.toast('Новость скопирована — можно вставить в любой чат');
+            app.toast('Новость скопирована - можно вставить в любой чат');
             return;
           }
         } catch {}
@@ -1066,7 +1066,7 @@ export default function CanvasApp() {
         try {
           if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
             await navigator.clipboard.writeText(payload.text);
-            app.toast('Новость скопирована — можно вставить в любой чат');
+            app.toast('Новость скопирована - можно вставить в любой чат');
             return;
           }
         } catch {}

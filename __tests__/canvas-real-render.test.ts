@@ -1,7 +1,8 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { parseNoaa27DayOutlook, parseNoaaKpForecast } from '../lib/spaceWeather';
-import { TAROT_CARDS, dayCardTrio } from '../lib/tarot';
+import { TAROT_CARDS, buildDayCardProof, dayCardTrio, sha256Hex } from '../lib/tarot';
 
 function loadCanvasComponent() {
   const file = path.join(process.cwd(), 'lib', 'canvasApp', 'canvasLogic.js');
@@ -20,13 +21,16 @@ function loadCanvasComponent() {
   }
   return new Function(
     'DCLogic', 'TAROT_DECK_LABEL', 'TAROT_DECK_DETAILS', 'TAROT_EXAMPLE',
+    'buildDayCardProof', 'sha256Hex',
     'window', 'document', 'localStorage', 'navigator',
     code,
   )(
     DCLogic,
-    'Колода Уэйта — Смит',
+    'Колода Уэйта - Смит',
     '78 карт',
     { question: 'Q', texts: ['a', 'b', 'c'], meaning: 'm', advice: 'adv' },
+    buildDayCardProof,
+    sha256Hex,
     { innerWidth: 390, innerHeight: 844, addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false }), location: { href: 'https://localhost/', search: '', pathname: '/' } },
     { createElement() { return { style: {} }; } },
     { getItem() { return null; }, setItem() {} },
@@ -289,6 +293,28 @@ describe('CanvasApp real-account render smoke', () => {
     });
     expect(new Set(drawnNames).size).toBe(3);
     expect(inst.renderVals().tarotHub.deckDraw).not.toContain('одну и ту же');
+    expect(inst.renderVals().tarotHub.deckDraw).toContain('Астролога-Таролога NEBO');
+    expect(inst.renderVals().tarotHub.deckDraw).toContain('SHA-256');
+
+    // FIPS 180-4 SHA-256 vector + UTF-8 Russian proof matches Node crypto identically
+    expect(sha256Hex('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+    const proof = buildDayCardProof(trio.map((c) => ({ name: c.name })), '2026-12-03', 'user-42');
+    const nodeHash = crypto.createHash('sha256').update(proof.payload, 'utf8').digest('hex');
+    expect(proof.hash).toBe(nodeHash);
+    expect(inst.renderVals().card.proof.verified).toBe(true);
+    expect(inst.renderVals().card.proof.cards.length).toBe(3);
+
+    // Zero em-dashes (\u2014) anywhere in app UI or tarot texts
+    for (const rel of [
+      ['lib', 'canvasApp', 'canvasLogic.js'],
+      ['lib', 'canvasApp', 'template.json'],
+      ['lib', 'tarot.ts'],
+      ['lib', 'tarotMinorArcana.ts'],
+      ['components', 'canvasApp', 'CanvasApp.tsx'],
+    ]) {
+      const content = fs.readFileSync(path.join(process.cwd(), ...rel), 'utf8');
+      expect(content).not.toContain('\u2014');
+    }
   });
 
   test('browse-without-chart mode opens signs/tarot/runes/sign-compatibility freely and gates personal chart actions, with Zodiac Signs next to Tarot under Natal', () => {
