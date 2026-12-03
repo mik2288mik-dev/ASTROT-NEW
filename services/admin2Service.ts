@@ -396,6 +396,7 @@ export type AdminStoryVariant = { title: string; synopsis: string };
 export type AdminStoriesOverview = {
   today: string;
   bufferDays: number;
+  releaseIntervalDays: number;
   generationEnabled: boolean;
   series: Array<AdminStorySeriesBible & {
     enabled: boolean;

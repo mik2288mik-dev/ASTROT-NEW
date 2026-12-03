@@ -9,6 +9,7 @@ import {
   listEpisodes,
   moscowDayKey,
   STORY_BUFFER_DAYS,
+  STORY_RELEASE_INTERVAL_DAYS,
   storyGenerationEnabled,
   updateEpisode,
 } from '../../../../../lib/stories/repository';
@@ -47,7 +48,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           episodes: episodes.map((episode) => ({ ...episode, released: released.has(episode.number) })),
         };
       }));
-      return res.status(200).json({ today, bufferDays: STORY_BUFFER_DAYS, generationEnabled: storyGenerationEnabled(), series });
+      return res.status(200).json({ today, bufferDays: STORY_BUFFER_DAYS, releaseIntervalDays: STORY_RELEASE_INTERVAL_DAYS, generationEnabled: storyGenerationEnabled(), series });
     }
 
     if (req.method === 'PATCH') {
@@ -126,7 +127,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (cleanDirection) await savePlan({ seriesId, number: Number(number), direction: cleanDirection, source: 'own', by: ctx.userId });
         const removed = await deleteLastUnreleasedEpisode(seriesId, Number(number));
         if (!removed) throw new AdminAuthError(409, 'EPISODE_NOT_REWRITABLE', 'Only the last unreleased episode can be rewritten');
-        const written = await ensureEpisodeBuffer(seriesId, { maxNew: 1 });
+        const written = await ensureEpisodeBuffer(seriesId, { maxNew: 1, replacementSlot: { number: Number(number), releaseDate: removed } });
         await recordAdminAction({ req, actor: ctx, action: 'content_published', entityType: 'story_episode', entityId: `${seriesId}:${number}`, after: { action: 'rewrite', written } });
         return res.status(200).json({ ok: true, written });
       }

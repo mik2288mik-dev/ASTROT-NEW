@@ -22,6 +22,7 @@ import { scenesFromCues } from './sceneCatalog';
 
 /** Days of episodes kept ready, today included, so a failed day never leaves a gap. */
 export const STORY_BUFFER_DAYS = 10;
+export const STORY_RELEASE_INTERVAL_DAYS = 4;
 
 export { ensureStorySchema };
 
@@ -97,7 +98,7 @@ const running = new Map<string, Promise<number>>();
  * Fills the buffer of one series up to STORY_BUFFER_DAYS ahead, one episode at
  * a time (each relies on the previous ones). Returns how many were written.
  */
-export function ensureEpisodeBuffer(seriesId: string, options: { today?: string; maxNew?: number; writer?: Writer } = {}): Promise<number> {
+export function ensureEpisodeBuffer(seriesId: string, options: { today?: string; maxNew?: number; writer?: Writer; replacementSlot?: { number: number; releaseDate: string } } = {}): Promise<number> {
   const existing = running.get(seriesId);
   if (existing) return existing;
   const task = (async () => {
@@ -112,9 +113,13 @@ export function ensureEpisodeBuffer(seriesId: string, options: { today?: string;
     let last = episodes[episodes.length - 1];
     const previous: PreviousEpisode[] = episodes.map((episode) => ({ number: episode.number, title: episode.title, summary: episode.summary, facts: episode.facts, hook: episode.hook }));
     while (written < (options.maxNew ?? STORY_BUFFER_DAYS)) {
-      const releaseDate = last ? addDays(last.releaseDate < today ? addDays(today, -1) : last.releaseDate, 1) : today;
-      if (releaseDate > addDays(today, STORY_BUFFER_DAYS - 1)) break;
       const number = (last?.number ?? 0) + 1;
+      const replacement = written === 0 ? options.replacementSlot : undefined;
+      if (replacement && replacement.number !== number) break;
+      const nextSlot = last ? addDays(last.releaseDate, STORY_RELEASE_INTERVAL_DAYS) : today;
+      // Keep old dates. After an outage, start at today instead of backfilling missed slots.
+      const releaseDate = replacement?.releaseDate ?? (nextSlot < today ? today : nextSlot);
+      if (!replacement && releaseDate > addDays(today, STORY_BUFFER_DAYS - 1)) break;
       const episode = await writer(series, number, previous, plans.get(number) ?? null);
       if (!episode) throw new Error('STORY_EPISODE_TEXT_MISSING');
       const issues = checkEpisodeConsistency(series, episode, previous);
@@ -213,12 +218,13 @@ export async function updateEpisode(input: {
 }
 
 /** Only the last, not yet released episode can be rewritten: later ones rely on it. */
-export async function deleteLastUnreleasedEpisode(seriesId: string, number: number, today = moscowDayKey(), pool: Pool = getPool()): Promise<boolean> {
+export async function deleteLastUnreleasedEpisode(seriesId: string, number: number, today = moscowDayKey(), pool: Pool = getPool()): Promise<string | null> {
   await ensureStorySchema(pool);
   const result = await pool.query(
     `DELETE FROM story_episodes WHERE series_id = $1 AND number = $2 AND release_date > $3::date
-       AND number = (SELECT MAX(number) FROM story_episodes WHERE series_id = $1)`,
+       AND number = (SELECT MAX(number) FROM story_episodes WHERE series_id = $1)
+     RETURNING release_date::text AS release_date`,
     [seriesId, number, today],
   );
-  return (result.rowCount ?? 0) > 0;
+  return result.rows[0]?.release_date ?? null;
 }
