@@ -414,5 +414,44 @@ describe('CanvasApp real-account render smoke', () => {
     freeInst.setState({ popup: 'buyPair' });
     expect(freeInst.state.popup).toBe('premiumOffer');
     expect(freeInst.renderVals().premiumOffer.on).toBe(true);
+
+    // Home forecast editionChoices uses live current Moscow date (never stale 23-28 ноября)
+    const homeLiveVals = inst.renderVals();
+    expect(homeLiveVals.n.editionChoices.length).toBeGreaterThan(0);
+    expect(homeLiveVals.n.editionChoices.every((ed: { label: string }) => !ed.label.includes('23 ноября') && !ed.label.includes('27 ноября'))).toBe(true);
+    expect(homeLiveVals.n.editionChoices[0].label).toContain(`${mskDay} ${curMgen}`);
+
+    // Real onboarding form bindings are present in template.json and persist City/Time/Name input
+    const tplRaw = fs.readFileSync(path.join(process.cwd(), 'lib', 'canvasApp', 'template.json'), 'utf8');
+    for (const marker of ['{{ entry.cityIn }}', '{{ entry.timeIn }}', '{{ entry.nameIn }}', '{{ entry.hasCities }}', '{{ mail.mailIn }}', '{{ code.input }}', '{{ addChart.name }}']) {
+      expect(tplRaw).toContain(marker);
+    }
+    const cityQueries: string[] = [];
+    let submitted: Record<string, unknown> | null = null;
+    const entryInst = new Component({
+      start: 'entry',
+      account: 'guest',
+      access: {
+        provider: () => undefined,
+        guest: () => undefined,
+        skip: () => undefined,
+        submit: () => undefined,
+        verify: () => undefined,
+        cities: (q: string) => cityQueries.push(q),
+        open: () => undefined,
+        enter: (form: Record<string, unknown>) => { submitted = form; },
+      },
+    });
+    const ev1 = entryInst.renderVals();
+    ev1.entry.nameIn({ target: { value: 'Анна' } });
+    ev1.entry.timeIn({ target: { value: '1430' } });
+    ev1.entry.cityIn({ target: { value: 'Москва' } });
+    entryInst.setState({ consent: true });
+    const ev2 = entryInst.renderVals();
+    expect(ev2.entry.cityVal).toBe('Москва');
+    expect(ev2.entry.timeVal).toBe('14:30');
+    expect(cityQueries).toEqual(['Москва']);
+    ev2.enter();
+    expect(submitted).toMatchObject({ name: 'Анна', city: 'Москва', time: '14:30', consent: true });
   });
 });
