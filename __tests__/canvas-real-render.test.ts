@@ -405,5 +405,14 @@ describe('CanvasApp real-account render smoke', () => {
     expect(plusVals.show.plus).toBe(true);
     expect(plusVals.plusIntro).toBe(true);
     expect(plusVals.plusCtaLabel).toBe('Попробовать за 1 ₽');
+
+    // Second locked section opens the 1 RUB poster offer modal for free users
+    freeInst.setState({ navHub: 'hubNHome', screen: 'today', popup: null });
+    freeInst.setState({ popup: 'buyNatal' });
+    expect(freeInst.state.popup).toBe('buyNatal');
+    freeInst.setState({ popup: null });
+    freeInst.setState({ popup: 'buyPair' });
+    expect(freeInst.state.popup).toBe('premiumOffer');
+    expect(freeInst.renderVals().premiumOffer.on).toBe(true);
   });
 });
