@@ -64,8 +64,6 @@ import { readableAuthError } from '../../views/AuthGate';
 import { startGuestAccount } from '../../services/storageService';
 import { parseBirthDate } from '../../lib/numerology';
 import { getMoscowIsoWeekKey, getMoscowTodayKey } from '../../lib/date-utils';
-import { loadZodiacFuture } from '../../services/zodiacFutureService';
-import type { SignFutureSelection } from '../../lib/horoscope/signFutureContract';
 import { buildLunarDays, phaseName, SIGNS_IN } from '../../lib/lunarCalendar';
 import type { OneTimeProductId } from '../../lib/oneTimeProducts';
 import type { PremiumPlanId } from '../../lib/premiumPricing';
@@ -534,7 +532,7 @@ export default function CanvasApp() {
         const request: Promise<{ text?: string } | null> = period === 'week'
           ? getCachedWeeklySignHoroscope(sign, getMoscowIsoWeekKey(), 'ru', true)
           : period === 'tomorrow'
-            ? loadZodiacFuture({ sign: sign as SignFutureSelection['sign'], date: tomorrow, period: 'day', topic: 'general', language: 'ru' })
+            ? getCachedDailySignHoroscope(sign, tomorrow, 'ru', true)
             : getCachedDailySignHoroscope(sign, today, 'ru', true);
         void request
           .then((reading) => {

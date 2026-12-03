@@ -144,4 +144,14 @@ describe('automatic monthly DeepSeek sign horoscope scheduler', () => {
       monthKey: '2026-12', errorCode: 'SIGN_HOROSCOPE_PREWARM_INCOMPLETE', now,
     });
   });
+
+  it('routes tomorrow in CanvasApp directly to cached sign-daily and gates tomorrow behind Premium', () => {
+    const canvasApp = fs.readFileSync(path.join(ROOT, 'components/canvasApp/CanvasApp.tsx'), 'utf8');
+    const signDaily = fs.readFileSync(path.join(ROOT, 'pages/api/content/horoscope/sign-daily.ts'), 'utf8');
+    expect(canvasApp).toContain("getCachedDailySignHoroscope(sign, tomorrow, 'ru', true)");
+    expect(canvasApp).not.toContain('loadZodiacFuture');
+    expect(signDaily).toContain('const isTomorrow = date === tomorrow;');
+    expect(signDaily).toContain("code: 'PREMIUM_REQUIRED'");
+    expect(signDaily).toContain('getCachedSignDailyHoroscope(sign, date, language)');
+  });
 });
