@@ -246,7 +246,7 @@ export const TAROT_CARDS: readonly TarotCard[] = [
 ];
 
 export const TAROT_DECK_LABEL = `Уэйт - Смит · ${TAROT_CARDS.length} карт`;
-export const TAROT_DECK_DETAILS = 'Электронная копия колоды Уэйта - Смит 1 в 1: 22 старших и 56 младших арканов. Честная раздача с проверкой SHA-256.';
+export const TAROT_DECK_DETAILS = 'Полная точная цифровая копия классической колоды: 22 старших и 56 младших арканов. Честная раздача с проверкой SHA-256.';
 
 export const TAROT_QUESTIONS: readonly string[] = [
   'Что мне сейчас важно понять?',
