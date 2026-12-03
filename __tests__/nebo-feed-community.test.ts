@@ -20,9 +20,9 @@ import { NEBO_FEED_COMMUNITY_SCHEMA_SQL } from '../lib/neboFeedCommunitySchema';
 
 const postId = 'nebo-news-0001';
 const createdAt = '2026-12-03T17:08:00.000Z';
-const req = (method: string, body?: unknown, contentType = 'application/json') => ({
-  method, body, query: { postId }, headers: { 'content-type': contentType },
-}) as NextApiRequest;
+const req = (method: string, body?: unknown, contentType = 'application/json', id = postId) => ({
+  method, body, query: { postId: id }, headers: { 'content-type': contentType },
+}) as unknown as NextApiRequest;
 function result() {
   const mock = { status: jest.fn(), json: jest.fn(), end: jest.fn(), setHeader: jest.fn() };
   mock.status.mockReturnValue(mock);
@@ -118,7 +118,7 @@ it('requires JSON for mutations and validates existence of generated posts', asy
   const editorPostId = 'nebo-editor-2026-12-03';
   mockQuery.mockResolvedValueOnce({ rows: [{ ok: true }] });
   const [res, out] = result();
-  await comments({ ...req('GET'), query: { postId: editorPostId } }, res);
+  await comments(req('GET', undefined, 'application/json', editorPostId), res);
   expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('published_at <= NOW()'), [editorPostId]);
   expect(out.status).toHaveBeenCalledWith(200);
 });
