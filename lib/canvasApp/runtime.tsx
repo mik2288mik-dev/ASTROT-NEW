@@ -1,6 +1,7 @@
 import React from 'react';
 import { apiUrl } from '../../services/apiClient';
 import template from './template.json';
+import { withoutLongDash } from '../voice/punctuation';
 
 const REMOTE_MEDIA_PREFIXES = [
   '/video/library/',
@@ -107,17 +108,12 @@ function renderNodes(nodes: TreeNode[], scope: Scope): React.ReactNode[] {
   return out;
 }
 
-const EM_DASH_RE = /\u2014/g;
 const SANITIZE_TEXT_ATTRS = new Set(['placeholder', 'title', 'alt', 'aria-label']);
-
-function stripEmDash(text: string): string {
-  return text.includes('\u2014') ? text.replace(EM_DASH_RE, '-') : text;
-}
 
 function renderNode(node: TreeNode, scope: Scope, key: number): React.ReactNode {
   if (typeof node === 'string') {
     const text = node.includes('{{') ? interpolate(node, scope) : node;
-    return stripEmDash(text);
+    return withoutLongDash(text);
   }
   const [tag, attrs, children] = node;
   if (tag === 'sc-if') {
@@ -152,7 +148,7 @@ function renderNode(node: TreeNode, scope: Scope, key: number): React.ReactNode 
     if ((name === 'src' || name === 'poster') && typeof value === 'string') {
       value = resolveCanvasMediaUrl(value);
     } else if (SANITIZE_TEXT_ATTRS.has(name) && typeof value === 'string') {
-      value = stripEmDash(value);
+      value = withoutLongDash(value);
     }
     props[propName(name)] = value;
   }
@@ -165,7 +161,7 @@ function renderNode(node: TreeNode, scope: Scope, key: number): React.ReactNode 
 
 /** The base class the canvas logic extends: a React class whose view is the template. */
 async function shareText(text: string): Promise<void> {
-  const message = `${stripEmDash(text)}\n\nNEBO`;
+  const message = `${withoutLongDash(text)}\n\nNEBO`;
   try {
     if (navigator.share) { await navigator.share({ text: message }); return; }
     await navigator.clipboard?.writeText(message);

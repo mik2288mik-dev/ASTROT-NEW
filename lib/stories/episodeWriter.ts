@@ -67,6 +67,7 @@ export function buildEpisodePrompt(
     'Новых персонажей вводи редко и только второстепенных; перечисли их имена в newCharacters.',
     'Ответ строго в JSON по схеме: title — название серии (2–6 слов, без номера); text — текст серии; summary — 2–3 предложения, что случилось; facts — 3–6 коротких фактов, которые важно помнить дальше; hook — последний абзац отдельно; charactersUsed — имена героев, которые появились в серии.',
     'text содержит весь рассказ и читается без картинок. После написания выбери в sceneCues подходящие готовые сцены: assetId из списка, anchor — дословный уникальный отрывок длиной 12–300 символов из соответствующего абзаца, side — left или right. Распредели сцены по тексту, не ставь две в одном абзаце. Не меняй сюжет ради картинки. Если действие, персонаж, одежда или место не совпадают, не используй сцену. При отсутствии подходящих сцен верни пустой массив.',
+    'Не используй длинное тире. Перед репликой ставь короткий дефис и пробел.',
   ].join('\n');
   const input = [
     `СЕРИАЛ: «${series.title}» (${series.genre}). ${series.tagline}.`,
@@ -90,21 +91,24 @@ export function buildEpisodePrompt(
   return { instructions, input };
 }
 
+// A one-character substitution keeps every scene anchor at its original offset.
+const withoutLongDash = (value: string): string => value.replace(/\u2014/g, '-');
+
 export function parseWrittenEpisode(content: string): WrittenEpisode | null {
   try {
     const value = JSON.parse(content) as Partial<WrittenEpisode>;
-    const strings = (items: unknown) => (Array.isArray(items) ? items.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map((item) => item.trim()) : []);
+    const strings = (items: unknown) => (Array.isArray(items) ? items.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map((item) => withoutLongDash(item.trim())) : []);
     if (typeof value.title !== 'string' || typeof value.text !== 'string' || typeof value.summary !== 'string' || typeof value.hook !== 'string') return null;
     return {
-      title: value.title.trim().replace(/^[«"]|[»"]$/gu, ''),
-      text: value.text.replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim(),
-      summary: value.summary.trim(),
+      title: withoutLongDash(value.title.trim().replace(/^[«"]|[»"]$/gu, '')),
+      text: withoutLongDash(value.text.replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim()),
+      summary: withoutLongDash(value.summary.trim()),
       facts: strings(value.facts).slice(0, 8),
-      hook: value.hook.trim(),
+      hook: withoutLongDash(value.hook.trim()),
       charactersUsed: strings(value.charactersUsed),
       newCharacters: strings(value.newCharacters).slice(0, 4),
       sceneCues: Array.isArray(value.sceneCues) ? value.sceneCues.filter((cue): cue is StorySceneCue =>
-        Boolean(cue && typeof cue.assetId === 'string' && typeof cue.anchor === 'string' && (cue.side === 'left' || cue.side === 'right'))).slice(0, 24) : [],
+        Boolean(cue && typeof cue.assetId === 'string' && typeof cue.anchor === 'string' && (cue.side === 'left' || cue.side === 'right'))).slice(0, 24).map((cue) => ({ ...cue, anchor: withoutLongDash(cue.anchor) })) : [],
     };
   } catch {
     return null;

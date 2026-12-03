@@ -32,6 +32,7 @@ Address the reader as “you”. Be simple, precise, clear and conversational, w
 GLOBAL RULES:
 - State the meaning immediately. Do not open with process language such as “the chart shows”, “we can see”, or “it is important to note”.
 - Use only supplied trusted context. Never invent events, biography, past history, motives, other people's thoughts, diagnoses, trauma, or causes absent from the input.
+- Never use an em dash. Use a comma, colon or period, or split the thought into two sentences.
 - Do not repeat the same idea in different words. If a sentence can be removed without losing meaning, remove it.
 - Concreteness means a clear manifestation of the idea, not invented household props.
 - Do not make conflict, anxiety, risk, or problems mandatory. If the supplied meaning is neutral or positive, keep it that way.

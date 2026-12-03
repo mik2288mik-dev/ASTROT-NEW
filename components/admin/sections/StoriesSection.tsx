@@ -79,7 +79,7 @@ export function StoriesSection({ canEdit, canPublish }: { canEdit: boolean; canP
       <div className={card}>
         <p className="mb-1 text-base font-bold text-slate-800">Рассказы-сериалы</p>
         <p className="mb-3 text-sm text-slate-500">
-          Каждый день выходит новая серия. Запас готовится на {overview.bufferDays} дней вперёд. Серии без замечаний выходят сами;
+          Новые серии планируются раз в {overview.releaseIntervalDays} дня для каждого сериала. Запас готовится на {overview.bufferDays} дней вперёд. Серии без замечаний выходят сами;
           с замечаниями проверки связности, ждут, пока вы их одобрите. Отредактированная серия помечается «проверено человеком».
         </p>
         {!overview.generationEnabled ? <p className="mb-3 text-sm text-amber-700">Генерация на этом сервере выключена (это хост relay или нет ключа OpenAI).</p> : null}

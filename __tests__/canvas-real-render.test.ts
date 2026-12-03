@@ -114,7 +114,7 @@ describe('CanvasApp real-account render smoke', () => {
     }
   });
 
-  test('uses real current Moscow date for cover badge, fills daily yes/no, and publishes feed comments instantly', () => {
+  test('uses real current Moscow date for cover badge, fills daily yes/no, and publishes feed comments through the server', async () => {
     const Component = loadCanvasComponent();
     const shared: Array<{ title: string; text: string }> = [];
     const real = {
@@ -150,6 +150,14 @@ describe('CanvasApp real-account render smoke', () => {
       forecastCover: 'photo', natalStyle: 'b', layout: 'f', nextPage: 'home',
       real,
       sharePost: (payload: { title: string; text: string }) => { shared.push(payload); },
+      canCommentOnFeed: true,
+      feedCommunity: {
+        loadComments: async () => ({ comments: [{ id: 'existing', name: 'Редакция', text: 'Первый комментарий' }], total: 1 }),
+        publishComment: async (postId: string, text: string) => {
+          expect(postId).toBe('nebo-news-0001');
+          return { id: 'new', name: 'С сервера', text };
+        },
+      },
     });
     const vals = inst.renderVals();
 
@@ -163,7 +171,12 @@ describe('CanvasApp real-account render smoke', () => {
     expect(vals.n.dayPreview.no).toEqual(['Спорить в чатах']);
 
     const post = vals.n.h28Posts[0];
-    expect(post.viewsLabel).toMatch(/^\d+(,\dK)?$/);
+    expect(post).not.toHaveProperty('viewsLabel');
+    expect(fs.readFileSync(path.join(process.cwd(), 'lib', 'canvasApp', 'template.json'), 'utf8')).not.toContain('h28-post-views');
+    expect(post.commentCount).toBe('');
+    post.toggleComments();
+    await Promise.resolve();
+    expect(inst.renderVals().n.h28Posts[0].comments[0].id).toBe('existing');
     expect(post.metaShort).toContain('09:00');
     post.share();
     expect(shared.length).toBe(1);
@@ -180,9 +193,11 @@ describe('CanvasApp real-account render smoke', () => {
 
     post.onDraft({ target: { value: 'Отличная новость!' } });
     const vals2 = inst.renderVals();
-    vals2.n.h28Posts[0].send();
+    await vals2.n.h28Posts[0].send();
     const vals3 = inst.renderVals();
     expect(vals3.n.h28Posts[0].comments.some((c: { text: string }) => c.text === 'Отличная новость!')).toBe(true);
+    expect(vals3.n.h28Posts[0].comments.at(-1).name).toBe('С сервера');
+    expect(vals3.n.h28Posts[0].commentCount).toBe(2);
     expect(vals3.n.h28Posts[0].feedback).toBe('');
   });
 

@@ -5,6 +5,7 @@ import type {
 } from '../../lib/personalForecastContract';
 import { resolveVisibleForecastTitle } from './editorialLayout';
 import { tr, trf } from '../../lib/i18n';
+import { withoutLongDash } from '../../lib/voice/punctuation';
 
 type ForecastSectionBlockProps = {
   section: ForecastSection;
@@ -39,7 +40,7 @@ function renderContentBlocks(
         ].filter(Boolean).join(' ')}
         data-story-paragraph={index + 1}
       >
-        {paragraph}
+        {withoutLongDash(paragraph)}
       </p>)}
     </div>
   );
@@ -65,7 +66,7 @@ export function ForecastSectionBlock({
     kind: section.kind,
     title: section.title,
   });
-  const title = sectionTitle;
+  const title = withoutLongDash(sectionTitle);
   const preview = section.lockedPreview;
   const hasReadableCopy = section.contentBlocks.some((block) => block.text.trim());
   const copyLength = section.contentBlocks.reduce(
@@ -109,7 +110,7 @@ export function ForecastSectionBlock({
         ) : null}
         {locked ? (
           <div className="forecast-feed-locked">
-            <p className="forecast-feed-locked-lead">{preview.lead}</p>
+            <p className="forecast-feed-locked-lead">{withoutLongDash(preview.lead)}</p>
             <button
               type="button"
               className="forecast-feed-locked-blur"
@@ -117,16 +118,16 @@ export function ForecastSectionBlock({
                 ? 'Открыть полный текст в Premium' : tr('Unlock the full text with Premium')}
               onClick={onRequestPremium}
             >
-              <span>{preview.blurred}</span>
+              <span>{withoutLongDash(preview.blurred)}</span>
             </button>
             <button
               type="button"
               className="forecast-feed-locked-teaser"
               aria-label={language === 'ru'
-                ? `Открыть в Premium: ${preview.teaser}` : trf('Unlock with Premium: {0}', preview.teaser)}
+                ? `Открыть в Premium: ${withoutLongDash(preview.teaser)}` : trf('Unlock with Premium: {0}', withoutLongDash(preview.teaser))}
               onClick={onRequestPremium}
             >
-              {preview.teaser}
+              {withoutLongDash(preview.teaser)}
             </button>
             <button
               type="button"
@@ -147,7 +148,7 @@ export function ForecastSectionBlock({
               'is-body',
               period !== 'day' ? 'is-story-opening' : '',
             ].filter(Boolean).join(' ')}>
-              <strong>{ACTION_LABELS[section.actionType]?.[language] || ACTION_LABELS['advice'][language]}:</strong> {section.actionText}
+              <strong>{ACTION_LABELS[section.actionType]?.[language] || ACTION_LABELS['advice'][language]}:</strong> {withoutLongDash(section.actionText)}
             </p>
           </div>
         ) : null}

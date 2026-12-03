@@ -2,6 +2,8 @@ import type { NextApiRequest, NextApiResponse } from 'next';
 import { requireAppUser } from '../../../lib/auth/appAuth';
 import { getRecentAutoFeed, type NeboFeedPost } from '../../../lib/neboFeed';
 
+import { getRecentNeboEditorPosts } from '../../../lib/neboFeedEditor';
+
 export interface NeboFeedApiResponse {
   posts: NeboFeedPost[];
   generatedAt: string;
@@ -24,7 +26,10 @@ export default async function handler(
     ? Math.min(30, Math.max(1, Math.floor(parsedDays)))
     : 14;
 
-  const posts = getRecentAutoFeed(days);
+  const now = new Date();
+  const editorial = await getRecentNeboEditorPosts(days, now).catch(() => []);
+  const posts = [...getRecentAutoFeed(days, now), ...editorial]
+    .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
   res.setHeader('Cache-Control', 'private, max-age=60');
   return res.status(200).json({
     posts,

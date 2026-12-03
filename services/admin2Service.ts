@@ -396,6 +396,7 @@ export type AdminStoryVariant = { title: string; synopsis: string };
 export type AdminStoriesOverview = {
   today: string;
   bufferDays: number;
+  releaseIntervalDays: number;
   generationEnabled: boolean;
   series: Array<AdminStorySeriesBible & {
     enabled: boolean;
@@ -426,6 +427,7 @@ const query = (params: Record<string, unknown>) => {
 };
 
 export const admin2 = {
+  feedViews: () => req<{ posts: Array<{postId: string; views: number; title?: string}> }>('/api/admin/feed-views'),
   clearDevAuth: admin2Auth.clearDevAuth,
   overview: (range: AdminRangeKey, retention: number[]) => req<AdminOverview>(`/api/admin/v2/overview${query({ range, retention: retention.join(',') })}`),
   journey: (range: AdminRangeKey) => req<AdminJourney>(`/api/admin/v2/journey${query({ range })}`),

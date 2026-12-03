@@ -1,5 +1,6 @@
 import type { UserProfile } from '../types';
 import { createLunaStructuredResponse } from './openaiResponses';
+import { withoutLongDash } from './voice/punctuation';
 import { getPersonalForecastVoiceViolationCodes } from './appVoice';
 import { getPersonalForecastToneViolationCodes } from './personalForecastTone';
 import type { NatalChartDataV2 } from './natalChartV2Types';
@@ -298,9 +299,9 @@ export async function generatePersonalForecastPackage(
 
   const parsed = readWriterFields(content);
   const raw = parsed.fields;
-  const body = typeof raw.body === 'string' ? raw.body.trim() : '';
+  const body = typeof raw.body === 'string' ? withoutLongDash(raw.body).trim() : '';
   const secondary = input.period === 'day' ? raw.closing : raw.action_text;
-  const secondaryText = typeof secondary === 'string' ? secondary.trim() : '';
+  const secondaryText = typeof secondary === 'string' ? withoutLongDash(secondary).trim() : '';
   if (!body && !secondaryText) {
     throw new Error('PERSONAL_FORECAST_GENERATION_INVALID:EMPTY_READING');
   }
@@ -309,12 +310,12 @@ export async function generatePersonalForecastPackage(
   const fallbackTitles = language === 'ru'
     ? { day: 'Личный прогноз', week: 'На этой неделе', month: 'В этом месяце' }
     : { day: 'Personal forecast', week: 'This week', month: 'This month' };
-  const primaryTitle = typeof raw.title === 'string' ? raw.title.trim() : '';
+  const primaryTitle = typeof raw.title === 'string' ? withoutLongDash(raw.title).trim() : '';
   let title = primaryTitle || fallbackTitles[input.period];
   if (input.period === 'day') {
     const candidates = [primaryTitle, raw.alternate_title]
       .filter((value): value is string => typeof value === 'string')
-      .map((value) => value.trim())
+      .map((value) => withoutLongDash(value).trim())
       .filter((value) => /\p{L}/u.test(value) && value.split(/\s+/u).length <= 4
         && !/[.!?…\r\n]/u.test(value) && !/^(?:а я бы|хочется чего-нибудь|куда я)\s|\sс характером$/iu.test(value));
     const recentTitles = new Set(recentReadings.map((reading) => reading.title.toLowerCase()));
@@ -338,7 +339,7 @@ export async function generatePersonalForecastPackage(
 
   const stringList = (value: unknown, limit: number): string[] => (Array.isArray(value) ? value : [])
     .filter((item): item is string => typeof item === 'string' && !!item.trim())
-    .map((item) => item.trim().replace(/[.!]+$/u, ''))
+    .map((item) => withoutLongDash(item).trim().replace(/[.!]+$/u, ''))
     .slice(0, limit);
   const dayNotes: ForecastDayNotes | undefined = input.period === 'day' ? {
     theme: FORECAST_DAY_THEMES.find((theme) => theme === raw.theme) ?? null,
@@ -347,7 +348,7 @@ export async function generatePersonalForecastPackage(
     why: (Array.isArray(raw.why) ? raw.why : [])
       .filter((item): item is { fact: string; meaning: string } => !!item && typeof item.fact === 'string' && typeof item.meaning === 'string' && !!item.fact.trim() && !!item.meaning.trim())
       .slice(0, 3)
-      .map((item) => ({ fact: item.fact.trim(), meaning: item.meaning.trim() })),
+      .map((item) => ({ fact: withoutLongDash(item.fact).trim(), meaning: withoutLongDash(item.meaning).trim() })),
   } : undefined;
 
   result.overview = { ...result.overview, status: 'ready', diagnosticCode: null, ...(dayNotes ? { dayNotes } : {}),

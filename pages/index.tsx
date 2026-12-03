@@ -17,7 +17,8 @@ export default function Home() {
     <Head>
       <title>NEBO гороскоп натальная карта</title>
       <meta name="application-name" content="NEBO гороскоп натальная карта" />
-      <link rel="icon" type="image/png" sizes="512x512" href="/assets/brand/nebo-app-icon-512.png" />
+      <link rel="icon" type="image/png" sizes="32x32" href="/assets/brand/nebo-star-32.png" />
+      <link rel="apple-touch-icon" sizes="192x192" href="/assets/brand/nebo-star-192.png" />
       <link rel="manifest" href="/site.webmanifest" />
       <meta name="robots" content="noindex,nofollow" />
     </Head>

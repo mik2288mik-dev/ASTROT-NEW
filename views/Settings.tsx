@@ -214,7 +214,7 @@ const SUPPORT_FAQ: ReadonlyArray<[string, string, string, string]> = [
 
 function formatSettingsBirthDate(value: string, language: Language): string {
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '');
-    if (!match) return value || '—';
+    if (!match) return value || '-';
     return language === 'ru'
         ? `${match[3]}.${match[2]}.${match[1]}`
         : `${match[2]}/${match[3]}/${match[1]}`;
@@ -843,7 +843,7 @@ export const Settings: React.FC<SettingsProps> = ({
     const profileDisplayName = (() => {
         const u = hasLinkedTelegram ? tgUser : null;
         const fromTg = [u?.first_name, u?.last_name].filter(Boolean).join(' ').trim();
-        return fromTg || profile.name || '—';
+        return fromTg || profile.name || '-';
     })();
     const handleGenderChange = async (gender: 'male' | 'female' | 'unspecified') => {
         if (savingGender || gender === (profile.gender || 'unspecified')) return;
@@ -1099,11 +1099,11 @@ export const Settings: React.FC<SettingsProps> = ({
                             </div>
                             <div>
                                 <dt>{profile.language === 'en' ? tr('Birth time') : 'Время рождения'}</dt>
-                                <dd>{profile.birthTime || '—'}</dd>
+                                <dd>{profile.birthTime || '-'}</dd>
                             </div>
                             <div>
                                 <dt>{profile.language === 'en' ? tr('Birth place') : 'Место рождения'}</dt>
-                                <dd>{profile.birthPlace || '—'}</dd>
+                                <dd>{profile.birthPlace || '-'}</dd>
                             </div>
                         </dl>
                         <p className="settings-helper-text settings-helper-text--spaced">

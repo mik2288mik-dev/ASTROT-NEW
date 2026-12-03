@@ -18,30 +18,60 @@ jest.mock('../lib/db', () => ({
   }),
 }));
 jest.mock('../lib/openaiResponses', () => ({ createLunaStructuredResponse: jest.fn(), OPENAI_LUNA_MODEL: 'test-model' }));
-import { ensureEpisodeBuffer, STORY_BUFFER_DAYS } from '../lib/stories/repository';
+import { ensureEpisodeBuffer, releasedNumbers } from '../lib/stories/repository';
 import type { PreviousEpisode, WrittenEpisode } from '../lib/stories/episodeWriter';
 
 const body = 'Савва Громов чинил фильтр, а Ирина Вольская смотрела на кольца Сатурна и думала о сигнале. '.repeat(60);
 
+const episodeWriter = async (_series: unknown, number: number, _previous: PreviousEpisode[]): Promise<WrittenEpisode> => {
+  const hook = `В конце серии ${number} Ёж сказал, что сигнал повторился.`;
+  return { title: `Серия про сигнал ${number}`, text: `${body}\n\n${hook}`, summary: `Итог серии ${number}.`, facts: [`факт ${number}`], hook, charactersUsed: ['Савва', 'Ирина'], newCharacters: [], sceneCues: [{ assetId: 'polyn-repair', anchor: 'Савва Громов чинил фильтр', side: 'right' }] };
+};
+
 describe('story buffer', () => {
-  it('writes episodes one by one ahead of today, each seeing the previous ones', async () => {
+  beforeEach(() => { rows.length = 0; });
+
+  it('writes in story order and releases on four-day Moscow calendar slots', async () => {
     const seen: number[] = [];
-    const writer = async (_series: unknown, number: number, previous: PreviousEpisode[]): Promise<WrittenEpisode> => {
+    const writer = (series: unknown, number: number, previous: PreviousEpisode[]) => {
       seen.push(previous.length);
-      const hook = `В конце серии ${number} Ёж сказал, что сигнал повторился.`;
-      return { title: `Серия про сигнал ${number}`, text: `${body}\n\n${hook}`, summary: `Итог серии ${number}.`, facts: [`факт ${number}`], hook, charactersUsed: ['Савва', 'Ирина'], newCharacters: [], sceneCues: [{ assetId: 'polyn-repair', anchor: 'Савва Громов чинил фильтр', side: 'right' }] };
+      return episodeWriter(series, number, previous);
     };
-    const written = await ensureEpisodeBuffer('polyn-station', { today: '2026-10-03', writer });
-    expect(written).toBe(STORY_BUFFER_DAYS);
-    expect(seen).toEqual(Array.from({ length: STORY_BUFFER_DAYS }, (_, index) => index));
-    const dates = rows.map((row) => row.release_date);
-    expect(dates[0]).toBe('2026-10-03');
-    expect(dates[dates.length - 1]).toBe('2026-10-12');
+    expect(await ensureEpisodeBuffer('polyn-station', { today: '2026-10-03', writer })).toBe(3);
+    expect(seen).toEqual([0, 1, 2]);
+    expect(rows.map((row) => row.release_date)).toEqual(['2026-10-03', '2026-10-07', '2026-10-11']);
     expect(rows.every((row) => row.status === 'ready')).toBe(true);
     expect(rows.every((row) => (row.scenes as unknown[]).length === 1)).toBe(true);
+    expect(await releasedNumbers('polyn-station', '2026-10-06')).toEqual([1]);
+    expect(await releasedNumbers('polyn-station', '2026-10-07')).toEqual([1, 2]);
 
-    // Next day only the missing day is added.
-    expect(await ensureEpisodeBuffer('polyn-station', { today: '2026-10-04', writer })).toBe(1);
-    expect(rows[rows.length - 1].release_date).toBe('2026-10-13');
+    expect(await ensureEpisodeBuffer('polyn-station', { today: '2026-10-04', writer })).toBe(0);
+    expect(await ensureEpisodeBuffer('polyn-station', { today: '2026-10-05', writer })).toBe(0);
+    expect(await ensureEpisodeBuffer('polyn-station', { today: '2026-10-06', writer })).toBe(1);
+    expect(rows[rows.length - 1].release_date).toBe('2026-10-15');
+  });
+
+  it('keeps already stored daily rows and waits four days from the last one', async () => {
+    const writer = jest.fn(episodeWriter);
+    await ensureEpisodeBuffer('polyn-station', { today: '2026-10-30', writer, maxNew: 2 });
+    rows[1].release_date = '2026-10-31';
+    await ensureEpisodeBuffer('polyn-station', { today: '2026-11-02', writer });
+    expect(rows.map((row) => row.release_date)).toEqual(['2026-10-30', '2026-10-31', '2026-11-04', '2026-11-08']);
+  });
+
+  it('starts on today after a long outage, without adding missed past releases', async () => {
+    const writer = jest.fn(episodeWriter);
+    await ensureEpisodeBuffer('polyn-station', { today: '2026-10-03', writer, maxNew: 1 });
+    await ensureEpisodeBuffer('polyn-station', { today: '2026-12-30', writer });
+    expect(rows.map((row) => row.release_date)).toEqual(['2026-10-03', '2026-12-30', '2027-01-03', '2027-01-07']);
+  });
+
+  it('keeps the existing scheduled day when an editor rewrites a legacy episode', async () => {
+    const writer = jest.fn(episodeWriter);
+    await ensureEpisodeBuffer('polyn-station', { today: '2026-10-03', writer, maxNew: 1 });
+    expect(await ensureEpisodeBuffer('polyn-station', {
+      today: '2026-10-03', writer, maxNew: 1, replacementSlot: { number: 2, releaseDate: '2026-10-04' },
+    })).toBe(1);
+    expect(rows.map((row) => row.release_date)).toEqual(['2026-10-03', '2026-10-04']);
   });
 });
