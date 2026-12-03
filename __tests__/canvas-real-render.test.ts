@@ -15,11 +15,18 @@ import {
 import {
   RUNE_BAG_DETAILS,
   RUNE_BAG_LABEL,
+  RUNE_SPREAD_DEFS,
   buildDayRuneProof,
   dayRuneTrio,
   dealRuneBag,
+  getRuneSpreadDef,
   resolveRuneSpread,
 } from '../lib/runes';
+import {
+  __resetOpenAILunaBudgetForTest,
+  recordOpenAILunaTokens,
+  selectOpenAILunaModel,
+} from '../lib/openaiLunaBudget';
 
 function loadCanvasComponent() {
   const file = path.join(process.cwd(), 'lib', 'canvasApp', 'canvasLogic.js');
@@ -39,7 +46,7 @@ function loadCanvasComponent() {
   return new Function(
     'DCLogic', 'TAROT_DECK_LABEL', 'TAROT_DECK_DETAILS', 'TAROT_EXAMPLE',
     'TAROT_SPREAD_DEFS', 'buildDayCardProof', 'dealTarotFan', 'getTarotSpreadDef', 'resolveTarotSpread', 'sha256Hex',
-    'RUNE_BAG_LABEL', 'RUNE_BAG_DETAILS', 'buildDayRuneProof', 'dayRuneTrio', 'dealRuneBag', 'resolveRuneSpread',
+    'RUNE_BAG_LABEL', 'RUNE_BAG_DETAILS', 'RUNE_SPREAD_DEFS', 'buildDayRuneProof', 'dayRuneTrio', 'dealRuneBag', 'getRuneSpreadDef', 'resolveRuneSpread',
     'window', 'document', 'localStorage', 'navigator',
     code,
   )(
@@ -55,9 +62,11 @@ function loadCanvasComponent() {
     sha256Hex,
     RUNE_BAG_LABEL,
     RUNE_BAG_DETAILS,
+    RUNE_SPREAD_DEFS,
     buildDayRuneProof,
     dayRuneTrio,
     dealRuneBag,
+    getRuneSpreadDef,
     resolveRuneSpread,
     { innerWidth: 390, innerHeight: 844, addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false }), location: { href: 'https://localhost/', search: '', pathname: '/' } },
     { createElement() { return { style: {} }; } },
@@ -656,5 +665,43 @@ describe('CanvasApp real-account render smoke', () => {
     }
     clearTimeout(inst.deckT);
     clearTimeout(inst.runeT);
+  });
+
+  test('Tarot has all 7 spreads in order, Runes has 3 spreads, questions are editable, and OpenAI Luna switches 5.6 -> 6 at daily cap', async () => {
+    expect(TAROT_SPREAD_DEFS.map((d) => d.id)).toEqual(['three', 'money', 'one', 'love', 'feelings', 'choice', 'week']);
+    expect(RUNE_SPREAD_DEFS.map((d) => d.id)).toEqual(['three', 'money', 'one']);
+
+    const Component = loadCanvasComponent();
+    const inst = new Component({ account: 'plus' });
+    const v0 = inst.renderVals();
+    v0.tarot.onQ({ target: { value: 'Вырастет ли мой доход весной?' } });
+    v0.runes.onQ({ target: { value: 'Стоит ли запускать проект?' } });
+    const v1 = inst.renderVals();
+    expect(v1.tarot.q).toBe('Вырастет ли мой доход весной?');
+    expect(v1.runes.q).toBe('Стоит ли запускать проект?');
+    expect(v1.runes.spreads).toHaveLength(3);
+
+    // 1-rune spread ("Да или нет") resolves 1 stone
+    v1.runes.spreads[2].pick();
+    inst.startRuneBag();
+    inst.setState({ runeStage: 1 });
+    inst.renderVals().runes.bagStones[4].pick();
+    inst.renderVals().runes.open();
+    const runeOne = inst.renderVals();
+    expect(runeOne.runes.cast).toHaveLength(1);
+    expect(runeOne.runes.spreadName).toBe('Да или нет');
+    clearTimeout(inst.runeT);
+
+    // OpenAI Luna daily budget router: gpt-5.6-luna < 2.4M -> gpt-6-luna >= 2.4M -> resets next UTC day (03:00 MSK)
+    __resetOpenAILunaBudgetForTest();
+    const day1 = new Date('2026-12-03T12:00:00Z');
+    const day2 = new Date('2026-12-04T00:05:00Z'); // 03:05 MSK next day
+    const r1 = await selectOpenAILunaModel({ now: day1, skipDbSync: true });
+    expect(r1.model).toBe('gpt-5.6-luna');
+    recordOpenAILunaTokens('gpt-5.6-luna', 1_500_000, 950_000, day1); // 2.45M > 2.4M cap
+    const r2 = await selectOpenAILunaModel({ now: day1, skipDbSync: true });
+    expect(r2.model).toBe('gpt-6-luna');
+    const r3 = await selectOpenAILunaModel({ now: day2, skipDbSync: true });
+    expect(r3.model).toBe('gpt-5.6-luna');
   });
 });

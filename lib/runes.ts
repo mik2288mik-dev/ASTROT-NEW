@@ -112,7 +112,30 @@ export function buildDayRuneProof(
   return { payload, hash, shortHash: `#${hash.slice(0, 10)}`, salt };
 }
 
+export type RuneSpreadId = 'three' | 'money' | 'one';
+
+export type RuneSpreadDef = {
+  id: RuneSpreadId;
+  count: number;
+  title: string;
+  sub: string;
+  price: string;
+  slots: readonly string[];
+};
+
+export const RUNE_SPREAD_DEFS: readonly RuneSpreadDef[] = [
+  { id: 'three', count: 3, title: 'Три руны', sub: 'Что было, что сейчас, что дальше', price: '49 ₽', slots: ['Что было', 'Что сейчас', 'Что дальше'] },
+  { id: 'money', count: 3, title: 'Деньги и дело', sub: 'Опора, преграда и итог', price: '49 ₽', slots: ['Опора', 'Преграда', 'Итог'] },
+  { id: 'one', count: 1, title: 'Да или нет', sub: 'Один камень, быстрый ответ', price: '49 ₽', slots: ['Ответ'] },
+];
+
+export function getRuneSpreadDef(spreadId?: string): RuneSpreadDef {
+  return RUNE_SPREAD_DEFS.find((item) => item.id === spreadId) ?? RUNE_SPREAD_DEFS[0];
+}
+
 export type SealedRuneBag = {
+  spreadId: RuneSpreadId;
+  spreadName: string;
   dateKey: string;
   salt: string;
   stones: Rune[];
@@ -121,23 +144,27 @@ export type SealedRuneBag = {
   shortHash: string;
 };
 
-/** Deals 9 face-down stones from the full 24-rune Elder Futhark pouch and seals all 9 positions with SHA-256 BEFORE the user picks 3. */
+/** Deals 9 face-down stones from the full 24-rune Elder Futhark pouch and seals all 9 positions with SHA-256 BEFORE the user picks. */
 export function dealRuneBag(
   dateKey: string,
   bagSize = 9,
   customRandom?: () => number,
+  spreadId: string = 'three',
 ): SealedRuneBag {
+  const def = getRuneSpreadDef(spreadId);
   const bag = [...RUNES];
   for (let i = bag.length - 1; i > 0; i -= 1) {
     const j = Math.floor(cryptoRandomFloat(customRandom) * (i + 1));
     [bag[i], bag[j]] = [bag[j], bag[i]];
   }
-  const stones = bag.slice(0, Math.max(3, Math.min(bagSize, bag.length)));
+  const stones = bag.slice(0, Math.max(def.count, Math.min(bagSize, bag.length)));
   const salt = cryptoRandomSalt8(customRandom);
   const list = stones.map((rune, idx) => `${idx + 1}: ${rune.name}`).join(' | ');
-  const payload = `NEBO Руны расклад | Три руны | ${dateKey} | ${list} | ключ: ${salt}`;
+  const payload = `NEBO Руны расклад | ${def.title} | ${dateKey} | ${list} | ключ: ${salt}`;
   const hash = sha256Hex(payload);
   return {
+    spreadId: def.id,
+    spreadName: def.title,
     dateKey,
     salt,
     stones,
@@ -148,32 +175,39 @@ export function dealRuneBag(
 }
 
 export type ResolvedRuneSpread = {
+  spreadId: RuneSpreadId;
+  spreadName: string;
   cast: Array<[string, string, string]>;
   meaning: string;
   advice: string;
   pickedIndices: number[];
 };
 
-const RUNE_SPREAD_SLOTS: readonly string[] = ['Что было', 'Что сейчас', 'Что дальше'];
-
-/** Resolves the exact 3 runes the user tapped from a pre-sealed rune bag. */
+/** Resolves the exact runes the user tapped from a pre-sealed rune bag. */
 export function resolveRuneSpread(
   sealed: SealedRuneBag,
   pickedIndices: readonly number[],
 ): ResolvedRuneSpread {
+  const def = getRuneSpreadDef(sealed.spreadId);
   const valid = pickedIndices
     .filter((idx, pos, arr) => Number.isInteger(idx) && idx >= 0 && idx < sealed.stones.length && arr.indexOf(idx) === pos)
-    .slice(0, 3);
-  const indices = valid.length === 3 ? valid : [0, 1, 2];
-  const [past, now, next] = indices.map((idx) => sealed.stones[idx]);
+    .slice(0, def.count);
+  const indices = valid.length === def.count ? valid : Array.from({ length: def.count }, (_, idx) => idx);
+  const picked = indices.map((idx) => sealed.stones[idx]);
+  const cast: Array<[string, string, string]> = picked.map((rune, slotIdx) => {
+    const text = def.count === 1
+      ? `${rune.day} ${rune.now}`
+      : slotIdx === 0 ? rune.past : slotIdx === 1 ? rune.now : rune.next;
+    return [def.slots[slotIdx] ?? `Руна ${slotIdx + 1}`, rune.slug, text];
+  });
+  const anchor = picked[Math.floor(picked.length / 2)] ?? picked[0];
+  const last = picked[picked.length - 1] ?? picked[0];
   return {
-    cast: [
-      [RUNE_SPREAD_SLOTS[0], past.slug, past.past],
-      [RUNE_SPREAD_SLOTS[1], now.slug, now.now],
-      [RUNE_SPREAD_SLOTS[2], next.slug, next.next],
-    ],
-    meaning: now.day,
-    advice: next.advice,
+    spreadId: def.id,
+    spreadName: def.title,
+    cast,
+    meaning: anchor.day,
+    advice: last.advice,
     pickedIndices: indices,
   };
 }

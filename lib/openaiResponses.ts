@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import OpenAI from 'openai';
-import { OPENAI_LUNA_MODEL } from './openai-models';
+import { OPENAI_LUNA_FALLBACK_MODEL, OPENAI_LUNA_MODEL, OPENAI_LUNA_PRIMARY_MODEL } from './openai-models';
+import { recordOpenAILunaTokens, selectOpenAILunaModel } from './openaiLunaBudget';
 import { recordAiCall } from './aiLogger';
 import { buildDeepSeekChatParams } from './deepseekChat';
 import { getDeepSeekClient } from './deepseekClient';
@@ -324,32 +325,74 @@ function aiScenario(params: OpenAI.Responses.ResponseCreateParamsNonStreaming): 
 
 async function createLunaResponse(
   params: OpenAI.Responses.ResponseCreateParamsNonStreaming,
-  options: { allowIncompleteOutput?: boolean } = {},
+  options: { allowIncompleteOutput?: boolean; forceOpenAI?: boolean } = {},
 ): Promise<LunaResponseResult> {
   const startedAt = Date.now();
-  const { provider: providerName, model, keyName } = getLunaContentProvider();
+  const baseProvider = getLunaContentProvider();
+  const useOpenAI = options.forceOpenAI && Boolean(String(process.env.OPENAI_API_KEY || '').trim())
+    ? true
+    : baseProvider.provider === 'openai';
+  const providerName: LunaContentProviderName = useOpenAI ? 'openai' : baseProvider.provider;
+  const keyName = useOpenAI ? 'OPENAI_API_KEY' : baseProvider.keyName;
+  let activeParams = params;
+  let activeModel = useOpenAI ? String(params.model || OPENAI_LUNA_MODEL) : baseProvider.model;
+
+  if (useOpenAI) {
+    const routed = await selectOpenAILunaModel();
+    activeModel = routed.model;
+    activeParams = { ...params, model: activeModel };
+  }
+
   const call = {
-    scenario: aiScenario(params),
-    model: providerName === 'openai' ? String(params.model || '') : model,
+    scenario: aiScenario(activeParams),
+    model: activeModel,
     provider: providerName,
   };
-  let response: OpenAI.Responses.Response;
-  try {
-    if (providerName !== 'openai' || useDirectOpenAI()) {
+
+  const invoke = async (reqParams: OpenAI.Responses.ResponseCreateParamsNonStreaming): Promise<OpenAI.Responses.Response> => {
+    if (providerName !== 'openai') {
       const provider = getOpenAIResponsesClient();
       if (!provider) throw new Error(`${keyName} is not configured`);
-      response = await provider.responses.create(params);
-    } else {
-      response = await createResponseViaRelay(params);
+      return provider.responses.create(reqParams);
+    }
+    if (useDirectOpenAI()) {
+      const apiKey = String(process.env.OPENAI_API_KEY || '').trim();
+      if (!apiKey) throw new Error('OPENAI_API_KEY is not configured');
+      if (!client) client = new OpenAI({ apiKey });
+      return client.responses.create(reqParams);
+    }
+    return createResponseViaRelay(reqParams);
+  };
+
+  let response: OpenAI.Responses.Response;
+  try {
+    try {
+      response = await invoke(activeParams);
+    } catch (firstErr) {
+      const msg = firstErr instanceof Error ? firstErr.message : String(firstErr || '');
+      const isQuotaOrRate = /\b429\b|rate.?limit|quota|insufficient/i.test(msg);
+      if (useOpenAI && activeModel === OPENAI_LUNA_PRIMARY_MODEL && isQuotaOrRate) {
+        activeModel = OPENAI_LUNA_FALLBACK_MODEL;
+        call.model = activeModel;
+        activeParams = { ...params, model: activeModel };
+        response = await invoke(activeParams);
+      } else {
+        throw firstErr;
+      }
     }
     const content = readLunaResponseContent(response, options);
+    const inputTokens = response.usage?.input_tokens || 0;
+    const outputTokens = response.usage?.output_tokens || 0;
+    if (useOpenAI) {
+      recordOpenAILunaTokens(activeModel, inputTokens, outputTokens);
+    }
     recordAiCall({ ...call, durationMs: Date.now() - startedAt,
-      tokensPrompt: response.usage?.input_tokens, tokensCompletion: response.usage?.output_tokens });
+      tokensPrompt: inputTokens, tokensCompletion: outputTokens });
     return {
       content,
       responseId: response.id,
-      inputTokens: response.usage?.input_tokens || 0,
-      outputTokens: response.usage?.output_tokens || 0,
+      inputTokens,
+      outputTokens,
       reasoningTokens: response.usage?.output_tokens_details?.reasoning_tokens || 0,
       ...(response.status === 'incomplete'
         ? { incompleteReason: response.incomplete_details?.reason || 'unknown' }
@@ -366,6 +409,16 @@ export async function createLunaStructuredResponse(
 ): Promise<LunaResponseResult> {
   return createLunaResponse(buildLunaStructuredResponseParams(input), {
     allowIncompleteOutput: input.allowIncompleteOutput,
+  });
+}
+
+/** OpenAI-first structured call (gpt-5.6-luna up to 2.4M free/day -> gpt-6-luna overflow). */
+export async function createOpenAILunaStructuredResponse(
+  input: LunaStructuredResponseInput,
+): Promise<LunaResponseResult> {
+  return createLunaResponse(buildLunaStructuredResponseParams(input), {
+    allowIncompleteOutput: input.allowIncompleteOutput,
+    forceOpenAI: true,
   });
 }
 

@@ -636,6 +636,7 @@ export default function CanvasApp() {
           <CanvasRoot
             key="browse"
             ref={attachCanvas}
+            resolveApiUrl={apiUrl}
             noChart={true}
             requestSetup={(reason?: string) => {
               writeBrowseNoChart(false);
@@ -1078,6 +1079,7 @@ export default function CanvasApp() {
         <CanvasRoot
           key="app"
           ref={attachCanvas}
+          resolveApiUrl={apiUrl}
           handoff={real ? handoff : undefined}
           buy={real ? buy : undefined}
           vr={params.get('vr') ?? 'navN4'}

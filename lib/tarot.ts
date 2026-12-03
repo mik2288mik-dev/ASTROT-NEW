@@ -428,7 +428,7 @@ export function buildDayCardProof(
   return { payload, hash, shortHash: `#${hash.slice(0, 10)}`, salt };
 }
 
-export type TarotSpreadId = 'three' | 'love' | 'one' | 'choice' | 'week';
+export type TarotSpreadId = 'three' | 'money' | 'one' | 'love' | 'feelings' | 'choice' | 'week';
 
 export type TarotSpreadDef = {
   id: TarotSpreadId;
@@ -441,8 +441,10 @@ export type TarotSpreadDef = {
 
 export const TAROT_SPREAD_DEFS: readonly TarotSpreadDef[] = [
   { id: 'three', count: 3, title: 'Прошлое, сейчас, дальше', sub: 'Три карты на любой вопрос', price: '49 ₽', slots: ['Прошлое', 'Сейчас', 'Дальше'] },
-  { id: 'love', count: 5, title: 'Что будет с отношениями', sub: 'Пять карт про пару', price: '49 ₽', slots: ['Ты сейчас', 'Партнёр', 'Между вами', 'Препятствие', 'К чему идёт'] },
+  { id: 'money', count: 4, title: 'Деньги и работа', sub: 'Четыре карты про доход и дело', price: '49 ₽', slots: ['Твой ресурс', 'Что тормозит', 'Откуда шанс', 'Главный шаг'] },
   { id: 'one', count: 1, title: 'Да или нет', sub: 'Одна карта, быстрый ответ', price: '49 ₽', slots: ['Ответ'] },
+  { id: 'love', count: 5, title: 'Что будет с отношениями', sub: 'Пять карт про пару', price: '49 ₽', slots: ['Ты сейчас', 'Партнёр', 'Между вами', 'Препятствие', 'К чему идёт'] },
+  { id: 'feelings', count: 3, title: 'Что он/она ко мне чувствует', sub: 'Мысли, чувства и намерения', price: '49 ₽', slots: ['Мысли о тебе', 'Чувства', 'Намерения'] },
   { id: 'choice', count: 6, title: 'Выбор из двух', sub: 'Если не можешь решить', price: '49 ₽', slots: ['Путь 1 · плюсы', 'Путь 1 · риски', 'Путь 2 · плюсы', 'Путь 2 · риски', 'Скрытое', 'Совет'] },
   { id: 'week', count: 7, title: 'Неделя вперёд', sub: 'Карта на каждый день', price: '49 ₽', slots: ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'] },
 ];
@@ -518,6 +520,17 @@ export function dealTarotFan(
 function tarotReadingTextForSlot(card: TarotCard, spreadId: TarotSpreadId, slotIndex: number): string {
   if (spreadId === 'one') return `${card.day} ${card.now}`;
   if (spreadId === 'three') return slotIndex === 0 ? card.past : slotIndex === 1 ? card.now : card.next;
+  if (spreadId === 'money') {
+    if (slotIndex === 0) return card.day;
+    if (slotIndex === 1) return card.past;
+    if (slotIndex === 2) return card.next;
+    return card.advice;
+  }
+  if (spreadId === 'feelings') {
+    if (slotIndex === 0) return card.now;
+    if (slotIndex === 1) return card.day;
+    return card.next;
+  }
   if (spreadId === 'love') {
     if (slotIndex === 0) return card.now;
     if (slotIndex === 1) return card.day;
