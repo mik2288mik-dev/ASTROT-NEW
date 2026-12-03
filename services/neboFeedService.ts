@@ -4,6 +4,46 @@ import { getTelegramInitDataHeaders } from './sessionService';
 
 export type { NeboFeedPost, NeboFeedCtaScreen };
 
+export type FeedComment = { id: string; name: string; text: string; createdAt: string };
+
+export async function loadFeedComments(postId: string): Promise<{ comments: FeedComment[]; total?: number }> {
+  const response = await apiFetch('/api/app/feed-comments?postId=' + encodeURIComponent(postId), {
+    headers: getTelegramInitDataHeaders(),
+    cache: 'no-store',
+  }, 8000);
+  if (!response.ok) throw new Error('FEED_COMMENTS_UNAVAILABLE');
+  const data = await response.json();
+  if (!Array.isArray(data.comments)) throw new Error('FEED_COMMENTS_UNAVAILABLE');
+  return data;
+}
+
+export async function publishFeedComment(postId: string, text: string): Promise<FeedComment> {
+  const response = await apiFetch('/api/app/feed-comments', {
+    method: 'POST',
+    headers: { ...getTelegramInitDataHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ postId, text }),
+  }, 8000);
+  if (!response.ok) throw new Error('FEED_COMMENT_' + response.status);
+  const data = await response.json();
+  if (!data.comment?.id) throw new Error('FEED_COMMENT_UNAVAILABLE');
+  return data.comment;
+}
+
+export async function recordFeedView(postId: string): Promise<boolean> {
+  const response = await apiFetch('/api/app/feed-view', {
+    method: 'POST',
+    headers: { ...getTelegramInitDataHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ postId }),
+  }, 8000);
+  return response.status === 204;
+}
+
+export const feedCommunity = {
+  loadComments: loadFeedComments,
+  publishComment: publishFeedComment,
+  recordView: recordFeedView,
+};
+
 const LAST_SEEN_STORAGE_KEY = 'nebo:feed:last-seen-id:v1';
 
 function getStorage(): Storage | null {

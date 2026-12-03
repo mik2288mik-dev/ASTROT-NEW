@@ -15,7 +15,9 @@ interface ContentSectionProps {
 }
 
 export const ContentSection: React.FC<ContentSectionProps> = ({ me, onSelectUser }) => {
-  const [activeTab, setActiveTab] = useState<'questions' | 'home_cards' | 'cms'>('questions');
+  const [activeTab, setActiveTab] = useState<'questions' | 'home_cards' | 'cms' | 'feed_views'>('questions');
+  const [feedViews, setFeedViews] = useState<Array<{postId: string; views: number; title?: string}>>([]);
+  const [feedStatus, setFeedStatus] = useState<'loading' | 'ready' | 'error'>('loading');
 
   // ===================== QUESTIONS =====================
   const [questions, setQuestions] = useState<AdminForecastQuestion[]>([]);
@@ -67,6 +69,18 @@ export const ContentSection: React.FC<ContentSectionProps> = ({ me, onSelectUser
     if (activeTab === 'questions') loadQuestions();
     if (activeTab === 'cms') loadCms();
   }, [activeTab, loadQuestions, loadCms]);
+
+  useEffect(() => {
+    if (activeTab !== 'feed_views' || !me.isOwner) return;
+    let cancelled = false;
+    setFeedStatus('loading');
+    void admin2.feedViews().then(({ posts }) => {
+      if (cancelled) return;
+      setFeedViews(posts);
+      setFeedStatus('ready');
+    }).catch(() => { if (!cancelled) setFeedStatus('error'); });
+    return () => { cancelled = true; };
+  }, [activeTab, me.isOwner]);
 
   const handleModerate = async (id: number, action: 'approve' | 'reject' | 'retry', reason?: string) => {
     setModerating(true);
@@ -131,7 +145,11 @@ export const ContentSection: React.FC<ContentSectionProps> = ({ me, onSelectUser
           </p>
         </div>
 
-        <div className="flex bg-gray-100 p-1 rounded-xl gap-1">
+        <div className="flex flex-wrap bg-gray-100 p-1 rounded-xl gap-1">
+          {me.isOwner && <button type="button" onClick={() => setActiveTab('feed_views')}
+            className={`px-3.5 py-1.5 rounded-lg text-sm font-medium ${activeTab === 'feed_views' ? 'bg-white text-indigo-600 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>
+            Просмотры ленты
+          </button>}
           <button
             onClick={() => setActiveTab('questions')}
             className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all ${
@@ -158,6 +176,20 @@ export const ContentSection: React.FC<ContentSectionProps> = ({ me, onSelectUser
           </button>
         </div>
       </div>
+
+      {activeTab === 'feed_views' && me.isOwner && <section className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm" aria-label="Просмотры ленты">
+        <h3 className="text-lg font-semibold">Просмотры ленты</h3>
+        <p className="text-sm text-gray-500 mt-1">Один учтённый просмотр записи на пользователя или гостевую сессию за день. Старые оценки не учитываются.</p>
+        {feedStatus === 'loading' && <p role="status" className="mt-4">Загружаем просмотры…</p>}
+        {feedStatus === 'error' && <p role="alert" className="mt-4">Не удалось загрузить просмотры.</p>}
+        {feedStatus === 'ready' && !feedViews.length && <p className="mt-4">Реальных просмотров пока нет.</p>}
+        {feedStatus === 'ready' && feedViews.length > 0 && <table className="w-full text-sm mt-4">
+          <thead><tr className="text-left"><th scope="col">Запись</th><th scope="col" className="text-right">Просмотры</th></tr></thead>
+          <tbody>{feedViews.map(row => <tr key={row.postId} className="border-t border-gray-100">
+            <td className="py-2">{row.title || row.postId}</td><td className="py-2 text-right tabular-nums">{row.views.toLocaleString('ru-RU')}</td>
+          </tr>)}</tbody>
+        </table>}
+      </section>}
 
       {/* ===================== QUESTIONS ===================== */}
       {activeTab === 'questions' && (

@@ -7,7 +7,7 @@ import { NeboFeedSheet } from '../nebo/NeboFeedBlock';
 import { DEMO_PROMO_POPUP, type AppPromoPopup as AppPromoPopupData } from '../../lib/appPromoPopup';
 import { forecastCoverObjectPosition, pickForecastCover } from '../../lib/forecastCovers';
 import { loadAppPromoPopup, markAppPromoPopupSeen, shouldShowAppPromoPopup } from '../../services/appPromoPopupService';
-import { getUnreadFeedCount, loadNeboFeed, markFeedSeen, type NeboFeedPost } from '../../services/neboFeedService';
+import { feedCommunity, getUnreadFeedCount, loadNeboFeed, markFeedSeen, type NeboFeedPost } from '../../services/neboFeedService';
 import Component from '../../lib/canvasApp/canvasLogic';
 import { CANVAS_CSS, CANVAS_FONTS } from '../../lib/canvasApp/canvasStyles';
 import { buildCanvasChapters, buildCanvasDayCard, buildCanvasDayRune, buildCanvasMood, buildCanvasOracle, buildCanvasPeriod, buildCanvasPeople, buildCanvasYear, buildCanvasPurchases, buildCanvasRealData, buildCanvasToday, canvasDateLine, canvasSignKey, fallbackDayDosDonts, type CanvasRealData } from '../../lib/canvasApp/realData';
@@ -660,6 +660,8 @@ export default function CanvasApp() {
             feed={browseFeed}
             kpUrl={apiUrl('/api/app/kp-weather')}
             sharePost={browseSharePost}
+            feedCommunity={feedCommunity}
+            canCommentOnFeed={false}
             signText={browseSignText}
             oracle={browseOracle}
             theme={readPref('theme') ?? undefined}
@@ -1095,6 +1097,8 @@ export default function CanvasApp() {
           feed={feed}
           kpUrl={apiUrl('/api/app/kp-weather')}
           sharePost={sharePost}
+          feedCommunity={feedCommunity}
+          canCommentOnFeed={Boolean(real && real.account !== 'guest')}
           signText={signText}
           periodText={real ? periodText : undefined}
           ambient={real ? ambient : undefined}
