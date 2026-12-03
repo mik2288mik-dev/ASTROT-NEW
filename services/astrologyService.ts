@@ -290,7 +290,12 @@ export const getCachedDailySignHoroscope = async (
   const url = `${API_BASE_URL}/api/content/horoscope/sign-daily?${params.toString()}`;
   log.info('[getCachedDailySignHoroscope] Starting request', { sign, date, language });
 
-  const response = await apiFetch(url, { method: 'GET', cache: 'no-store' }, 4500);
+  const response = await apiFetch(url, {
+    method: 'GET',
+    credentials: 'include',
+    headers: getTelegramInitDataHeaders(),
+    cache: 'no-store',
+  }, 4500);
   if (response.status === 404) return currentOnly ? null : local;
 
   if (!response.ok) {

@@ -1,7 +1,11 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import type { Language } from '../../../../types';
 import { getMoscowTodayKey } from '../../../../lib/date-utils';
+import { AdminAuthError, handleAdminError } from '../../../../lib/adminAuth';
+import { requireAppUser, type AppUserContext } from '../../../../lib/auth/appAuth';
+import { getPremiumEntitlementState } from '../../../../lib/contentArchitecture';
 import {
+  getCachedSignDailyHoroscope,
   getSignDailyHoroscopeSnapshot,
   normalizeZodiacKey,
 } from '../../../../lib/horoscope/signDaily';
@@ -21,6 +25,10 @@ function readLanguage(req: NextApiRequest): Language {
   return raw === 'en' ? 'en' : 'ru';
 }
 
+function nextMoscowDayKey(todayKey: string): string {
+  return new Date(Date.parse(`${todayKey}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+}
+
 async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET' && req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -30,21 +38,56 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   const date = readDate(req);
   const language = readLanguage(req);
   const userAgent = String(req.headers?.['user-agent'] || '');
-  const schemaVersion = await resolveSignHoroscopeRequestVersion(
-    req, req.method === 'GET' ? req.query.schemaVersion : req.body?.schemaVersion,
-  );
-  if (!schemaVersion) return res.status(400).json({ code: 'SIGN_HOROSCOPE_FORMAT_UNSUPPORTED' });
+  const today = getMoscowTodayKey();
+  const tomorrow = nextMoscowDayKey(today);
+  const isTomorrow = date === tomorrow;
 
-  // Today is public Free content, but callers may only access the current
-  // Moscow day. All periods are prepared by the explicit monthly job.
-  if (date !== getMoscowTodayKey()) {
+  // Today is public Free content; tomorrow is Premium-only from the same
+  // prewarmed monthly cache. Any other date is rejected.
+  if (date !== today && !isTomorrow) {
     return res.status(400).json({ error: 'PERIOD_NOT_CURRENT', code: 'PERIOD_NOT_CURRENT' });
   }
+
+  let auth: AppUserContext | undefined;
+  if (isTomorrow) {
+    try {
+      auth = await requireAppUser(req, { allowGuest: true });
+    } catch (error) {
+      if (error instanceof AdminAuthError) return handleAdminError(res, error);
+      throw error;
+    }
+    const entitlement = await getPremiumEntitlementState(auth.userId);
+    if (!entitlement.isPremium) {
+      return res.status(403).json({
+        error: 'Premium required',
+        code: 'PREMIUM_REQUIRED',
+        premiumRequired: true,
+      });
+    }
+  }
+
+  const schemaVersion = await resolveSignHoroscopeRequestVersion(
+    req, req.method === 'GET' ? req.query.schemaVersion : req.body?.schemaVersion, auth,
+  );
+  if (!schemaVersion) return res.status(400).json({ code: 'SIGN_HOROSCOPE_FORMAT_UNSUPPORTED' });
 
   if (!sign) {
     return res.status(400).json({
       error: 'BAD_REQUEST',
       message: 'sign must be one of the zodiac keys',
+    });
+  }
+
+  if (isTomorrow) {
+    const reading = await getCachedSignDailyHoroscope(sign, date, language);
+    if (!reading) {
+      return res.status(404).json({ error: 'NOT_FOUND', code: 'SIGN_HOROSCOPE_NOT_READY' });
+    }
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.status(200).json({
+      reading: projectSignHoroscopeForWire(reading, userAgent, schemaVersion),
+      source: 'cache',
+      stale: false,
     });
   }
 
