@@ -40,3 +40,12 @@ void import('./lib/sleepStoriesWeekly')
       error instanceof Error ? error.message : error
     );
   });
+
+void import('./lib/horoscope/signMonthScheduler')
+  .then(({ scheduleSignMonthPrewarm }) => scheduleSignMonthPrewarm())
+  .catch((error) => {
+    console.warn(
+      '[instrumentation] sign month prewarm scheduler failed to start:',
+      error instanceof Error ? error.message : error
+    );
+  });
