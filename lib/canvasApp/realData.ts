@@ -15,7 +15,7 @@ import { getArcana } from '../matrixArcana';
 import { computeMatrix, reduceToArcana } from '../matrixOfDestiny';
 import { buildNatalInterpretation } from '../natalInterpretation';
 import { drawRunes, runeOfTheDay } from '../runes';
-import { cardImage, dayCardTrio, drawSpread, tarotCardLabel, weekKeyOf } from '../tarot';
+import { buildDayCardProof, cardImage, dayCardTrio, drawSpread, tarotCardLabel, weekKeyOf } from '../tarot';
 import { LIFE_PATH, lifePathNumber, parseBirthDate, PERSONAL_YEAR, personalDayNumber, personalYearNumber, pythagorasSquare, SQUARE_CELLS, squareSummary } from '../numerology';
 import { buildBigThree, buildChartMoments, SIGN_NOMINATIVE_RU } from '../natalMoments';
 import type { NatalUnifiedReading } from '../natalReading/unifiedReading';
@@ -39,6 +39,7 @@ export type CanvasRealData = {
     advice?: string;
     img: string | null;
     choices?: Array<{ name: string; short: string; keyword: string; meaning: string; advice?: string; img: string | null }>;
+    proof?: { payload: string; hash: string; shortHash: string; salt: string };
   };
   mood?: { hours: number[]; faces: Array<[string, string, string]>; nowFace: number; text: string };
   dayShort?: string;
@@ -107,7 +108,8 @@ function chartFields(chart: NatalChartDataV2): Record<string, unknown> {
 }
 
 export function buildCanvasDayCard(accountId: string) {
-  const choices = dayCardTrio(accountId, getMoscowTodayKey()).map((card) => ({
+  const dayKey = getMoscowTodayKey();
+  const choices = dayCardTrio(accountId, dayKey).map((card) => ({
     name: tarotCardLabel(card),
     short: card.name,
     keyword: card.keyword,
@@ -115,7 +117,8 @@ export function buildCanvasDayCard(accountId: string) {
     advice: card.advice,
     img: cardImage(card),
   }));
-  return { ...choices[1], choices };
+  const proof = buildDayCardProof(choices, dayKey, accountId || 'guest');
+  return { ...choices[1], choices, proof };
 }
 
 export function buildCanvasRealData(profile: UserProfile, chart: NatalChartData | null): CanvasRealData {

@@ -15,7 +15,7 @@ export type PremiumPlanId = 'premium_week' | 'premium_month' | 'premium_quarter'
 export type PremiumPlan = {
   id: PremiumPlanId;
   days: number;
-  /** Charge in Telegram Stars (XTR) — the real pay rail. */
+  /** Charge in Telegram Stars (XTR) - the real pay rail. */
   stars: number;
   /** Display price for RU. */
   priceRub: number;
@@ -26,7 +26,7 @@ export type PremiumPlan = {
 };
 
 /**
- * Тарифы. Оплата в Telegram Stars (XTR). Цены ₽/$ — для показа, реально списываются звёзды.
+ * Тарифы. Оплата в Telegram Stars (XTR). Цены ₽/$ - для показа, реально списываются звёзды.
  * Звёздные суммы можно переопределить через env (PREMIUM_*_STARS).
  */
 function starsFor(envKey: string, fallback: number): number {
