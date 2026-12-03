@@ -9,6 +9,7 @@ import {
   neboServerLabel,
 } from '../../../lib/neboOps';
 import { getSchedulerStatus } from '../../../lib/notificationScheduler';
+import { getSignMonthSchedulerStatus } from '../../../lib/horoscope/signMonthScheduler';
 import { getNeboBotSettings } from '../../../lib/neboOpsSettings';
 import { getRuStoreReviewsStatus, ruStoreReviewsConfigured } from '../../../lib/rustoreReviews';
 import { isTelegramSourceConfigured } from '../../../lib/admin/dataSource';
@@ -222,6 +223,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     reviews: getRuStoreReviewsStatus(),
     worker: getNeboOpsWorkerStatus(),
     scheduler: getSchedulerStatus(),
+    signMonthScheduler: getSignMonthSchedulerStatus(),
     outbox,
     pushes,
     ...(aiKeys === undefined ? {} : { aiKeys }),
