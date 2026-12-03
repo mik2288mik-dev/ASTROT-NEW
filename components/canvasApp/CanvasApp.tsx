@@ -616,6 +616,7 @@ export default function CanvasApp() {
         account: 'free',
         signIdx: 11,
         me: { name: 'Гость', letter: 'Г', sign: 11, signLabel: 'Рыбы' },
+        dayCard: buildCanvasDayCard(activeProfile ? String(activeProfile.id) : 'guest'),
         today: {
           dateLine: canvasDateLine(),
           cover: { id: cover.id, url: cover.url, altRu: cover.altRu, focus: cover.focus, objectPosition: coverObjectPosition, moods: cover.moods },

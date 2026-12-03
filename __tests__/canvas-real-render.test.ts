@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { parseNoaa27DayOutlook, parseNoaaKpForecast } from '../lib/spaceWeather';
-import { TAROT_CARDS } from '../lib/tarot';
+import { TAROT_CARDS, dayCardTrio } from '../lib/tarot';
 
 function loadCanvasComponent() {
   const file = path.join(process.cwd(), 'lib', 'canvasApp', 'canvasLogic.js');
@@ -258,6 +258,37 @@ describe('CanvasApp real-account render smoke', () => {
       expect(card.day).not.toMatch(/На карте человек|На \S+ (жезлов|кубков|мечей|пентаклей)/i);
     }
     expect(fs.existsSync(path.join(tarotDir, 'back.webp'))).toBe(true);
+
+    // Fair 3-card daily draw: 3 distinct cards from 78, each slot reveals its own card
+    const trio = dayCardTrio('user-42', '2026-12-03');
+    expect(new Set(trio.map((c) => c.slug)).size).toBe(3);
+    const Component = loadCanvasComponent();
+    const inst = new Component({
+      start: 'today',
+      account: 'free',
+      vr: 'navN4',
+      homeNov: 'true',
+      real: {
+        account: 'free',
+        me: { name: 'Гость', letter: 'Г', sign: 11, signLabel: 'Рыбы' },
+        dayCard: {
+          ...trio[1],
+          short: trio[1].name,
+          meaning: trio[1].day,
+          img: `/assets/tarot/${trio[1].slug}.webp`,
+          choices: trio.map((c) => ({ name: c.name, short: c.name, keyword: c.keyword, meaning: c.day, advice: c.advice, img: `/assets/tarot/${c.slug}.webp` })),
+        },
+        friends: [],
+        purchases: [],
+        feed: [],
+      },
+    });
+    const drawnNames = [0, 1, 2].map((pick) => {
+      inst.setState({ card: 2, cardPick: pick });
+      return inst.renderVals().t.cardName;
+    });
+    expect(new Set(drawnNames).size).toBe(3);
+    expect(inst.renderVals().tarotHub.deckDraw).not.toContain('одну и ту же');
   });
 
   test('browse-without-chart mode opens signs/tarot/runes/sign-compatibility freely and gates personal chart actions, with Zodiac Signs next to Tarot under Natal', () => {

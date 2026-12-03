@@ -291,6 +291,17 @@ export function cardOfTheDay(userId: string, dayKey: string): TarotCard {
   return TAROT_CARDS[hashString(`tarot:${userId}:${dayKey}`) % TAROT_CARDS.length];
 }
 
+/** Three distinct cards dealt face-down for the person today; whichever slot (0/1/2) they draw becomes their card of the day. */
+export function dayCardTrio(userId: string, dayKey: string): [TarotCard, TarotCard, TarotCard] {
+  const n = TAROT_CARDS.length;
+  const i0 = hashString(`tarot:${userId}:${dayKey}:0`) % n;
+  let i1 = hashString(`tarot:${userId}:${dayKey}:1`) % n;
+  while (i1 === i0) i1 = (i1 + 1) % n;
+  let i2 = hashString(`tarot:${userId}:${dayKey}:2`) % n;
+  while (i2 === i0 || i2 === i1) i2 = (i2 + 1) % n;
+  return [TAROT_CARDS[i0], TAROT_CARDS[i1], TAROT_CARDS[i2]];
+}
+
 /** Three different cards, taken from the positions the person tapped on a shuffled deck. */
 export function drawSpread(random: () => number = Math.random): [TarotCard, TarotCard, TarotCard] {
   const deck = [...TAROT_CARDS];
