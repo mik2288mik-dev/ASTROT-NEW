@@ -421,6 +421,16 @@ describe('CanvasApp real-account render smoke', () => {
     expect(homeLiveVals.n.editionChoices.every((ed: { label: string }) => !ed.label.includes('23 ноября') && !ed.label.includes('27 ноября'))).toBe(true);
     expect(homeLiveVals.n.editionChoices[0].label).toContain(`${mskDay} ${curMgen}`);
 
+    // Week and Month tabs never render [object Object] or stale November dates
+    expect(typeof homeLiveVals.n.weekRange).toBe('string');
+    expect(homeLiveVals.n.weekRange).not.toContain('[object Object]');
+    expect(homeLiveVals.n.weekRange).toContain(curMgen);
+    expect(homeLiveVals.moodW.sum).toBe(homeLiveVals.n.weekRange);
+    expect(homeLiveVals.moodM.sum).toContain(curMgen);
+    expect(homeLiveVals.weekDays.some((d0: { num: number; sub: string }) => d0.num === mskDay && d0.sub === 'сегодня')).toBe(true);
+    expect(homeLiveVals.monthCells.length).toBeGreaterThanOrEqual(28);
+    expect(homeLiveVals.events.every((e0: { m: string }) => e0.m === curMgen.slice(0, 3))).toBe(true);
+
     // Real onboarding form bindings are present in template.json and persist City/Time/Name input
     const tplRaw = fs.readFileSync(path.join(process.cwd(), 'lib', 'canvasApp', 'template.json'), 'utf8');
     for (const marker of ['{{ entry.cityIn }}', '{{ entry.timeIn }}', '{{ entry.nameIn }}', '{{ entry.hasCities }}', '{{ mail.mailIn }}', '{{ code.input }}', '{{ addChart.name }}']) {
