@@ -217,6 +217,22 @@ describe('CanvasApp real-account render smoke', () => {
     expect(tplRaw).not.toContain('cn-detail-element');
     expect(tplRaw).not.toContain('nebo-glyph-friend');
     expect(tplRaw).not.toContain('nebo-glyph-plus');
+
+    // Premium banner and Мои покупки open two distinct screens
+    const instMore = new Component({
+      start: 'today', account: 'plus', vr: 'navN4', homeNov: 'true',
+      forecastCover: 'photo', natalStyle: 'b', layout: 'f', nextPage: 'more',
+      real: realEmptyFeed,
+    });
+    const valsMore = instMore.renderVals();
+    valsMore.n.openSubscription();
+    expect(instMore.renderVals().show.plus).toBe(true);
+    instMore.setState({ navHub: 'hubNMore', screen: 'today' });
+    const purRow = instMore.renderVals().n.g.moreRows.find((r: { title: string }) => r.title === 'Мои покупки');
+    expect(purRow).toBeTruthy();
+    purRow.go();
+    expect(instMore.renderVals().show.purchases).toBe(true);
+    expect(instMore.renderVals().show.plus).toBe(false);
   });
 
   test('all 78 Tarot cards have complete NEBO-voice texts and matching bundled WebP artwork', () => {
