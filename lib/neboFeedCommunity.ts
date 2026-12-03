@@ -1,0 +1,179 @@
+import crypto from 'node:crypto';
+import type { NextApiRequest, NextApiResponse } from 'next';
+import { AdminAuthError, getConfiguredOwnerId } from './adminAuth';
+import type { AdminContext } from './admin/rbac';
+import { getPrimaryPool } from './db';
+import { getRecentAutoFeed } from './neboFeed';
+
+export type FeedComment = { id: string; name: string; text: string; createdAt: string };
+export type AdminFeedView = { postId: string; views: number; title?: string };
+const LEGACY_ARTICLES = new Set([
+  'h34-moon', 'h34-cat', 'h34-love-test', 'h28-cars', 'h28-tarot',
+  'h28-chinese', 'h28-asc', 'h28-runes', 'h28-pair', 'h28-welcome',
+]);
+const EDITOR_POST_ID = /^nebo-editor-\d{4}-\d{2}-\d{2}$/;
+const POST_ID = /^[a-zA-Z0-9][a-zA-Z0-9_:-]{0,119}$/;
+
+export function parseFeedPostId(input: unknown): string {
+  if (typeof input !== 'string' || !POST_ID.test(input)) {
+    throw new AdminAuthError(400, 'INVALID_POST_ID', 'Invalid feed post identifier');
+  }
+  return input;
+}
+
+export async function assertPublishedFeedPost(postId: string): Promise<void> {
+  if (LEGACY_ARTICLES.has(postId)) return;
+  if (EDITOR_POST_ID.test(postId)) {
+    if (process.env.NEBO_FEED_EDITOR_ENABLED === '1') {
+      const row = await getPrimaryPool().query(
+        'SELECT 1 FROM nebo_feed_editor_posts WHERE post_id = $1 AND published_at <= NOW()',
+        [postId],
+      );
+      if (row.rows.length) return;
+    }
+  } else if (getRecentAutoFeed(30).some((item) => item.id === postId)) {
+    return;
+  }
+  throw new AdminAuthError(404, 'POST_NOT_FOUND', 'Feed post was not found');
+}
+
+export function requireFeedJson(req: NextApiRequest): void {
+  if (!/^application\/json(?:\s*;|$)/i.test(String(req.headers['content-type'] || ''))) {
+    throw new AdminAuthError(415, 'JSON_REQUIRED', 'JSON request body is required');
+  }
+}
+
+export function feedCommunityError(res: NextApiResponse, error: unknown) {
+  if (error instanceof AdminAuthError && error.status < 500) {
+    if (error.status === 429) res.setHeader('Retry-After', '600');
+    return res.status(error.status).json({
+      error: error.code === 'AUTH_RATE_LIMITED' ? 'COMMENT_RATE_LIMITED' : error.code,
+    });
+  }
+  return res.status(503).json({ error: 'FEED_COMMUNITY_UNAVAILABLE' });
+}
+
+export function normalizeFeedComment(raw: unknown): string {
+  if (typeof raw !== 'string' || raw.length > 2400) {
+    throw new AdminAuthError(400, 'INVALID_COMMENT', 'Invalid comment');
+  }
+  const normalized = raw.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/\s+/gu, ' ').trim();
+  if (!normalized || Array.from(normalized).length > 600 || /\p{Cc}/u.test(normalized)) {
+    throw new AdminAuthError(400, 'INVALID_COMMENT', 'Invalid comment');
+  }
+  const normalizedForModeration = normalized.toLowerCase().replace(/ё/g, 'е');
+  if (/(?:https?:|www\.|t\.me\/|[\p{L}\d._%+-]+@[\p{L}\d.-]+\.[\p{L}]{2,}|\+?\d(?:[\s()-]*\d){9})/iu.test(normalized)
+    || /(?:^|[\s\p{P}])(?:бля(?:дь|ть)?|сука|хуй|пизд[\p{L}]*|ебат[\p{L}]*|мудак|долбоеб|уебок|идиот|нахуй|fuck[\p{L}]*)(?=$|[\s\p{P}])/u.test(normalizedForModeration)) {
+    throw new AdminAuthError(422, 'COMMENT_REJECTED', 'Comment did not pass moderation');
+  }
+  return normalized.replace(/\u2014/g, '-');
+}
+
+function publicAuthorName(raw: unknown): string {
+  const clean = typeof raw === 'string'
+    ? raw.normalize('NFKC').trim().replace(/\p{Cf}/gu, '').split(/\s+/u)[0]
+    : '';
+  if (!clean || !/^[\p{L}][\p{L}\p{M}’'_-]{0,31}$/u.test(clean)
+    || /^(?:nebo|небо|admin|админ|редакция|модератор|moderator)$/iu.test(clean)) {
+    return 'Участник';
+  }
+  return clean;
+}
+
+type FeedCommentRow = { id: string; name: string; text: string; created_at: Date | string; total?: string };
+const COMMENT_PAGE_SIZE = 100;
+function commentFromRow(row: FeedCommentRow): FeedComment {
+  return { id: String(row.id), name: row.name, text: row.text, createdAt: new Date(row.created_at).toISOString() };
+}
+
+export async function listFeedComments(postId: string): Promise<{ comments: FeedComment[]; total: number }> {
+  const result = await getPrimaryPool().query<FeedCommentRow>(
+    `SELECT id, author_name AS name, body AS text, created_at, COUNT(*) OVER () AS total
+       FROM nebo_feed_comments WHERE post_id = $1 ORDER BY id DESC LIMIT $2`,
+    [postId, COMMENT_PAGE_SIZE],
+  );
+  return { comments: result.rows.map(commentFromRow).reverse(), total: Number(result.rows[0]?.total || 0) };
+}
+
+export async function createFeedComment(postId: string, userId: string, body: string): Promise<FeedComment> {
+  const pool = getPrimaryPool();
+  const author = await pool.query<{ name: string | null }>(
+    'SELECT name FROM users WHERE id = $1 AND is_guest IS NOT TRUE AND is_blocked IS NOT TRUE',
+    [userId],
+  );
+  if (!author.rows.length) throw new AdminAuthError(403, 'SIGN_IN_REQUIRED', 'A signed account is required');
+  const result = await pool.query<FeedCommentRow>(
+    `INSERT INTO nebo_feed_comments (post_id, author_id, author_name, body)
+     VALUES ($1, $2, $3, $4) RETURNING id, author_name AS name, body AS text, created_at`,
+    [postId, userId, publicAuthorName(author.rows[0].name), body],
+  );
+  return commentFromRow(result.rows[0]);
+}
+
+const VIEW_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
+let lastCleanupAt = 0;
+export async function recordFeedView(postId: string, userId: string, now = new Date()): Promise<void> {
+  const day = now.toISOString().slice(0, 10);
+  const configuredSecret = String(process.env.APP_SESSION_SECRET || '').trim();
+  if (process.env.NODE_ENV === 'production' && Buffer.byteLength(configuredSecret) < 32) {
+    throw new AdminAuthError(503, 'FEED_COMMUNITY_UNAVAILABLE', 'Feed view key not configured');
+  }
+  const viewerHash = crypto.createHmac('sha256', configuredSecret || 'local-feed-views-only')
+    .update(JSON.stringify(['nebo-feed-view-v1', day, postId, userId]))
+    .digest('hex');
+  const pool = getPrimaryPool();
+  // Count only a successfully inserted daily key; both writes commit together.
+  await pool.query(
+    `WITH new_view AS (
+       INSERT INTO nebo_feed_view_daily_keys (view_day, post_id, viewer_hash)
+       VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING post_id
+     )
+     INSERT INTO nebo_feed_view_totals (post_id, view_count)
+     SELECT post_id, 1 FROM new_view WHERE TRUE
+     ON CONFLICT (post_id) DO UPDATE SET
+       view_count = nebo_feed_view_totals.view_count + 1,
+       last_view_at = NOW()`,
+    [day, postId, viewerHash],
+  );
+  if (now.getTime() - lastCleanupAt >= VIEW_CLEANUP_INTERVAL_MS) {
+    lastCleanupAt = now.getTime();
+    await pool.query(
+      'DELETE FROM nebo_feed_view_daily_keys WHERE view_day < $1::date - 1',
+      [day],
+    ).catch(() => { lastCleanupAt = 0; });
+  }
+}
+
+export async function assertFeedViewsOwner(context: AdminContext): Promise<void> {
+  const ownerId = getConfiguredOwnerId();
+  if (ownerId && context.isOwner && context.userId === ownerId) return;
+  // Admin relay marks any super_admin as owner. Independently bind to the configured owner.
+  if (ownerId && context.isOwner) {
+    const linked = await getPrimaryPool().query(
+      "SELECT 1 FROM account_identities WHERE user_id = $1 AND provider = 'telegram' AND provider_subject = $2",
+      [context.userId, ownerId],
+    );
+    if (linked.rows.length) return;
+  }
+  throw new AdminAuthError(403, 'OWNER_REQUIRED', 'Only the owner may read feed views');
+}
+
+export async function listAdminFeedViews(): Promise<AdminFeedView[]> {
+  const pool = getPrimaryPool();
+  const result = await pool.query<{ post_id: string; view_count: string }>(
+    'SELECT post_id, view_count FROM nebo_feed_view_totals ORDER BY last_view_at DESC, post_id LIMIT 300',
+  );
+  const titles = new Map(getRecentAutoFeed(30).map((post) => [post.id, post.title]));
+  const editorIds = result.rows.filter((row) => EDITOR_POST_ID.test(row.post_id)).map((row) => row.post_id);
+  if (editorIds.length && process.env.NEBO_FEED_EDITOR_ENABLED === '1') {
+    const editor = await pool.query<{ post_id: string; title: string }>(
+      "SELECT post_id, payload->>'title' AS title FROM nebo_feed_editor_posts WHERE post_id = ANY($1::text[])",
+      [editorIds],
+    );
+    for (const row of editor.rows) if (row.title) titles.set(row.post_id, row.title);
+  }
+  return result.rows.map((row) => {
+    const title = titles.get(row.post_id);
+    return { postId: row.post_id, views: Number(row.view_count), ...(title ? { title } : {}) };
+  });
+}
