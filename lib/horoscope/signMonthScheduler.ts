@@ -10,7 +10,7 @@ import {
 
 const MSK_TZ = 'Europe/Moscow';
 export const NEXT_MONTH_PREWARM_START_DAY = 25;
-const DEFAULT_INITIAL_DELAY_MS = 45_000;
+const DEFAULT_INITIAL_DELAY_MS = 10_000;
 const DEFAULT_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 export type SignMonthFailureCode =
@@ -39,10 +39,13 @@ export type SignMonthSchedulerState = {
   inFlight: Promise<SignMonthAutoCheckItem[]> | null;
   lastCheckedAt: string | null;
   lastResults: SignMonthAutoCheckItem[];
+  skipReason: string | null;
+  bootError: string | null;
 };
 
 const schedulerGlobal = globalThis as typeof globalThis & {
   __neboSignMonthSchedulerV1?: SignMonthSchedulerState;
+  __neboSignMonthBootError?: string;
 };
 
 function getSchedulerState(): SignMonthSchedulerState {
@@ -52,27 +55,43 @@ function getSchedulerState(): SignMonthSchedulerState {
       inFlight: null,
       lastCheckedAt: null,
       lastResults: [],
+      skipReason: null,
+      bootError: null,
     };
   }
   return schedulerGlobal.__neboSignMonthSchedulerV1;
 }
 
-export function getSignMonthSchedulerStatus(): Omit<SignMonthSchedulerState, 'inFlight'> & { running: boolean } {
+export function getSignMonthSchedulerStatus(): Omit<SignMonthSchedulerState, 'inFlight'> & {
+  running: boolean;
+  hasDeepSeekKey: boolean;
+  disableInProcessCron: boolean;
+  nodeEnv: string;
+} {
   const state = getSchedulerState();
   return {
     started: state.started,
     running: state.inFlight !== null,
     lastCheckedAt: state.lastCheckedAt,
     lastResults: state.lastResults.map((item) => ({ ...item })),
+    skipReason: state.skipReason,
+    bootError: state.bootError ?? schedulerGlobal.__neboSignMonthBootError ?? null,
+    hasDeepSeekKey: Boolean(String(process.env.DEEPSEEK_API_KEY || '').trim()),
+    disableInProcessCron: process.env.DISABLE_INPROCESS_CRON === '1',
+    nodeEnv: String(process.env.NODE_ENV || 'unset'),
   };
 }
 
+export function getSignMonthSchedulerSkipReason(env: NodeJS.ProcessEnv = process.env): string | null {
+  if (env.NEXT_RUNTIME === 'edge') return 'edge_runtime';
+  if (env.NEXT_PUBLIC_MOBILE_BUILD === '1') return 'mobile_build';
+  if (env.NODE_ENV === 'development') return 'development_env';
+  if (env.NODE_ENV === 'test') return 'test_env';
+  return null;
+}
+
 export function isSignMonthSchedulerRuntimeAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
-  if (env.NEXT_RUNTIME === 'edge') return false;
-  if (env.DISABLE_INPROCESS_CRON === '1') return false;
-  if (env.NODE_ENV === 'development') return false;
-  if (env.NODE_ENV === 'test') return false;
-  return true;
+  return getSignMonthSchedulerSkipReason(env) === null;
 }
 
 export function isSignMonthSchedulerAllowedByEnv(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -236,7 +255,8 @@ export function runSignMonthAutoCheck(options: {
 /**
  * Automatically ensures the current month (catch-up) and, from the 25th onward,
  * the next month of DeepSeek Zodiac sign horoscopes are generated and cached.
- * Alerts the owner Telegram errors bot if generation fails or DEEPSEEK_API_KEY is missing.
+ * Runs independently of DISABLE_INPROCESS_CRON (just like sleep story prewarm),
+ * because /api/cron/tick intentionally never triggers monthly zodiac generation.
  */
 export function scheduleSignMonthPrewarm(
   delayMs = DEFAULT_INITIAL_DELAY_MS,
@@ -244,7 +264,12 @@ export function scheduleSignMonthPrewarm(
 ): void {
   const state = getSchedulerState();
   if (state.started) return;
-  if (!isSignMonthSchedulerRuntimeAllowed()) return;
+  const skipReason = getSignMonthSchedulerSkipReason();
+  if (skipReason) {
+    state.skipReason = skipReason;
+    return;
+  }
+  state.skipReason = null;
   state.started = true;
 
   const run = () => {

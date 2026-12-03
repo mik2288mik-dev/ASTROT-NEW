@@ -44,8 +44,10 @@ void import('./lib/sleepStoriesWeekly')
 void import('./lib/horoscope/signMonthScheduler')
   .then(({ scheduleSignMonthPrewarm }) => scheduleSignMonthPrewarm())
   .catch((error) => {
+    const message = error instanceof Error ? error.message : String(error);
+    (globalThis as { __neboSignMonthBootError?: string }).__neboSignMonthBootError = message.slice(0, 200);
     console.warn(
       '[instrumentation] sign month prewarm scheduler failed to start:',
-      error instanceof Error ? error.message : error
+      message
     );
   });

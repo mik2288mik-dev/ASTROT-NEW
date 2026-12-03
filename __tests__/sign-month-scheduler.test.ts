@@ -40,12 +40,12 @@ describe('automatic monthly DeepSeek sign horoscope scheduler', () => {
     expect(getScheduledSignMonthKeys(new Date('2026-12-28T10:00:00Z'))).toEqual(['2026-12', '2027-01']);
   });
 
-  it('respects runtime, cron disable flag, NODE_ENV, and DEEPSEEK_API_KEY', () => {
+  it('respects runtime, NODE_ENV, and DEEPSEEK_API_KEY while staying active when DISABLE_INPROCESS_CRON=1', () => {
     expect(isSignMonthSchedulerAllowedByEnv({ NODE_ENV: 'production', DEEPSEEK_API_KEY: 'sk-test' })).toBe(true);
+    expect(isSignMonthSchedulerAllowedByEnv({ NODE_ENV: 'production', DISABLE_INPROCESS_CRON: '1', DEEPSEEK_API_KEY: 'sk-test' })).toBe(true);
     expect(isSignMonthSchedulerAllowedByEnv({ NODE_ENV: 'production' })).toBe(false);
     expect(isSignMonthSchedulerAllowedByEnv({ NODE_ENV: 'development', DEEPSEEK_API_KEY: 'sk-test' })).toBe(false);
     expect(isSignMonthSchedulerAllowedByEnv({ NODE_ENV: 'test', DEEPSEEK_API_KEY: 'sk-test' })).toBe(false);
-    expect(isSignMonthSchedulerAllowedByEnv({ NODE_ENV: 'production', DISABLE_INPROCESS_CRON: '1', DEEPSEEK_API_KEY: 'sk-test' })).toBe(false);
     expect(isSignMonthSchedulerAllowedByEnv({ NODE_ENV: 'production', NEXT_RUNTIME: 'edge', DEEPSEEK_API_KEY: 'sk-test' })).toBe(false);
   });
 
