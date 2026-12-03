@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { parseNoaa27DayOutlook, parseNoaaKpForecast } from '../lib/spaceWeather';
+import { TAROT_CARDS } from '../lib/tarot';
 
 function loadCanvasComponent() {
   const file = path.join(process.cwd(), 'lib', 'canvasApp', 'canvasLogic.js');
@@ -216,5 +217,23 @@ describe('CanvasApp real-account render smoke', () => {
     expect(tplRaw).not.toContain('cn-detail-element');
     expect(tplRaw).not.toContain('nebo-glyph-friend');
     expect(tplRaw).not.toContain('nebo-glyph-plus');
+  });
+
+  test('all 78 Tarot cards have complete NEBO-voice texts and matching bundled WebP artwork', () => {
+    expect(TAROT_CARDS.length).toBe(78);
+    const slugs = new Set<string>();
+    const tarotDir = path.join(process.cwd(), 'public', 'assets', 'tarot');
+    for (const card of TAROT_CARDS) {
+      expect(slugs.has(card.slug)).toBe(false);
+      slugs.add(card.slug);
+      expect(fs.existsSync(path.join(tarotDir, `${card.slug}.webp`))).toBe(true);
+      expect(card.name.trim().length).toBeGreaterThanOrEqual(3);
+      for (const field of [card.keyword, card.day, card.past, card.now, card.next, card.advice]) {
+        expect(typeof field).toBe('string');
+        expect(field.trim().length).toBeGreaterThan(8);
+      }
+      expect(card.day).not.toMatch(/На карте человек|На \S+ (жезлов|кубков|мечей|пентаклей)/i);
+    }
+    expect(fs.existsSync(path.join(tarotDir, 'back.webp'))).toBe(true);
   });
 });
