@@ -14,7 +14,7 @@ import { isCanonicalNatalChart } from '../natalCalculationProof';
 import { getArcana } from '../matrixArcana';
 import { computeMatrix, reduceToArcana } from '../matrixOfDestiny';
 import { buildNatalInterpretation } from '../natalInterpretation';
-import { drawRunes, runeOfTheDay } from '../runes';
+import { buildDayRuneProof, dayRuneTrio, drawRunes, runeOfTheDay } from '../runes';
 import { buildDayCardProof, cardImage, dayCardTrio, drawSpread, tarotCardLabel, weekKeyOf } from '../tarot';
 import { LIFE_PATH, lifePathNumber, parseBirthDate, PERSONAL_YEAR, personalDayNumber, personalYearNumber, pythagorasSquare, SQUARE_CELLS, squareSummary } from '../numerology';
 import { buildBigThree, buildChartMoments, SIGN_NOMINATIVE_RU } from '../natalMoments';
@@ -31,6 +31,11 @@ export type CanvasRealData = {
   personalDay?: number;
   birthParts?: [number, number, number];
   runeSlug?: string;
+  dayRune?: {
+    slug: string;
+    choices: Array<{ slug: string; name: string; keyword: string; text: string; advice: string }>;
+    proof: { payload: string; hash: string; shortHash: string; salt: string };
+  };
   dayCard?: {
     name: string;
     short: string;
@@ -121,6 +126,19 @@ export function buildCanvasDayCard(accountId: string) {
   return { ...choices[1], choices, proof };
 }
 
+export function buildCanvasDayRune(accountId: string) {
+  const dayKey = getMoscowTodayKey();
+  const choices = dayRuneTrio(accountId, dayKey).map((rune) => ({
+    slug: rune.slug,
+    name: rune.name,
+    keyword: rune.keyword,
+    text: rune.day,
+    advice: rune.advice,
+  }));
+  const proof = buildDayRuneProof(choices, dayKey, accountId || 'guest');
+  return { slug: choices[1].slug, choices, proof };
+}
+
 export function buildCanvasRealData(profile: UserProfile, chart: NatalChartData | null): CanvasRealData {
   const canonical = chart && isCanonicalNatalChart(chart) ? (chart as unknown as NatalChartDataV2) : null;
   const name = profile.name?.trim() || 'Ты';
@@ -139,6 +157,7 @@ export function buildCanvasRealData(profile: UserProfile, chart: NatalChartData 
       return parts ? personalDayNumber(parts, now.getFullYear(), now.getMonth() + 1, now.getDate()) : undefined;
     })(),
     dayCard: buildCanvasDayCard(String(profile.id ?? '')),
+    dayRune: buildCanvasDayRune(String(profile.id ?? '')),
     runeSlug: runeOfTheDay(String(profile.id ?? ''), getMoscowTodayKey()).slug,
     dayShort: new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' }),
     plusUntil: profile.premiumUntil ? new Date(profile.premiumUntil).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) : undefined,
@@ -374,6 +393,7 @@ function markWeekUse(kind: keyof typeof WEEK_KEYS): void {
 export function buildCanvasOracle(openAccess: () => boolean) {
   return {
     needsPayment: (kind: keyof typeof WEEK_KEYS): boolean => !openAccess() && weekUse(kind) >= 1,
+    markUse: (kind: keyof typeof WEEK_KEYS): void => markWeekUse(kind),
     tarot: () => {
       markWeekUse('tarot');
       const [past, now, next] = drawSpread();

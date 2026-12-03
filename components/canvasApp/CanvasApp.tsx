@@ -10,7 +10,7 @@ import { loadAppPromoPopup, markAppPromoPopupSeen, shouldShowAppPromoPopup } fro
 import { getUnreadFeedCount, loadNeboFeed, markFeedSeen, type NeboFeedPost } from '../../services/neboFeedService';
 import Component from '../../lib/canvasApp/canvasLogic';
 import { CANVAS_CSS, CANVAS_FONTS } from '../../lib/canvasApp/canvasStyles';
-import { buildCanvasChapters, buildCanvasDayCard, buildCanvasMood, buildCanvasOracle, buildCanvasPeriod, buildCanvasPeople, buildCanvasYear, buildCanvasPurchases, buildCanvasRealData, buildCanvasToday, canvasDateLine, canvasSignKey, fallbackDayDosDonts, type CanvasRealData } from '../../lib/canvasApp/realData';
+import { buildCanvasChapters, buildCanvasDayCard, buildCanvasDayRune, buildCanvasMood, buildCanvasOracle, buildCanvasPeriod, buildCanvasPeople, buildCanvasYear, buildCanvasPurchases, buildCanvasRealData, buildCanvasToday, canvasDateLine, canvasSignKey, fallbackDayDosDonts, type CanvasRealData } from '../../lib/canvasApp/realData';
 import { calculateExtendedSynastry, getCachedDailySignHoroscope, getCachedWeeklySignHoroscope, getCompatibilityPreview, type CompatibilityPreviewPerson } from '../../services/astrologyService';
 import { apiFetch, apiUrl } from '../../services/apiClient';
 import { drawPoster, savePoster } from '../../lib/canvasApp/poster';
@@ -617,6 +617,7 @@ export default function CanvasApp() {
         signIdx: 11,
         me: { name: 'Гость', letter: 'Г', sign: 11, signLabel: 'Рыбы' },
         dayCard: buildCanvasDayCard(activeProfile ? String(activeProfile.id) : 'guest'),
+        dayRune: buildCanvasDayRune(activeProfile ? String(activeProfile.id) : 'guest'),
         today: {
           dateLine: canvasDateLine(),
           cover: { id: cover.id, url: cover.url, altRu: cover.altRu, focus: cover.focus, objectPosition: coverObjectPosition, moods: cover.moods },
@@ -1195,6 +1196,7 @@ export default function CanvasApp() {
             return;
           }
           loaded.real.dayCard = buildCanvasDayCard(String(loaded.profile.id));
+          loaded.real.dayRune = buildCanvasDayRune(String(loaded.profile.id));
           const cardDone = readPref('dayCardOpen') === new Date().toDateString();
           renderNow();
           app.setState({ screen: 'today', period: 'day', card: cardDone ? 2 : 0, cardDone, popup: null });

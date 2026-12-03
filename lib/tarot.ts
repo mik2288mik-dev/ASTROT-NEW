@@ -427,3 +427,159 @@ export function buildDayCardProof(
   const hash = sha256Hex(payload);
   return { payload, hash, shortHash: `#${hash.slice(0, 10)}`, salt };
 }
+
+export type TarotSpreadId = 'three' | 'love' | 'one' | 'choice' | 'week';
+
+export type TarotSpreadDef = {
+  id: TarotSpreadId;
+  count: number;
+  title: string;
+  sub: string;
+  price: string;
+  slots: readonly string[];
+};
+
+export const TAROT_SPREAD_DEFS: readonly TarotSpreadDef[] = [
+  { id: 'three', count: 3, title: 'Прошлое, сейчас, дальше', sub: 'Три карты на любой вопрос', price: '49 ₽', slots: ['Прошлое', 'Сейчас', 'Дальше'] },
+  { id: 'love', count: 5, title: 'Что будет с отношениями', sub: 'Пять карт про пару', price: '49 ₽', slots: ['Ты сейчас', 'Партнёр', 'Между вами', 'Препятствие', 'К чему идёт'] },
+  { id: 'one', count: 1, title: 'Да или нет', sub: 'Одна карта, быстрый ответ', price: '49 ₽', slots: ['Ответ'] },
+  { id: 'choice', count: 6, title: 'Выбор из двух', sub: 'Если не можешь решить', price: '49 ₽', slots: ['Путь 1 · плюсы', 'Путь 1 · риски', 'Путь 2 · плюсы', 'Путь 2 · риски', 'Скрытое', 'Совет'] },
+  { id: 'week', count: 7, title: 'Неделя вперёд', sub: 'Карта на каждый день', price: '49 ₽', slots: ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'] },
+];
+
+export type SealedTarotFan = {
+  spreadId: TarotSpreadId;
+  spreadName: string;
+  dateKey: string;
+  salt: string;
+  fan: TarotCard[];
+  payload: string;
+  hash: string;
+  shortHash: string;
+};
+
+export function cryptoRandomFloat(customRandom?: () => number): number {
+  if (customRandom) return customRandom();
+  try {
+    if (typeof globalThis !== 'undefined' && globalThis.crypto && typeof globalThis.crypto.getRandomValues === 'function') {
+      const arr = new Uint32Array(1);
+      globalThis.crypto.getRandomValues(arr);
+      return arr[0] / 0x100000000;
+    }
+  } catch { /* fall back to Math.random */ }
+  return Math.random();
+}
+
+export function cryptoRandomSalt8(customRandom?: () => number): string {
+  let out = '';
+  for (let i = 0; i < 8; i += 1) {
+    out += Math.floor(cryptoRandomFloat(customRandom) * 16).toString(16);
+  }
+  return out;
+}
+
+export function getTarotSpreadDef(spreadId?: string): TarotSpreadDef {
+  return TAROT_SPREAD_DEFS.find((item) => item.id === spreadId) ?? TAROT_SPREAD_DEFS[0];
+}
+
+/**
+ * Deals a fresh 13-card face-down fan from the full 78-card Rider-Waite-Smith deck and
+ * seals all 13 positions with SHA-256 BEFORE the user chooses any card.
+ */
+export function dealTarotFan(
+  spreadId: string,
+  dateKey: string,
+  fanSize = 13,
+  customRandom?: () => number,
+): SealedTarotFan {
+  const def = getTarotSpreadDef(spreadId);
+  const deck = [...TAROT_CARDS];
+  for (let i = deck.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(cryptoRandomFloat(customRandom) * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  const fan = deck.slice(0, Math.max(def.count, Math.min(fanSize, deck.length)));
+  const salt = cryptoRandomSalt8(customRandom);
+  const list = fan.map((card, idx) => `${idx + 1}: ${tarotCardLabel(card)}`).join(' | ');
+  const payload = `NEBO Таро расклад | ${def.title} | ${dateKey} | ${list} | ключ: ${salt}`;
+  const hash = sha256Hex(payload);
+  return {
+    spreadId: def.id,
+    spreadName: def.title,
+    dateKey,
+    salt,
+    fan,
+    payload,
+    hash,
+    shortHash: `#${hash.slice(0, 10)}`,
+  };
+}
+
+function tarotReadingTextForSlot(card: TarotCard, spreadId: TarotSpreadId, slotIndex: number): string {
+  if (spreadId === 'one') return `${card.day} ${card.now}`;
+  if (spreadId === 'three') return slotIndex === 0 ? card.past : slotIndex === 1 ? card.now : card.next;
+  if (spreadId === 'love') {
+    if (slotIndex === 0) return card.now;
+    if (slotIndex === 1) return card.day;
+    if (slotIndex === 2) return card.past;
+    if (slotIndex === 3) return card.advice;
+    return card.next;
+  }
+  if (spreadId === 'choice') {
+    if (slotIndex === 0 || slotIndex === 2) return card.day;
+    if (slotIndex === 1 || slotIndex === 3) return card.past;
+    if (slotIndex === 4) return card.now;
+    return card.advice;
+  }
+  return card.day;
+}
+
+export type ResolvedTarotSpread = {
+  spreadId: TarotSpreadId;
+  spreadName: string;
+  cards: Array<{ label: string; name: string; fullName: string; img: string; fanIndex: number }>;
+  reading: Array<[string, string, string]>;
+  meaning: string;
+  advice: string;
+};
+
+/** Resolves the exact cards the user tapped from a pre-sealed fan. */
+export function resolveTarotSpread(
+  sealed: SealedTarotFan,
+  pickedIndices: readonly number[],
+): ResolvedTarotSpread {
+  const def = getTarotSpreadDef(sealed.spreadId);
+  const validIndices = pickedIndices
+    .filter((idx, pos, arr) => Number.isInteger(idx) && idx >= 0 && idx < sealed.fan.length && arr.indexOf(idx) === pos)
+    .slice(0, def.count);
+  const indices = validIndices.length === def.count
+    ? validIndices
+    : Array.from({ length: def.count }, (_, idx) => idx);
+  const pickedCards = indices.map((fanIndex) => ({ fanIndex, card: sealed.fan[fanIndex] }));
+  const cards = pickedCards.map(({ fanIndex, card }, slotIndex) => ({
+    label: def.slots[slotIndex] ?? `Карта ${slotIndex + 1}`,
+    name: card.name,
+    fullName: tarotCardLabel(card),
+    img: cardImage(card) ?? `/assets/tarot/${card.slug}.webp`,
+    fanIndex,
+  }));
+  const reading: Array<[string, string, string]> = pickedCards.map(({ card }, slotIndex) => [
+    def.slots[slotIndex] ?? `Карта ${slotIndex + 1}`,
+    tarotCardLabel(card),
+    tarotReadingTextForSlot(card, def.id, slotIndex),
+  ]);
+  const anchor = pickedCards[Math.floor(pickedCards.length / 2)]?.card ?? pickedCards[0].card;
+  const finalCard = pickedCards[pickedCards.length - 1].card;
+  const meaning = def.id === 'one'
+    ? `${anchor.keyword}. ${anchor.day}`
+    : `Центральная тема расклада - ${anchor.name} (${anchor.keyword.toLowerCase()}). ${anchor.now}`;
+  const advice = finalCard.advice;
+  return {
+    spreadId: def.id,
+    spreadName: def.title,
+    cards,
+    reading,
+    meaning,
+    advice,
+  };
+}

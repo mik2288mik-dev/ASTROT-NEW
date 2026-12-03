@@ -2,7 +2,24 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { parseNoaa27DayOutlook, parseNoaaKpForecast } from '../lib/spaceWeather';
-import { TAROT_CARDS, buildDayCardProof, dayCardTrio, sha256Hex } from '../lib/tarot';
+import {
+  TAROT_CARDS,
+  TAROT_SPREAD_DEFS,
+  buildDayCardProof,
+  dayCardTrio,
+  dealTarotFan,
+  getTarotSpreadDef,
+  resolveTarotSpread,
+  sha256Hex,
+} from '../lib/tarot';
+import {
+  RUNE_BAG_DETAILS,
+  RUNE_BAG_LABEL,
+  buildDayRuneProof,
+  dayRuneTrio,
+  dealRuneBag,
+  resolveRuneSpread,
+} from '../lib/runes';
 
 function loadCanvasComponent() {
   const file = path.join(process.cwd(), 'lib', 'canvasApp', 'canvasLogic.js');
@@ -21,7 +38,8 @@ function loadCanvasComponent() {
   }
   return new Function(
     'DCLogic', 'TAROT_DECK_LABEL', 'TAROT_DECK_DETAILS', 'TAROT_EXAMPLE',
-    'buildDayCardProof', 'sha256Hex',
+    'TAROT_SPREAD_DEFS', 'buildDayCardProof', 'dealTarotFan', 'getTarotSpreadDef', 'resolveTarotSpread', 'sha256Hex',
+    'RUNE_BAG_LABEL', 'RUNE_BAG_DETAILS', 'buildDayRuneProof', 'dayRuneTrio', 'dealRuneBag', 'resolveRuneSpread',
     'window', 'document', 'localStorage', 'navigator',
     code,
   )(
@@ -29,8 +47,18 @@ function loadCanvasComponent() {
     'Колода Уэйта - Смит',
     '78 карт',
     { question: 'Q', texts: ['a', 'b', 'c'], meaning: 'm', advice: 'adv' },
+    TAROT_SPREAD_DEFS,
     buildDayCardProof,
+    dealTarotFan,
+    getTarotSpreadDef,
+    resolveTarotSpread,
     sha256Hex,
+    RUNE_BAG_LABEL,
+    RUNE_BAG_DETAILS,
+    buildDayRuneProof,
+    dayRuneTrio,
+    dealRuneBag,
+    resolveRuneSpread,
     { innerWidth: 390, innerHeight: 844, addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false }), location: { href: 'https://localhost/', search: '', pathname: '/' } },
     { createElement() { return { style: {} }; } },
     { getItem() { return null; }, setItem() {} },
@@ -530,5 +558,103 @@ describe('CanvasApp real-account render smoke', () => {
     expect(cityQueries).toEqual(['Москва']);
     ev2.enter();
     expect(submitted).toMatchObject({ name: 'Анна', city: 'Москва', time: '14:30', consent: true });
+  });
+
+  test('provably fair SHA-256 works across all 5 Tarot spreads, Rune of the Day, and 3-Rune bag spread', () => {
+    const Component = loadCanvasComponent();
+
+    // 1. All 5 Tarot spreads (1, 3, 5, 6, 7 cards) seal 13 distinct cards from 78 and match Node crypto SHA-256
+    for (const def of TAROT_SPREAD_DEFS) {
+      const sealed = dealTarotFan(def.id, '2026-12-03', 13);
+      expect(sealed.fan).toHaveLength(13);
+      expect(new Set(sealed.fan.map((c0) => c0.slug)).size).toBe(13);
+      const nodeDigest = crypto.createHash('sha256').update(sealed.payload, 'utf8').digest('hex');
+      expect(sealed.hash).toBe(nodeDigest);
+      expect(sealed.shortHash).toBe(`#${nodeDigest.slice(0, 10)}`);
+
+      const picks = Array.from({ length: def.count }, (_, idx) => (idx * 2) % 13);
+      const resolved = resolveTarotSpread(sealed, picks);
+      expect(resolved.cards).toHaveLength(def.count);
+      expect(resolved.reading).toHaveLength(def.count);
+      resolved.cards.forEach((card, slotIdx) => {
+        expect(card.name).toBe(sealed.fan[picks[slotIdx]].name);
+        expect(card.label).toBe(def.slots[slotIdx]);
+      });
+    }
+
+    // 2. Rune of the Day deals 3 distinct runes from 24 and matches Node crypto SHA-256
+    const runeTrio = dayRuneTrio('user-42', '2026-12-03');
+    expect(new Set(runeTrio.map((r0) => r0.slug)).size).toBe(3);
+    const dayRuneProof = buildDayRuneProof(runeTrio, '2026-12-03', 'user-42');
+    expect(dayRuneProof.hash).toBe(crypto.createHash('sha256').update(dayRuneProof.payload, 'utf8').digest('hex'));
+
+    // 3. Runes 9-stone bag spread seals 9 distinct runes from 24 and resolves exact 3 picked stones
+    const sealedBag = dealRuneBag('2026-12-03', 9);
+    expect(sealedBag.stones).toHaveLength(9);
+    expect(new Set(sealedBag.stones.map((r0) => r0.slug)).size).toBe(9);
+    expect(sealedBag.hash).toBe(crypto.createHash('sha256').update(sealedBag.payload, 'utf8').digest('hex'));
+    const runeRes = resolveRuneSpread(sealedBag, [1, 4, 8]);
+    expect(runeRes.cast.map((x) => x[1])).toEqual([
+      sealedBag.stones[1].slug,
+      sealedBag.stones[4].slug,
+      sealedBag.stones[8].slug,
+    ]);
+
+    // 4. End-to-end UI flow inside CanvasLogic for 5-card Tarot spread + Rune of the Day + 3-Rune bag spread
+    const inst = new Component({ account: 'plus' });
+    inst.setState({ tarotSpread: 'love' });
+    inst.startDeck();
+    inst.setState({ tarotStage: 1 });
+    const preTarot = inst.renderVals();
+    expect(preTarot.show.tarotDeck).toBe(true);
+    expect(preTarot.tarot.preProof.shortHash).toMatch(/^#[0-9a-f]{10}$/);
+    expect(preTarot.tarot.slots).toHaveLength(5);
+    expect(preTarot.tarot.slotsCompact).toBe(true);
+    for (const idx of [0, 3, 5, 9, 12]) {
+      inst.renderVals().tarot.fan[idx].pick();
+    }
+    inst.renderVals().tarot.open();
+    const postTarot = inst.renderVals();
+    expect(postTarot.show.tarotRead).toBe(true);
+    expect(postTarot.tarot.cards).toHaveLength(5);
+    expect(postTarot.tarot.hasProof).toBe(true);
+    expect(postTarot.tarot.proof.verified).toBe(true);
+    expect(postTarot.tarot.proof.hash).toBe(preTarot.tarot.preProof.hash);
+    expect(postTarot.tarot.proof.cards.filter((c0: { chosen: boolean }) => c0.chosen)).toHaveLength(5);
+
+    // Rune of the Day overlay flow
+    inst.renderVals().dayRune.open();
+    const preDayRune = inst.renderVals();
+    expect(preDayRune.runeCard.on).toBe(true);
+    expect(preDayRune.runeCard.fan).toBe(true);
+    expect(preDayRune.runeCard.proof.verified).toBe(true);
+    preDayRune.runeCard.backs[2].pick();
+    const postDayRune = inst.renderVals();
+    expect(postDayRune.runeCard.face).toBe(true);
+    expect(postDayRune.runeCard.proof.stones[2].chosen).toBe(true);
+
+    // 3-Rune pouch spread flow
+    inst.startRuneBag();
+    inst.setState({ runeStage: 1 });
+    const preRuneBag = inst.renderVals();
+    expect(preRuneBag.show.runeDeck).toBe(true);
+    expect(preRuneBag.runes.preProof.shortHash).toMatch(/^#[0-9a-f]{10}$/);
+    for (const idx of [2, 5, 7]) {
+      inst.renderVals().runes.bagStones[idx].pick();
+    }
+    inst.renderVals().runes.open();
+    const postRuneBag = inst.renderVals();
+    expect(postRuneBag.show.runeRead).toBe(true);
+    expect(postRuneBag.runes.hasProof).toBe(true);
+    expect(postRuneBag.runes.proof.verified).toBe(true);
+    expect(postRuneBag.runes.proof.hash).toBe(preRuneBag.runes.preProof.hash);
+    expect(postRuneBag.runes.proof.stones.filter((r0: { chosen: boolean }) => r0.chosen)).toHaveLength(3);
+
+    // Zero em-dashes in runes.ts and updated canvas files
+    for (const rel of ['lib/runes.ts', 'lib/tarot.ts', 'lib/canvasApp/canvasLogic.js', 'lib/canvasApp/template.json', 'lib/canvasApp/canvasStyles.ts']) {
+      expect(fs.readFileSync(path.join(process.cwd(), rel), 'utf8')).not.toContain('\u2014');
+    }
+    clearTimeout(inst.deckT);
+    clearTimeout(inst.runeT);
   });
 });
