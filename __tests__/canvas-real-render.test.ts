@@ -431,6 +431,16 @@ describe('CanvasApp real-account render smoke', () => {
     expect(homeLiveVals.monthCells.length).toBeGreaterThanOrEqual(28);
     expect(homeLiveVals.events.every((e0: { m: string }) => e0.m === curMgen.slice(0, 3))).toBe(true);
 
+    // Good Dates search input filters across all 37 topics and clears cleanly
+    inst.setState({ screen: 'today', period: 'dates', topic: '' });
+    inst.renderVals().dates.onQ({ target: { value: 'стриж' } });
+    const filteredDates = inst.renderVals();
+    expect(filteredDates.dates.q).toBe('стриж');
+    expect(filteredDates.topicGroups.length).toBe(1);
+    expect(filteredDates.topicGroups[0].items[0].name).toBe('Стрижка и уход');
+    filteredDates.dates.clear();
+    expect(inst.renderVals().topicGroups.length).toBe(5);
+
     // Real onboarding form bindings are present in template.json and persist City/Time/Name input
     const tplRaw = fs.readFileSync(path.join(process.cwd(), 'lib', 'canvasApp', 'template.json'), 'utf8');
     for (const marker of ['{{ entry.cityIn }}', '{{ entry.timeIn }}', '{{ entry.nameIn }}', '{{ entry.hasCities }}', '{{ mail.mailIn }}', '{{ code.input }}', '{{ addChart.name }}']) {
