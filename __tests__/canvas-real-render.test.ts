@@ -233,6 +233,13 @@ describe('CanvasApp real-account render smoke', () => {
     purRow.go();
     expect(instMore.renderVals().show.purchases).toBe(true);
     expect(instMore.renderVals().show.plus).toBe(false);
+
+    // No wedding-ring icon paths and no hardcoded November dates in zodiac horoscopes
+    const valsSign = instMore.renderVals();
+    expect(valsSign.ic.people).not.toContain('a5.5 5.5');
+    expect(valsSign.ic.rings2).not.toContain('a5 5');
+    expect(valsSign.signPer.label).not.toContain('18 ноября');
+    expect(valsSign.signPer.label).not.toContain('19 ноября');
   });
 
   test('all 78 Tarot cards have complete NEBO-voice texts and matching bundled WebP artwork', () => {

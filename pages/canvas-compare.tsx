@@ -5,6 +5,7 @@ const PHONE_W = 393;
 const PHONE_H = 873;
 
 type LiveTab = 'home' | 'astro' | 'people' | 'more';
+type ViewMode = 'preview' | 'real';
 
 const LIVE_TABS: Array<{ id: LiveTab; label: string }> = [
   { id: 'home', label: 'Главная' },
@@ -14,6 +15,7 @@ const LIVE_TABS: Array<{ id: LiveTab; label: string }> = [
 ];
 
 export default function XiaomiDevicePreviewPage() {
+  const [mode, setMode] = useState<ViewMode>('preview');
   const [liveTab, setLiveTab] = useState<LiveTab>('home');
   const [scale, setScale] = useState(0.86);
   const [autoScale, setAutoScale] = useState(true);
@@ -31,7 +33,9 @@ export default function XiaomiDevicePreviewPage() {
     return () => window.removeEventListener('resize', compute);
   }, [autoScale]);
 
-  const liveUrl = `/canvas?vr=navN4&homeNov=true&forecastCover=photo&natalStyle=b&layout=f&account=plus&nextPage=${liveTab}`;
+  const liveUrl = mode === 'real'
+    ? '/'
+    : `/canvas?vr=navN4&homeNov=true&forecastCover=photo&natalStyle=b&layout=f&account=plus&nextPage=${liveTab}`;
 
   return (
     <>
@@ -69,30 +73,77 @@ export default function XiaomiDevicePreviewPage() {
             background: '#FFFFFF',
             boxShadow: '0 2px 10px rgba(15,23,42,.06)',
           }}>
-            <span style={{ fontSize: 11.5, fontWeight: 700, color: '#646A7A', padding: '0 8px' }}>
-              Xiaomi 11 Lite · 393×873
-            </span>
-            {LIVE_TABS.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setLiveTab(tab.id)}
-                style={{
-                  border: 0,
-                  borderRadius: 999,
-                  padding: '6px 12px',
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  fontFamily: 'inherit',
-                  background: liveTab === tab.id ? '#151E44' : 'transparent',
-                  color: liveTab === tab.id ? '#FFFFFF' : '#4B5162',
-                }}
-              >
-                {tab.label}
-              </button>
-            ))}
+            <button
+              type="button"
+              onClick={() => setMode('real')}
+              style={{
+                border: 0,
+                borderRadius: 999,
+                padding: '6px 12px',
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: 'pointer',
+                fontFamily: 'inherit',
+                background: mode === 'real' ? '#16A34A' : 'transparent',
+                color: mode === 'real' ? '#FFFFFF' : '#4B5162',
+              }}
+            >
+              Реальный NEBO (вход)
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('preview')}
+              style={{
+                border: 0,
+                borderRadius: 999,
+                padding: '6px 12px',
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: 'pointer',
+                fontFamily: 'inherit',
+                background: mode === 'preview' ? '#151E44' : 'transparent',
+                color: mode === 'preview' ? '#FFFFFF' : '#4B5162',
+              }}
+            >
+              Превью (/canvas)
+            </button>
           </div>
+
+          {mode === 'preview' && (
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              padding: 4,
+              borderRadius: 999,
+              background: '#FFFFFF',
+              boxShadow: '0 2px 10px rgba(15,23,42,.06)',
+            }}>
+              <span style={{ fontSize: 11.5, fontWeight: 700, color: '#646A7A', padding: '0 8px' }}>
+                Xiaomi 11 Lite · 393×873
+              </span>
+              {LIVE_TABS.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setLiveTab(tab.id)}
+                  style={{
+                    border: 0,
+                    borderRadius: 999,
+                    padding: '6px 12px',
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    fontFamily: 'inherit',
+                    background: liveTab === tab.id ? '#151E44' : 'transparent',
+                    color: liveTab === tab.id ? '#FFFFFF' : '#4B5162',
+                  }}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           <div style={{
             display: 'inline-flex',
