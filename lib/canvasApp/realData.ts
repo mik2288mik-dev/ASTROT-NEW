@@ -326,7 +326,7 @@ export function buildCanvasPeople(charts: readonly ChartListItem[]): NonNullable
         who: {
           other: true, name, gen: name, acc: name, about: `про: ${name}`, sub: birth,
           over: [name, sunSign ? signRu(sunSign) : ''].filter(Boolean).join(' · '),
-          title: `Карта: ${name}`, storyTitle: `Рассказ: ${name}`, buyLabel: 'Открыть с NEBO Plus', price: '', note: '',
+          title: `Карта: ${name}`, storyTitle: `Рассказ: ${name}`, buyLabel: 'Открыть с NEBO Premium', price: '', note: '',
           chReal: { story: [{ title: 'Весь рассказ', sub: '', locked: true, paras: [] }], topics: [] },
           ...(canonical ? chartFields(canonical) : { nat: [], big3: [['', ''], ['', ''], ['', '']], highlights: [] }),
           ...(chart.birth_date ? dateFields(chart.birth_date) : {}),
@@ -382,7 +382,7 @@ export function buildCanvasOracle(openAccess: () => boolean) {
 export function buildCanvasPurchases(profile: UserProfile, snapshot: PurchasesSnapshot): string[][] {
   const dayText = (value: string) => new Date(value).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
   const rows: string[][] = [];
-  if (profile.isPremium) rows.push(['plus', 'NEBO Plus', 'подписка', profile.premiumUntil ? `до ${dayText(profile.premiumUntil)}` : '']);
+  if (profile.isPremium) rows.push(['plus', 'NEBO Premium', 'подписка', profile.premiumUntil ? `до ${dayText(profile.premiumUntil)}` : '']);
   if (snapshot.esoUntil && Date.parse(snapshot.esoUntil) > Date.now()) rows.push(['tarot', 'Таро, руны и числа на год', 'эзотерика', `до ${dayText(snapshot.esoUntil)}`]);
   if (snapshot.natalFull) rows.push(['natal', 'Натальная карта целиком', 'навсегда', 'открыта']);
   if (snapshot.yearAhead) rows.push(['calendar', 'Год вперёд', 'навсегда', 'открыт']);
@@ -390,7 +390,7 @@ export function buildCanvasPurchases(profile: UserProfile, snapshot: PurchasesSn
   if (snapshot.personCredits) rows.push(['people', 'Разбор пары', 'не сгорает', `осталось: ${snapshot.personCredits}`]);
   if (snapshot.posterCredits) rows.push(['poster', 'Постер', 'можно сделать', `осталось: ${snapshot.posterCredits}`]);
   if (snapshot.spreadCredits > 0) rows.push(['tarot', 'Расклады таро и рун', 'не сгорают', `осталось: ${snapshot.spreadCredits}`]);
-  snapshot.giftCodes.forEach((gift) => rows.push(['gift', `Подарок Plus · ${gift.months} мес.`, gift.code, gift.redeemed ? 'использован' : 'не использован']));
+  snapshot.giftCodes.forEach((gift) => rows.push(['gift', `Подарок Premium · ${gift.months} мес.`, gift.code, gift.redeemed ? 'использован' : 'не использован']));
   return rows;
 }
 

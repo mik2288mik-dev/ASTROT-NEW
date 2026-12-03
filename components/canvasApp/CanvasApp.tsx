@@ -331,7 +331,7 @@ export default function CanvasApp() {
         if (result.status === 'completed') {
           app.setState({ account: 'plus', owned: true });
           app.paid();
-        } else if (result.status === 'pending') app.toast('Оплата проверяется. Plus включится, как только RuStore её подтвердит.');
+        } else if (result.status === 'pending') app.toast('Оплата проверяется. Premium включится, как только RuStore её подтвердит.');
         else if (result.status !== 'cancelled') app.toast('Оплата не прошла. Попробуй ещё раз.');
         return;
       }
@@ -525,8 +525,9 @@ export default function CanvasApp() {
         signTexts.set(key, null);
         const sign = canvasSignKey(index);
         const today = getMoscowTodayKey();
-        if (period === 'tomorrow' && !loaded?.profile.isPremium) {
-          signTexts.set(key, 'Гороскоп на завтра открывается в NEBO Plus.');
+        if (!loaded) return null;
+        if (period === 'tomorrow' && !loaded.profile.isPremium) {
+          signTexts.set(key, 'Гороскоп на завтра открывается в NEBO Premium.');
           return signTexts.get(key) ?? null;
         }
         const tomorrow = new Date(Date.parse(`${today}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
@@ -629,7 +630,7 @@ export default function CanvasApp() {
         periodTexts.set(period, null);
         if (!loaded) return null;
         if (!loaded.profile.isPremium) {
-          const free = { title: period === 'week' ? 'Прогноз на эту неделю' : 'Прогноз на этот месяц', text: 'Личный текст о том, что ждёт тебя дальше, открывается в NEBO Plus.', lock: true };
+          const free = { title: period === 'week' ? 'Прогноз на эту неделю' : 'Прогноз на этот месяц', text: 'Личный текст о том, что ждёт тебя дальше, открывается в NEBO Premium.', lock: true };
           periodTexts.set(period, free);
           return free;
         }
@@ -771,7 +772,7 @@ export default function CanvasApp() {
         const result = await redeemPlusCode(code);
         if (result.ok) {
           app.setState({ popup: null, account: 'plus' });
-          app.toast(result.days ? `Готово: NEBO Plus включён на ${result.days} дн.` : 'Готово: код применён');
+          app.toast(result.days ? `Готово: NEBO Premium включён на ${result.days} дн.` : 'Готово: код применён');
           void reloadPurchases();
         } else app.toast(result.reason === 'NETWORK' ? 'Проверь интернет и попробуй ещё раз.' : 'Такой код не подошёл. Проверь буквы и цифры.');
       };
