@@ -1,4 +1,5 @@
 import { getMoscowIsoWeekKey, getMoscowMonthKey, getMoscowTodayKey } from '../date-utils';
+import { enqueueNeboOpsEventNow } from '../neboOps';
 import { ZODIAC_KEYS } from '../zodiacKeys';
 import { getCachedSignHoroscopes } from './signCache';
 import {
@@ -11,6 +12,17 @@ const MSK_TZ = 'Europe/Moscow';
 export const NEXT_MONTH_PREWARM_START_DAY = 25;
 const DEFAULT_INITIAL_DELAY_MS = 45_000;
 const DEFAULT_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+export type SignMonthFailureCode =
+  | 'SIGN_HOROSCOPE_GENERATION_UNAVAILABLE'
+  | 'SIGN_HOROSCOPE_GENERATION_FAILED'
+  | 'SIGN_HOROSCOPE_PREWARM_INCOMPLETE';
+
+export type SignMonthFailureAlert = {
+  monthKey: string;
+  errorCode: SignMonthFailureCode;
+  now: Date;
+};
 
 export type SignMonthAutoCheckItem = {
   monthKey: string;
@@ -55,13 +67,42 @@ export function getSignMonthSchedulerStatus(): Omit<SignMonthSchedulerState, 'in
   };
 }
 
-export function isSignMonthSchedulerAllowedByEnv(env: NodeJS.ProcessEnv = process.env): boolean {
+export function isSignMonthSchedulerRuntimeAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
   if (env.NEXT_RUNTIME === 'edge') return false;
   if (env.DISABLE_INPROCESS_CRON === '1') return false;
   if (env.NODE_ENV === 'development') return false;
   if (env.NODE_ENV === 'test') return false;
+  return true;
+}
+
+export function isSignMonthSchedulerAllowedByEnv(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (!isSignMonthSchedulerRuntimeAllowed(env)) return false;
   if (!String(env.DEEPSEEK_API_KEY || '').trim()) return false;
   return true;
+}
+
+export async function notifySignMonthFailure(alert: SignMonthFailureAlert): Promise<void> {
+  const todayKey = getMoscowTodayKey(alert.now);
+  const slot = Math.floor(alert.now.getUTCHours() / 6);
+  const eventKey = `sign-month:${alert.errorCode}:${alert.monthKey}:${todayKey}:${slot}`;
+  try {
+    await enqueueNeboOpsEventNow({
+      eventKey,
+      eventType: 'ai_error',
+      occurredAt: alert.now,
+      payload: {
+        operation: 'sign_month_prewarm',
+        period: 'month',
+        stage: 'lazy_refresh',
+        errorCode: alert.errorCode,
+      },
+    });
+  } catch (error) {
+    console.warn(
+      '[sign-month-scheduler] owner alert enqueue failed:',
+      error instanceof Error ? error.message : error,
+    );
+  }
 }
 
 export function getMoscowDayOfMonth(now = new Date()): number {
@@ -133,6 +174,8 @@ export function runSignMonthAutoCheck(options: {
   now?: Date;
   readCached?: typeof getCachedSignHoroscopes;
   prewarm?: typeof prewarmSignMonth;
+  notifyFailure?: (alert: SignMonthFailureAlert) => Promise<void>;
+  hasDeepSeekKey?: boolean;
 } = {}): Promise<SignMonthAutoCheckItem[]> {
   const state = getSchedulerState();
   if (state.inFlight) return state.inFlight;
@@ -140,6 +183,8 @@ export function runSignMonthAutoCheck(options: {
   const now = options.now ?? new Date();
   const readCached = options.readCached ?? getCachedSignHoroscopes;
   const prewarm = options.prewarm ?? prewarmSignMonth;
+  const reportFailure = options.notifyFailure ?? notifySignMonthFailure;
+  const hasDeepSeekKey = options.hasDeepSeekKey ?? Boolean(String(process.env.DEEPSEEK_API_KEY || '').trim());
 
   const task = (async (): Promise<SignMonthAutoCheckItem[]> => {
     const monthKeys = getScheduledSignMonthKeys(now);
@@ -150,9 +195,18 @@ export function runSignMonthAutoCheck(options: {
           results.push({ monthKey, action: 'skipped_complete' });
           continue;
         }
+        if (!hasDeepSeekKey) {
+          console.warn(`[sign-month-scheduler] month ${monthKey} incomplete, but DEEPSEEK_API_KEY is missing`);
+          await reportFailure({ monthKey, errorCode: 'SIGN_HOROSCOPE_GENERATION_UNAVAILABLE', now });
+          results.push({ monthKey, action: 'error', error: 'SIGN_HOROSCOPE_GENERATION_UNAVAILABLE' });
+          continue;
+        }
         console.log(`[sign-month-scheduler] month ${monthKey} incomplete, starting DeepSeek prewarm`);
         const summary = await prewarm({ targetMonthKey: monthKey, now });
         console.log('[sign-month-scheduler] finished', JSON.stringify(summary));
+        if (summary.failed > 0) {
+          await reportFailure({ monthKey, errorCode: 'SIGN_HOROSCOPE_PREWARM_INCOMPLETE', now });
+        }
         results.push({
           monthKey,
           action: 'prewarmed',
@@ -164,6 +218,7 @@ export function runSignMonthAutoCheck(options: {
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         console.warn(`[sign-month-scheduler] failed for ${monthKey}:`, message);
+        await reportFailure({ monthKey, errorCode: 'SIGN_HOROSCOPE_GENERATION_FAILED', now });
         results.push({ monthKey, action: 'error', error: message.slice(0, 160) });
       }
     }
@@ -181,6 +236,7 @@ export function runSignMonthAutoCheck(options: {
 /**
  * Automatically ensures the current month (catch-up) and, from the 25th onward,
  * the next month of DeepSeek Zodiac sign horoscopes are generated and cached.
+ * Alerts the owner Telegram errors bot if generation fails or DEEPSEEK_API_KEY is missing.
  */
 export function scheduleSignMonthPrewarm(
   delayMs = DEFAULT_INITIAL_DELAY_MS,
@@ -188,7 +244,7 @@ export function scheduleSignMonthPrewarm(
 ): void {
   const state = getSchedulerState();
   if (state.started) return;
-  if (!isSignMonthSchedulerAllowedByEnv()) return;
+  if (!isSignMonthSchedulerRuntimeAllowed()) return;
   state.started = true;
 
   const run = () => {

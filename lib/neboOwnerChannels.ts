@@ -1,4 +1,5 @@
 import { getPool } from './db';
+import { getMoscowTodayKey } from './date-utils';
 import type { TelegramReplyMarkup } from './telegramBot';
 import {
   ERROR_REASONS,
@@ -177,6 +178,21 @@ export async function buildHealthSummary(): Promise<string> {
     const reviews = getRuStoreReviewsStatus();
     lines.push(reviews.ok === false ? `⭐ Отзывы RuStore: не читаются (${reviews.error})`
       : reviews.checkedAt ? `⭐ Отзывы RuStore: проверены ${msk(reviews.checkedAt)}${reviews.rating != null ? `, рейтинг ${reviews.rating}` : ''}` : '⭐ Отзывы RuStore: ещё не проверялись');
+  }
+  try {
+    const todayKey = getMoscowTodayKey();
+    const signs = (await pool.query(
+      `SELECT COUNT(DISTINCT zodiac_sign)::int AS ready
+       FROM content_cache
+       WHERE content_type = 'sign_daily_horoscope' AND period_key = $1 AND content_key = 'ru'`,
+      [todayKey],
+    )).rows[0] || {};
+    const ready = Number(signs.ready || 0);
+    lines.push(ready >= 12
+      ? `✨ Гороскоп по знакам на сегодня (${todayKey}): 12/12`
+      : `⚠️ Гороскоп по знакам на сегодня (${todayKey}): ${ready}/12 (нет свежего прогноза)`);
+  } catch {
+    // Sign cache status is optional for the health summary.
   }
   lines.push(`⏱ Сервер работает: ${Math.round(process.uptime() / 3600)} ч`);
   return lines.join('\n');
