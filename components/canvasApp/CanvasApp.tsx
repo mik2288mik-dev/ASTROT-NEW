@@ -902,6 +902,7 @@ export default function CanvasApp() {
           start={params.get('start') ?? (real?.me.chartMissing ? 'error' : 'today')}
           account={params.get('account') ?? real?.account}
           real={real}
+          feed={feed}
           kpUrl={apiUrl('/api/app/kp-weather')}
           sharePost={sharePost}
           signText={signText}
