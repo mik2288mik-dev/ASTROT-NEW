@@ -490,7 +490,14 @@ export default function CanvasApp() {
             name: form.name.trim(), gender: form.gender,
             birthDate: `${form.y}-${String(form.m).padStart(2, '0')}-${String(form.d).padStart(2, '0')}`,
             birthTime: form.noTime ? '' : form.time, birthPlace: form.city.trim(), city: form.pick,
-          })).then(cameIn).catch((error) => {
+          })).then(() => {
+            try {
+              if (!window.localStorage.getItem('nebo_premium_offer_seen_v1')) {
+                window.localStorage.setItem('nebo_premium_offer_pending_v1', '1');
+              }
+            } catch {}
+            cameIn();
+          }).catch((error) => {
             window.clearInterval(steps);
             app.setState({ screen: 'entry' });
             app.toast(readableEntryError(error));
@@ -1028,6 +1035,7 @@ export default function CanvasApp() {
           layout={params.get('layout') ?? 'f'}
           nextPage={params.get('nextPage') ?? 'home'}
           start={params.get('start') ?? (real?.me.chartMissing ? 'error' : 'today')}
+          popup={params.get('popup') ?? undefined}
           account={params.get('account') ?? real?.account}
           real={real}
           feed={feed}
@@ -1089,6 +1097,20 @@ export default function CanvasApp() {
         : null);
       renderNow = () => render(compose());
       render(compose());
+      if (loaded && !loaded.profile.isPremium) {
+        try {
+          const pending = window.localStorage.getItem('nebo_premium_offer_pending_v1') === '1';
+          const seen = window.localStorage.getItem('nebo_premium_offer_seen_v1') === '1';
+          if (pending && !seen) {
+            window.localStorage.removeItem('nebo_premium_offer_pending_v1');
+            window.setTimeout(() => {
+              if (!cancelled && instance.current && !instance.current.state.popup) {
+                instance.current.setState({ popup: 'premiumOffer' });
+              }
+            }, 1800);
+          }
+        } catch {}
+      }
       void loadNeboFeed().then((posts) => {
         if (cancelled) return;
         feed = posts;

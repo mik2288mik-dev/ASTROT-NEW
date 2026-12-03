@@ -5,7 +5,7 @@ const PHONE_W = 393;
 const PHONE_H = 873;
 
 type LiveTab = 'home' | 'astro' | 'people' | 'more';
-type ViewMode = 'preview' | 'real';
+type ViewMode = 'preview' | 'real' | 'offer';
 
 const LIVE_TABS: Array<{ id: LiveTab; label: string }> = [
   { id: 'home', label: 'Главная' },
@@ -35,7 +35,9 @@ export default function XiaomiDevicePreviewPage() {
 
   const liveUrl = mode === 'real'
     ? '/'
-    : `/canvas?vr=navN4&homeNov=true&forecastCover=photo&natalStyle=b&layout=f&account=plus&nextPage=${liveTab}`;
+    : mode === 'offer'
+      ? '/canvas?vr=navN4&homeNov=true&forecastCover=photo&natalStyle=b&layout=f&account=free&nextPage=home&popup=premiumOffer'
+      : `/canvas?vr=navN4&homeNov=true&forecastCover=photo&natalStyle=b&layout=f&account=plus&nextPage=${liveTab}`;
 
   return (
     <>
@@ -106,6 +108,23 @@ export default function XiaomiDevicePreviewPage() {
               }}
             >
               Превью (/canvas)
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('offer')}
+              style={{
+                border: 0,
+                borderRadius: 999,
+                padding: '6px 12px',
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: 'pointer',
+                fontFamily: 'inherit',
+                background: mode === 'offer' ? '#D97706' : 'transparent',
+                color: mode === 'offer' ? '#FFFFFF' : '#4B5162',
+              }}
+            >
+              Оффер 1 ₽
             </button>
           </div>
 
