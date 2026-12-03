@@ -15,7 +15,7 @@ import { getArcana } from '../matrixArcana';
 import { computeMatrix, reduceToArcana } from '../matrixOfDestiny';
 import { buildNatalInterpretation } from '../natalInterpretation';
 import { drawRunes, runeOfTheDay } from '../runes';
-import { cardImage, cardOfTheDay, drawSpread, tarotCardLabel, weekKeyOf } from '../tarot';
+import { cardImage, dayCardTrio, drawSpread, tarotCardLabel, weekKeyOf } from '../tarot';
 import { LIFE_PATH, lifePathNumber, parseBirthDate, PERSONAL_YEAR, personalDayNumber, personalYearNumber, pythagorasSquare, SQUARE_CELLS, squareSummary } from '../numerology';
 import { buildBigThree, buildChartMoments, SIGN_NOMINATIVE_RU } from '../natalMoments';
 import type { NatalUnifiedReading } from '../natalReading/unifiedReading';
@@ -31,7 +31,15 @@ export type CanvasRealData = {
   personalDay?: number;
   birthParts?: [number, number, number];
   runeSlug?: string;
-  dayCard?: { name: string; short: string; keyword: string; meaning: string; img: string | null };
+  dayCard?: {
+    name: string;
+    short: string;
+    keyword: string;
+    meaning: string;
+    advice?: string;
+    img: string | null;
+    choices?: Array<{ name: string; short: string; keyword: string; meaning: string; advice?: string; img: string | null }>;
+  };
   mood?: { hours: number[]; faces: Array<[string, string, string]>; nowFace: number; text: string };
   dayShort?: string;
   retro?: { active: boolean; from?: string; to?: string };
@@ -99,8 +107,15 @@ function chartFields(chart: NatalChartDataV2): Record<string, unknown> {
 }
 
 export function buildCanvasDayCard(accountId: string) {
-  const card = cardOfTheDay(accountId, getMoscowTodayKey());
-  return { name: tarotCardLabel(card), short: card.name, keyword: card.keyword, meaning: card.day, advice: card.advice, img: cardImage(card) };
+  const choices = dayCardTrio(accountId, getMoscowTodayKey()).map((card) => ({
+    name: tarotCardLabel(card),
+    short: card.name,
+    keyword: card.keyword,
+    meaning: card.day,
+    advice: card.advice,
+    img: cardImage(card),
+  }));
+  return { ...choices[1], choices };
 }
 
 export function buildCanvasRealData(profile: UserProfile, chart: NatalChartData | null): CanvasRealData {
