@@ -290,21 +290,15 @@ export function resolveEntitlementState(
   return 'free';
 }
 
-/** Read-once content that a store trial does not open: the deep natal reading, charts of other people, full matrix. */
-const TRIAL_LOCKED_FEATURES = new Set<FeatureKey>([
-  'natal_deep', 'personality_deep', 'natal_questions', 'synastry_by_charts', 'natal_love', 'natal_career',
-  'natal_shadow', 'natal_talents', 'personal_transits', 'blind_spot', 'natal_anger', 'natal_money',
-  'natal_family', 'natal_how_others_see_you', 'deep_report', 'matrix_full',
-]);
-
+/** No trial feature restrictions: our intro offer (1 ₽ first month, then 399 ₽/mo) opens full Premium. */
 export function isStoreTrial(profile?: ProfileAccessState | null, nowMs = Date.now()): boolean {
   if (!profile || profile.isAdmin || profile.is_admin) return false;
   return resolveEntitlementState(profile, nowMs) === 'store_trial';
 }
 
-/** Active Premium that is not a store trial: the trial opens habits (voice, radio, stories, tests), not the one-time readings. */
+/** Active Premium opens the complete product with no hidden trial locks. */
 export function hasFullPremium(profile?: ProfileAccessState | null, nowMs = Date.now()): boolean {
-  return hasActivePremium(profile, nowMs) && !isStoreTrial(profile, nowMs);
+  return hasActivePremium(profile, nowMs);
 }
 
 export function hasActivePremium(profile?: ProfileAccessState | null, nowMs = Date.now()): boolean {
@@ -382,7 +376,7 @@ export function canAccessFeature(
     };
   }
 
-  if (config.tier === 'premium' && (!premium || (TRIAL_LOCKED_FEATURES.has(featureKey) && isStoreTrial(profile, nowMs)))) {
+  if (config.tier === 'premium' && !premium) {
     return {
       allowed: false,
       status: 'needs_premium',

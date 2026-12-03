@@ -103,17 +103,17 @@ export const ONE_TIME_PRODUCTS: Record<OneTimeProductId, OneTimeProduct> = {
   },
   gift_plus_1m: {
     id: 'gift_plus_1m', consumable: true, priceRub: 399,
-    title: 'Подарить Plus на месяц', text: 'Получишь код подарка и отправишь его другу',
+    title: 'Подарить Premium на месяц', text: 'Получишь код подарка и отправишь его другу',
     image: '/assets/shop/gift.webp', grant: { kind: 'gift_code', days: 30, months: 1 },
   },
   gift_plus_3m: {
     id: 'gift_plus_3m', consumable: true, priceRub: 899,
-    title: 'Подарить Plus на 3 месяца', text: 'Получишь код подарка и отправишь его другу',
+    title: 'Подарить Premium на 3 месяца', text: 'Получишь код подарка и отправишь его другу',
     image: '/assets/shop/gift.webp', grant: { kind: 'gift_code', days: 90, months: 3 },
   },
   gift_plus_12m: {
     id: 'gift_plus_12m', consumable: true, priceRub: 2999,
-    title: 'Подарить Plus на год', text: 'Получишь код подарка и отправишь его другу',
+    title: 'Подарить Premium на год', text: 'Получишь код подарка и отправишь его другу',
     image: '/assets/shop/gift.webp', grant: { kind: 'gift_code', days: 365, months: 12 },
   },
 };
