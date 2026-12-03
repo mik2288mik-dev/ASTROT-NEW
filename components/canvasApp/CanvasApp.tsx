@@ -1149,15 +1149,18 @@ export default function CanvasApp() {
       render(compose());
       if (loaded && !loaded.profile.isPremium) {
         try {
+          const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
           const pending = window.localStorage.getItem('nebo_premium_offer_pending_v1') === '1';
-          const seen = window.localStorage.getItem('nebo_premium_offer_seen_v1') === '1';
-          if (pending && !seen) {
+          const lastShown = Number(window.localStorage.getItem('nebo_premium_offer_last_shown_v2') || 0);
+          const dueByWeek = !lastShown || (Date.now() - lastShown >= WEEK_MS);
+          if (pending || dueByWeek) {
             window.localStorage.removeItem('nebo_premium_offer_pending_v1');
             window.setTimeout(() => {
-              if (!cancelled && instance.current && !instance.current.state.popup) {
+              if (!cancelled && instance.current && !instance.current.state.popup && instance.current.state.screen !== 'plus') {
+                try { window.localStorage.setItem('nebo_premium_offer_last_shown_v2', String(Date.now())); } catch {}
                 instance.current.setState({ popup: 'premiumOffer' });
               }
-            }, 1800);
+            }, 1600);
           }
         } catch {}
       }
