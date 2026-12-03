@@ -17,6 +17,7 @@ const LIVE_TABS: Array<{ id: LiveTab; label: string }> = [
 export default function XiaomiDevicePreviewPage() {
   const [mode, setMode] = useState<ViewMode>('preview');
   const [liveTab, setLiveTab] = useState<LiveTab>('home');
+  const [previewAcc, setPreviewAcc] = useState<'free' | 'plus'>('free');
   const [scale, setScale] = useState(0.86);
   const [autoScale, setAutoScale] = useState(true);
 
@@ -37,7 +38,7 @@ export default function XiaomiDevicePreviewPage() {
     ? '/'
     : mode === 'offer'
       ? '/canvas?vr=navN4&homeNov=true&forecastCover=photo&natalStyle=b&layout=f&account=free&nextPage=home&popup=premiumOffer'
-      : `/canvas?vr=navN4&homeNov=true&forecastCover=photo&natalStyle=b&layout=f&account=plus&nextPage=${liveTab}`;
+      : `/canvas?vr=navN4&homeNov=true&forecastCover=photo&natalStyle=b&layout=f&account=${previewAcc}&nextPage=${liveTab}`;
 
   return (
     <>
@@ -161,6 +162,23 @@ export default function XiaomiDevicePreviewPage() {
                   {tab.label}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => setPreviewAcc((prev) => (prev === 'free' ? 'plus' : 'free'))}
+                style={{
+                  border: 0,
+                  borderRadius: 999,
+                  padding: '6px 11px',
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  fontFamily: 'inherit',
+                  background: previewAcc === 'free' ? '#FEF3C7' : '#DCFCE7',
+                  color: previewAcc === 'free' ? '#92400E' : '#166534',
+                }}
+              >
+                {previewAcc === 'free' ? 'Free (1 ₽)' : 'Premium'}
+              </button>
             </div>
           )}
 
