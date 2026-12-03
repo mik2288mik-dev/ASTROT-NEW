@@ -454,6 +454,9 @@ export const ERROR_REASONS: Record<string, string> = {
   PERSONAL_FORECAST_EVIDENCE_EMPTY: 'по карте человека не нашлось данных для прогноза',
   PERSONAL_FORECAST_CACHE_WRITE_FAILED: 'текст написан, но не сохранился в базе',
   PERSONAL_FORECAST_GENERATION_FAILED: 'генерация прогноза упала с неизвестной ошибкой',
+  SIGN_HOROSCOPE_GENERATION_UNAVAILABLE: 'DeepSeek не настроен (не задан DEEPSEEK_API_KEY)',
+  SIGN_HOROSCOPE_GENERATION_FAILED: 'DeepSeek не смог сгенерировать гороскопы по знакам',
+  SIGN_HOROSCOPE_PREWARM_INCOMPLETE: 'часть гороскопов по знакам на месяц не сгенерировалась',
   AI_GENERATION_TIMEOUT: 'ИИ думал слишком долго, ответ не дождались',
   AI_GENERATION_FAILED: 'генерация упала с неизвестной ошибкой',
   AI_TIMEOUT: 'ИИ думал слишком долго, ответ не дождались',
@@ -465,13 +468,18 @@ export const ERROR_REASONS: Record<string, string> = {
 const ERROR_ADVICE: Record<string, string> = {
   PERSONAL_FORECAST_WRITER_VALIDATION_FAILED: 'Если повторяется часто, проверка слишком строгая или ИИ пишет не по правилам, нужно смотреть тексты.',
   PERSONAL_FORECAST_WRITER_UNAVAILABLE: 'Обычно проходит само. Если идёт подряд, проверь ключ и баланс активного ИИ (Claude, DeepSeek или OpenAI, см. «Система» в админке).',
+  SIGN_HOROSCOPE_GENERATION_UNAVAILABLE: 'Проверь переменную DEEPSEEK_API_KEY на сервере.',
+  SIGN_HOROSCOPE_GENERATION_FAILED: 'Проверь ключ и баланс DeepSeek в админке («Система» → AI-ключи) и на platform.deepseek.com.',
+  SIGN_HOROSCOPE_PREWARM_INCOMPLETE: 'Проверь баланс DeepSeek и вкладку «Ошибки» в админке. Автодокачка повторится через 6 часов.',
   AI_GENERATION_TIMEOUT: 'Если идёт подряд, OpenAI тормозит, обычно проходит само.',
   AI_TIMEOUT: 'Если идёт подряд, OpenAI тормозит, обычно проходит само.',
   RATE_LIMIT: 'Проверь баланс и лимиты в кабинете OpenAI.',
   NETWORK_ERROR: 'Если идёт подряд, проверь связь сервера с OpenAI (через Railway).',
 };
 export const OPERATION_TITLES: Record<string, string> = {
-  personal_forecast: 'личный прогноз', natal_question: 'ответ на вопрос «Спросить о себе»',
+  personal_forecast: 'личный прогноз',
+  natal_question: 'ответ на вопрос «Спросить о себе»',
+  sign_month_prewarm: 'гороскоп по знакам на месяц (DeepSeek)',
 };
 const PERIOD_TITLES: Record<string, string> = { day: 'на сегодня', week: 'на неделю', month: 'на месяц' };
 
