@@ -8,7 +8,7 @@ import { getRecentAutoFeed } from './neboFeed';
 export type FeedComment = { id: string; name: string; text: string; createdAt: string };
 export type AdminFeedView = { postId: string; views: number; title?: string };
 const LEGACY_ARTICLES = new Set([
-  'h34-moon', 'h34-cat', 'h34-love-test', 'h28-cars', 'h28-tarot',
+  'h34-moon', 'h34-cat', 'h34-love-test', 'h28-pisces-car', 'h28-sun',
   'h28-chinese', 'h28-asc', 'h28-runes', 'h28-pair', 'h28-welcome',
 ]);
 const EDITOR_POST_ID = /^nebo-editor-\d{4}-\d{2}-\d{2}$/;
