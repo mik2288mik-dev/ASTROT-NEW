@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { createOpenAILunaStructuredResponse, type StrictJsonSchema } from '../../../../lib/openaiResponses';
+import { createLunaStructuredResponse, type StrictJsonSchema } from '../../../../lib/openaiResponses';
 
 type OracleItemInput = {
   slot: string;
@@ -100,7 +100,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   ].join('\n');
 
   try {
-    const response = await createOpenAILunaStructuredResponse({
+    const response = await createLunaStructuredResponse({
       instructions,
       input: userPrompt,
       maxOutputTokens: Math.min(1800, 420 + items.length * 190),

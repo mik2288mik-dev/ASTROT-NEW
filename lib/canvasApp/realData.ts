@@ -375,6 +375,28 @@ export function buildCanvasPeople(charts: readonly ChartListItem[]): NonNullable
 }
 
 const WEEK_KEYS = { tarot: 'nebo.tarot.week.v1', runes: 'nebo.runes.week.v1' } as const;
+const PREMIUM_ORACLE_MONTH_KEY = 'nebo.oracle.premium.month.v1';
+export const PREMIUM_MONTHLY_SPREAD_LIMIT = 15;
+
+function moscowMonthKey(): string {
+  const msk = new Date(Date.now() + 3 * 3600_000);
+  return `${msk.getUTCFullYear()}-${String(msk.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function premiumMonthUse(): number {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(PREMIUM_ORACLE_MONTH_KEY) || 'null') as { month?: string; used?: number } | null;
+    return stored?.month === moscowMonthKey() && Number.isFinite(stored?.used) ? Number(stored?.used) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function markPremiumMonthUse(): void {
+  try {
+    window.localStorage.setItem(PREMIUM_ORACLE_MONTH_KEY, JSON.stringify({ month: moscowMonthKey(), used: premiumMonthUse() + 1 }));
+  } catch { /* counted until the app closes */ }
+}
 
 function weekUse(kind: keyof typeof WEEK_KEYS): number {
   try {
@@ -389,11 +411,19 @@ function markWeekUse(kind: keyof typeof WEEK_KEYS): void {
   try { window.localStorage.setItem(WEEK_KEYS[kind], JSON.stringify({ week: weekKeyOf(new Date()), used: weekUse(kind) + 1 })); } catch { /* counted until the app closes */ }
 }
 
-/** Tarot and runes: the same decks, texts and weekly free spread as the old screens. */
+/** Tarot and runes: shared 15/month pool in Premium, 1 free/week on Free, extra packs 3 for 49 RUB. */
 export function buildCanvasOracle(openAccess: () => boolean) {
   return {
-    needsPayment: (kind: keyof typeof WEEK_KEYS): boolean => !openAccess() && weekUse(kind) >= 1,
-    markUse: (kind: keyof typeof WEEK_KEYS): void => markWeekUse(kind),
+    premiumLimit: PREMIUM_MONTHLY_SPREAD_LIMIT,
+    premiumUsed: (): number => premiumMonthUse(),
+    premiumRemaining: (): number => Math.max(0, PREMIUM_MONTHLY_SPREAD_LIMIT - premiumMonthUse()),
+    needsPayment: (kind: keyof typeof WEEK_KEYS): boolean => (
+      openAccess() ? premiumMonthUse() >= PREMIUM_MONTHLY_SPREAD_LIMIT : weekUse(kind) >= 1
+    ),
+    markUse: (kind: keyof typeof WEEK_KEYS): void => {
+      if (openAccess()) markPremiumMonthUse();
+      else markWeekUse(kind);
+    },
     tarot: () => {
       markWeekUse('tarot');
       const [past, now, next] = drawSpread();

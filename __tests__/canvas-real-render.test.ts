@@ -680,16 +680,29 @@ describe('CanvasApp real-account render smoke', () => {
     expect(v1.tarot.q).toBe('Вырастет ли мой доход весной?');
     expect(v1.runes.q).toBe('Стоит ли запускать проект?');
     expect(v1.runes.spreads).toHaveLength(3);
+    // Premium has zero "в Premium" spam on spread rows, uses clear button labels, and tracks 15/month shared pool
+    expect(v1.tarot.spreads.every((sp: { price: string }) => sp.price === '')).toBe(true);
+    expect(v1.runes.spreads.every((sp: { price: string }) => sp.price === '')).toBe(true);
+    expect(v1.tarot.cta).toBe('Разложить карты');
+    expect(v1.runes.cta).toBe('Вытянуть руны');
+    expect(v1.tarotHub.price).toContain('Осталось 15 из 15');
+    // Natal chapters use distinct icons instead of repeating one book glyph
+    expect(new Set(v1.chapters.map((ch: { icon: string }) => ch.icon)).size).toBeGreaterThanOrEqual(5);
 
-    // 1-rune spread ("Да или нет") resolves 1 stone
+    // 1-rune spread ("Да или нет") resolves 1 stone and decrements the shared 15/month pool
     v1.runes.spreads[2].pick();
     inst.startRuneBag();
+    expect(inst.renderVals().tarotHub.price).toContain('Осталось 14 из 15');
     inst.setState({ runeStage: 1 });
     inst.renderVals().runes.bagStones[4].pick();
     inst.renderVals().runes.open();
     const runeOne = inst.renderVals();
     expect(runeOne.runes.cast).toHaveLength(1);
     expect(runeOne.runes.spreadName).toBe('Да или нет');
+    // Once 15/15 used in Premium, CTA offers extra pack 3 for 49 RUB
+    inst.setState({ premOracleUsed: 15, spreadBalance: 0 });
+    expect(inst.renderVals().tarot.cta).toBe('3 расклада за 49 ₽');
+    expect(inst.renderVals().runes.cta).toBe('3 расклада за 49 ₽');
     clearTimeout(inst.runeT);
 
     // OpenAI Luna daily budget router: gpt-5.6-luna < 2.4M -> gpt-6-luna >= 2.4M -> resets next UTC day (03:00 MSK)
