@@ -661,7 +661,7 @@ export default function CanvasApp() {
             kpUrl={apiUrl('/api/app/kp-weather')}
             sharePost={browseSharePost}
             feedCommunity={feedCommunity}
-            canCommentOnFeed={false}
+            canCommentOnFeed={Boolean(profile?.id && !profile.isGuest)}
             signText={browseSignText}
             oracle={browseOracle}
             theme={readPref('theme') ?? undefined}
@@ -1098,7 +1098,7 @@ export default function CanvasApp() {
           kpUrl={apiUrl('/api/app/kp-weather')}
           sharePost={sharePost}
           feedCommunity={feedCommunity}
-          canCommentOnFeed={Boolean(real && real.account !== 'guest')}
+          canCommentOnFeed={Boolean(currentProfile?.id && !currentProfile.isGuest)}
           signText={signText}
           periodText={real ? periodText : undefined}
           ambient={real ? ambient : undefined}
