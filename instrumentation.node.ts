@@ -51,3 +51,7 @@ void import('./lib/horoscope/signMonthScheduler')
       message
     );
   });
+
+void import('./lib/neboFeedEditor')
+  .then(({ scheduleNeboFeedEditor }) => scheduleNeboFeedEditor())
+  .catch(() => console.warn('[instrumentation] NEBO feed editor scheduler failed to start'));
