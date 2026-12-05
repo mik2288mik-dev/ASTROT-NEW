@@ -256,7 +256,7 @@ export const TAROT_QUESTIONS: readonly string[] = [
 ];
 
 export const TAROT_EXAMPLE = {
-  who: 'Кати',
+  who: '',
   question: 'Стоит ли мне менять работу в ближайшее время?',
   keys: ['strength', 'star', 'wheel'],
   texts: [
