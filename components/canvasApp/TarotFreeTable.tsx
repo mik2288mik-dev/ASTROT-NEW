@@ -269,7 +269,7 @@ export default function TarotFreeTable({
     if (count >= 7) return clamp(Math.round(base * (isWide ? 0.85 : 0.78)), 58, 100);
     return clamp(base, 66, 114);
   }, [tableSize.w, isWide, activeTemplate.slots.length]);
-  const cardHeight = Math.round(cardWidth * 1.56);
+  const cardHeight = Math.round(cardWidth * 1.5);
 
   const handleShuffle = useCallback(
     (nextAllowReversed?: boolean) => {
@@ -903,7 +903,7 @@ export default function TarotFreeTable({
   const sheetBg = isLightCloth ? 'rgba(250, 244, 234, 0.98)' : 'rgba(22, 16, 58, 0.96)';
 
   const fanCardW = isWide ? 66 : 52;
-  const fanCardH = Math.round(fanCardW * 1.56);
+  const fanCardH = Math.round(fanCardW * 1.5);
   const stackLayers = Math.max(1, Math.min(8, Math.ceil(remainingEntries.length / 10)));
   const fanSplit = Math.ceil(remainingEntries.length / 2);
   const fanTopRow = remainingEntries.slice(0, fanSplit);
@@ -1320,7 +1320,7 @@ export default function TarotFreeTable({
             style={{
               position: 'relative',
               width: isWide ? 82 : 72,
-              height: isWide ? 126 : 112,
+              height: isWide ? 123 : 108,
               padding: 0,
               border: 0,
               background: 'none',
@@ -1341,12 +1341,12 @@ export default function TarotFreeTable({
                     inset: 0,
                     borderRadius: 10,
                     transform: `translate(${depth * 1.4}px, ${depth * 1.5}px)`,
-                    border: `1.5px solid ${isTop ? backTheme.border : 'rgba(255,236,190,0.48)'}`,
+                    border: `1px solid ${isTop ? 'rgba(255,226,154,0.45)' : 'rgba(255,226,154,0.28)'}`,
                     background: isTop
-                      ? (backTheme.useArt ? `${backTheme.bg} url(${TAROT_BACK}) center / cover no-repeat` : backTheme.bg)
-                      : '#241B5E',
+                      ? (backTheme.useArt ? `${backTheme.bg} url(${TAROT_BACK}) center / 100% 100% no-repeat` : backTheme.bg)
+                      : '#1E154A',
                     boxShadow: isTop
-                      ? '0 14px 26px -10px rgba(4,2,20,0.85)'
+                      ? 'inset 0 1px 1px rgba(255,255,255,0.3), 0 14px 26px -10px rgba(4,2,20,0.85)'
                       : '0 2px 4px rgba(0,0,0,0.35)',
                     animation: isTop && stackFlick > 0 ? 'nbFtStackFlick 0.22s cubic-bezier(.22,1,.36,1)' : 'none',
                   }}
@@ -1427,13 +1427,13 @@ export default function TarotFreeTable({
                         width: '100%',
                         height: '100%',
                         borderRadius: 8,
-                        border: `1.25px solid ${isHover ? '#FFE29A' : backTheme.border}`,
+                        border: `1px solid ${isHover ? '#FFE29A' : 'rgba(255,226,154,0.42)'}`,
                         background: backTheme.useArt
-                          ? `${backTheme.bg} url(${TAROT_BACK}) center / cover no-repeat`
+                          ? `${backTheme.bg} url(${TAROT_BACK}) center / 100% 100% no-repeat`
                           : backTheme.bg,
                         boxShadow: isHover
-                          ? '0 14px 26px -6px rgba(255,226,154,0.58)'
-                          : '0 6px 14px -8px rgba(4,2,20,0.85)',
+                          ? 'inset 0 1px 1px rgba(255,255,255,0.35), 0 14px 26px -6px rgba(255,226,154,0.58)'
+                          : 'inset 0 1px 0 rgba(255,255,255,0.22), 0 6px 14px -8px rgba(4,2,20,0.88)',
                       }}
                     />
                   </button>
@@ -1655,14 +1655,15 @@ export default function TarotFreeTable({
                   borderRadius: 10,
                 }}
               >
-                {/* Back Face */}
+                {/* Back Face - crisp seamless volumetric cardstock, zero double-edge */}
                 <div
                   className="nb-ft-card-face"
                   style={{
                     background: backTheme.useArt
-                      ? `${backTheme.bg} url(${TAROT_BACK}) center / cover no-repeat`
+                      ? `${backTheme.bg} url(${TAROT_BACK}) center / 100% 100% no-repeat`
                       : backTheme.bg,
-                    border: `1.5px solid ${backTheme.border}`,
+                    border: '1px solid rgba(255, 226, 154, 0.44)',
+                    boxShadow: 'inset 0 1px 1px rgba(255, 255, 255, 0.34), inset 0 -1px 2px rgba(6, 3, 24, 0.5)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -1693,7 +1694,10 @@ export default function TarotFreeTable({
                   style={{
                     transform: 'rotateY(180deg)',
                     background: '#161233',
-                    border: `1.5px solid ${isSelected ? cloth.accent : 'rgba(255,236,190,0.9)'}`,
+                    border: `1px solid ${isSelected ? cloth.accent : 'rgba(255,232,178,0.65)'}`,
+                    boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.28)',
+                    opacity: item.faceUp ? 1 : 0,
+                    transition: 'opacity 0.08s linear 0.14s',
                   }}
                 >
                   <img
