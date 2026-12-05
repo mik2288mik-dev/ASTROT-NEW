@@ -796,8 +796,8 @@ export default function TarotFreeTable({
         position: 'fixed',
         inset: 0,
         zIndex: 9990,
-        width: '100vw',
-        height: '100dvh',
+        width: '100%',
+        height: '100%',
         display: 'flex',
         flexDirection: 'column',
         background: cloth.bg,
@@ -848,8 +848,8 @@ export default function TarotFreeTable({
           flex: 'none',
           display: 'flex',
           alignItems: 'center',
-          gap: 8,
-          padding: 'max(10px, env(safe-area-inset-top)) 12px 8px',
+          gap: 5,
+          padding: 'max(10px, env(safe-area-inset-top)) 10px 7px',
           zIndex: 30,
         }}
       >
@@ -885,27 +885,27 @@ export default function TarotFreeTable({
           style={{
             flex: 1,
             minWidth: 0,
-            height: 38,
-            padding: '0 12px',
-            borderRadius: 19,
+            height: 36,
+            padding: '0 10px',
+            borderRadius: 18,
             border: `1px solid ${glassBorder}`,
             background: glassBg,
             color: cloth.text,
             font: 'inherit',
-            fontSize: 13.5,
+            fontSize: 12.5,
             fontWeight: 700,
             cursor: 'pointer',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 6,
+            gap: 4,
             overflow: 'hidden',
           }}
         >
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {activeTemplate.shortTitle}
           </span>
-          <span style={{ opacity: 0.72, fontSize: 11, flex: 'none' }}>Схема ▾</span>
+          <span style={{ opacity: 0.78, fontSize: 11, flex: 'none' }}>▾</span>
         </button>
 
         <button
@@ -915,14 +915,14 @@ export default function TarotFreeTable({
             setPanel((p) => (p === 'guide' ? null : 'guide'));
           }}
           style={{
-            height: 38,
-            padding: '0 11px',
-            borderRadius: 19,
+            height: 36,
+            padding: '0 9px',
+            borderRadius: 18,
             border: `1px solid ${panel === 'guide' ? cloth.accent : glassBorder}`,
             background: panel === 'guide' ? 'rgba(247,201,72,0.2)' : glassBg,
             color: cloth.text,
             font: 'inherit',
-            fontSize: 12.5,
+            fontSize: 12,
             fontWeight: 700,
             cursor: 'pointer',
             flex: 'none',
@@ -939,14 +939,14 @@ export default function TarotFreeTable({
           }}
           aria-label="Настройки стола и сукна"
           style={{
-            height: 38,
-            padding: '0 11px',
-            borderRadius: 19,
+            height: 36,
+            padding: '0 9px',
+            borderRadius: 18,
             border: `1px solid ${panel === 'style' ? cloth.accent : glassBorder}`,
             background: panel === 'style' ? 'rgba(247,201,72,0.2)' : glassBg,
             color: cloth.text,
             font: 'inherit',
-            fontSize: 12.5,
+            fontSize: 12,
             fontWeight: 700,
             cursor: 'pointer',
             flex: 'none',
@@ -962,14 +962,14 @@ export default function TarotFreeTable({
             setPanel((p) => (p === 'journal' ? null : 'journal'));
           }}
           style={{
-            height: 38,
-            padding: '0 11px',
-            borderRadius: 19,
+            height: 36,
+            padding: '0 9px',
+            borderRadius: 18,
             border: `1px solid ${panel === 'journal' ? cloth.accent : glassBorder}`,
             background: panel === 'journal' ? 'rgba(247,201,72,0.2)' : glassBg,
             color: cloth.text,
             font: 'inherit',
-            fontSize: 12.5,
+            fontSize: 12,
             fontWeight: 700,
             cursor: 'pointer',
             flex: 'none',
