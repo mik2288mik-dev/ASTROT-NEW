@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { TAROT_BACK, TAROT_CARDS } from '../../lib/tarot';
+import { TAROT_CARDS } from '../../lib/tarot';
 import {
   TAROT_BACK_THEMES,
   TAROT_CLOTH_THEMES,
@@ -739,7 +739,7 @@ export default function TarotFreeTable({
       for (const item of sorted) {
         const cx = (item.xPct / 100) * (W - 120) + 60;
         const cy = tableTop + (item.yPct / 100) * tableH;
-        const imgSrc = item.faceUp ? getCardFaceUrl(item.card) : TAROT_BACK;
+        const imgSrc = item.faceUp ? getCardFaceUrl(item.card) : backTheme.image;
         const img = await loadImage(imgSrc);
 
         ctx.save();
@@ -807,7 +807,7 @@ export default function TarotFreeTable({
     } catch {
       showToast('Не удалось сохранить снимок');
     }
-  }, [activeTemplate.title, analysis.quint, cards, cloth.accent, clothId, deck.dateKey, deck.shortHash, question, sensory, showToast]);
+  }, [activeTemplate.title, analysis.quint, backTheme.image, cards, cloth.accent, clothId, deck.dateKey, deck.shortHash, question, sensory, showToast]);
 
   const handleAiInterpret = useCallback(async () => {
     const opened = cards.filter((c) => c.faceUp);
@@ -1341,10 +1341,10 @@ export default function TarotFreeTable({
                     inset: 0,
                     borderRadius: 10,
                     transform: `translate(${depth * 1.4}px, ${depth * 1.5}px)`,
-                    border: `1px solid ${isTop ? 'rgba(255,226,154,0.45)' : 'rgba(255,226,154,0.28)'}`,
+                    border: `1px solid ${isTop ? backTheme.border : 'rgba(255,226,154,0.28)'}`,
                     background: isTop
-                      ? (backTheme.useArt ? `${backTheme.bg} url(${TAROT_BACK}) center / 100% 100% no-repeat` : backTheme.bg)
-                      : '#1E154A',
+                      ? `${backTheme.bg} url(${backTheme.image}) center / 100% 100% no-repeat`
+                      : backTheme.edgeColor,
                     boxShadow: isTop
                       ? 'inset 0 1px 1px rgba(255,255,255,0.3), 0 14px 26px -10px rgba(4,2,20,0.85)'
                       : '0 2px 4px rgba(0,0,0,0.35)',
@@ -1427,10 +1427,8 @@ export default function TarotFreeTable({
                         width: '100%',
                         height: '100%',
                         borderRadius: 8,
-                        border: `1px solid ${isHover ? '#FFE29A' : 'rgba(255,226,154,0.42)'}`,
-                        background: backTheme.useArt
-                          ? `${backTheme.bg} url(${TAROT_BACK}) center / 100% 100% no-repeat`
-                          : backTheme.bg,
+                        border: `1px solid ${isHover ? '#FFE29A' : backTheme.border}`,
+                        background: `${backTheme.bg} url(${backTheme.image}) center / 100% 100% no-repeat`,
                         boxShadow: isHover
                           ? 'inset 0 1px 1px rgba(255,255,255,0.35), 0 14px 26px -6px rgba(255,226,154,0.58)'
                           : 'inset 0 1px 0 rgba(255,255,255,0.22), 0 6px 14px -8px rgba(4,2,20,0.88)',
@@ -1504,10 +1502,8 @@ export default function TarotFreeTable({
                   position: 'absolute',
                   inset: 0,
                   borderRadius: 12,
-                  border: `1.5px solid ${backTheme.border}`,
-                  background: backTheme.useArt
-                    ? `${backTheme.bg} url(${TAROT_BACK}) center / cover no-repeat`
-                    : backTheme.bg,
+                  border: `1px solid ${backTheme.border}`,
+                  background: `${backTheme.bg} url(${backTheme.image}) center / 100% 100% no-repeat`,
                   boxShadow: '0 14px 24px -10px rgba(0,0,20,0.8)',
                   animation: `${idx % 2 === 0 ? 'nbFtRiffleL' : 'nbFtRiffleR'} 0.52s ${idx * 0.05}s cubic-bezier(.45,0,.55,1) both`,
                 }}
@@ -1659,34 +1655,11 @@ export default function TarotFreeTable({
                 <div
                   className="nb-ft-card-face"
                   style={{
-                    background: backTheme.useArt
-                      ? `${backTheme.bg} url(${TAROT_BACK}) center / 100% 100% no-repeat`
-                      : backTheme.bg,
-                    border: '1px solid rgba(255, 226, 154, 0.44)',
+                    background: `${backTheme.bg} url(${backTheme.image}) center / 100% 100% no-repeat`,
+                    border: `1px solid ${backTheme.border}`,
                     boxShadow: 'inset 0 1px 1px rgba(255, 255, 255, 0.34), inset 0 -1px 2px rgba(6, 3, 24, 0.5)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
                   }}
-                >
-                  {!backTheme.useArt && (
-                    <div
-                      style={{
-                        width: '82%',
-                        height: '86%',
-                        borderRadius: 6,
-                        border: `1px solid ${backTheme.accent}`,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: backTheme.accent,
-                        fontSize: 18,
-                      }}
-                    >
-                      ✦
-                    </div>
-                  )}
-                </div>
+                />
 
                 {/* Front Face */}
                 <div
@@ -2635,21 +2608,14 @@ export default function TarotFreeTable({
                         >
                           <span
                             style={{
-                              width: 36,
-                              height: 54,
+                              width: 44,
+                              height: 66,
                               borderRadius: 7,
-                              border: `1.5px solid ${bk.border}`,
-                              background: bk.useArt ? `${bk.bg} url(${TAROT_BACK}) center / cover no-repeat` : bk.bg,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              color: bk.accent,
-                              fontSize: 14,
-                              boxShadow: '0 6px 14px -6px rgba(0,0,0,0.6)',
+                              border: `1px solid ${active ? '#FFE29A' : bk.border}`,
+                              background: `${bk.bg} url(${bk.image}) center / 100% 100% no-repeat`,
+                              boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.28), 0 8px 16px -6px rgba(0,0,0,0.68)',
                             }}
-                          >
-                            {!bk.useArt ? '✦' : ''}
-                          </span>
+                          />
                           <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>
                             {bk.name}
                           </span>
