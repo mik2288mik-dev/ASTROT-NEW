@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { TAROT_BACK, TAROT_CARDS, type TarotCard } from '../../lib/tarot';
+import { TAROT_BACK, TAROT_CARDS } from '../../lib/tarot';
 import {
   TAROT_BACK_THEMES,
   TAROT_CLOTH_THEMES,
@@ -33,7 +33,6 @@ export type TarotFreeTableProps = {
   initialQuestion?: string;
   onClose: () => void;
   onOpenPremium: () => void;
-  /** Optional hook to check/consume a spread credit (15/mo in Premium or paid pack). Returns true if allowed. */
   onConsumeAiSpread?: () => boolean;
 };
 
@@ -45,8 +44,7 @@ type ActivePanel =
   | 'proof'
   | 'analysis'
   | 'journal'
-  | 'cut'
-  | 'fan';
+  | 'cut';
 
 type AiReadingState = {
   loading: boolean;
@@ -58,12 +56,26 @@ type AiReadingState = {
 };
 
 const SNAP_RADIUS_PCT = 10.5;
+const FAN_VISIBLE_COUNT = 13;
+
+const STAR_POINTS: ReadonlyArray<[number, number, number, number]> = [
+  [8, 12, 1.4, 0.55], [19, 28, 1.1, 0.4], [31, 9, 1.6, 0.65], [44, 21, 1.0, 0.35],
+  [58, 14, 1.5, 0.5], [73, 25, 1.2, 0.45], [88, 11, 1.7, 0.6], [92, 34, 1.1, 0.4],
+  [12, 52, 1.3, 0.45], [26, 68, 1.0, 0.35], [41, 45, 1.5, 0.4], [64, 58, 1.2, 0.45],
+  [79, 49, 1.6, 0.55], [89, 71, 1.3, 0.45], [17, 84, 1.4, 0.5], [52, 82, 1.1, 0.35],
+  [71, 88, 1.5, 0.5], [35, 76, 1.2, 0.4],
+];
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 
 const formatShortDate = (ts: number) => {
   try {
-    return new Date(ts).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return new Date(ts).toLocaleDateString('ru-RU', {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
   } catch {
     return '';
   }
@@ -86,6 +98,9 @@ export default function TarotFreeTable({
   const [hapticOn, setHapticOn] = useState(true);
   const [soundOn, setSoundOn] = useState(true);
   const [cleanMode, setCleanMode] = useState(false);
+  const [fanOpen, setFanOpen] = useState(true);
+  const [fanOffset, setFanOffset] = useState(0);
+  const [fanHoveredIdx, setFanHoveredIdx] = useState<number | null>(null);
   const [question, setQuestion] = useState(initialQuestion);
   const [shuffling, setShuffling] = useState(false);
   const [panel, setPanel] = useState<ActivePanel>(null);
@@ -98,10 +113,10 @@ export default function TarotFreeTable({
   const [aiReading, setAiReading] = useState<AiReadingState | null>(null);
   const [draggingUid, setDraggingUid] = useState<string | null>(null);
   const [hoverSlotN, setHoverSlotN] = useState<number | null>(null);
-  const [tableSize, setTableSize] = useState({ w: 390, h: 520 });
+  const [tableSize, setTableSize] = useState({ w: 390, h: 480 });
 
   const tableRef = useRef<HTMLDivElement | null>(null);
-  const zTopRef = useRef(20);
+  const zTopRef = useRef(10);
   const dragRef = useRef<{
     uid: string;
     pointerId: number;
@@ -111,6 +126,7 @@ export default function TarotFreeTable({
     origYPct: number;
     moved: boolean;
   } | null>(null);
+  const fanSwipeRef = useRef<{ startX: number; origOffset: number; moved: boolean } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   const sensory = useMemo(() => ({ haptic: hapticOn, sound: soundOn }), [hapticOn, soundOn]);
@@ -118,7 +134,7 @@ export default function TarotFreeTable({
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2200);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2100);
   }, []);
 
   useEffect(() => {
@@ -137,12 +153,12 @@ export default function TarotFreeTable({
     };
     measure();
     window.addEventListener('resize', measure);
-    const id = window.setTimeout(measure, 120);
+    const id = window.setTimeout(measure, 100);
     return () => {
       window.removeEventListener('resize', measure);
       window.clearTimeout(id);
     };
-  }, [open, panel]);
+  }, [open, panel, fanOpen, cleanMode]);
 
   const activeTemplate = useMemo(
     () => TAROT_TABLE_TEMPLATES.find((t) => t.id === templateId) || TAROT_TABLE_TEMPLATES[0],
@@ -174,14 +190,20 @@ export default function TarotFreeTable({
     [cards, selectedUid],
   );
 
-  // Adaptive card sizing: scales cleanly from narrow 360px phone up to Fold and iPad
+  const maxFanOffset = Math.max(0, remainingEntries.length - FAN_VISIBLE_COUNT);
+  const safeFanOffset = clamp(fanOffset, 0, maxFanOffset);
+  const visibleFanEntries = useMemo(
+    () => remainingEntries.slice(safeFanOffset, safeFanOffset + FAN_VISIBLE_COUNT),
+    [remainingEntries, safeFanOffset],
+  );
+
   const isWide = tableSize.w >= 680;
   const cardWidth = useMemo(() => {
     const count = activeTemplate.slots.length;
-    const base = isWide ? 104 : Math.round(tableSize.w * 0.2);
-    if (count >= 10) return clamp(Math.round(base * (isWide ? 0.78 : 0.72)), 54, 96);
-    if (count >= 7) return clamp(Math.round(base * (isWide ? 0.86 : 0.8)), 60, 104);
-    return clamp(base, 68, 118);
+    const base = isWide ? 102 : Math.round(tableSize.w * 0.195);
+    if (count >= 10) return clamp(Math.round(base * (isWide ? 0.78 : 0.7)), 52, 92);
+    if (count >= 7) return clamp(Math.round(base * (isWide ? 0.85 : 0.78)), 58, 100);
+    return clamp(base, 66, 114);
   }, [tableSize.w, isWide, activeTemplate.slots.length]);
   const cardHeight = Math.round(cardWidth * 1.56);
 
@@ -194,29 +216,32 @@ export default function TarotFreeTable({
       setDeck(fresh);
       setCards([]);
       setSelectedUid(null);
+      setSlotTip(null);
       setBottomShown(false);
       setAiReading(null);
+      setFanOffset(0);
       setCutDraft(39);
-      window.setTimeout(() => setShuffling(false), 460);
-      showToast(`Колода 78 карт запечатана ${fresh.shortHash}`);
+      window.setTimeout(() => setShuffling(false), 680);
+      showToast('Колода из 78 карт перетасована');
     },
     [allowReversed, sensory, showToast],
   );
 
   const handleApplyCut = useCallback(() => {
     if (cards.length > 0) {
-      showToast('Срезку лучше делать до снятия первой карты');
+      showToast('Срезку делают до снятия первой карты');
       return;
     }
     tarotFeedback('cut', sensory);
     setDeck((prev) => cutSealedDeck(prev, cutDraft));
+    setFanOffset(0);
     setPanel(null);
     showToast(`Колода срезана на ${cutDraft}-й карте`);
   }, [cards.length, cutDraft, sensory, showToast]);
 
   const drawSpecificEntry = useCallback(
-    (entryIndexInCutOrder: number, opts?: { clarifierOf?: TableCardItem }) => {
-      const entry = remainingEntries[entryIndexInCutOrder];
+    (remainingIdx: number, opts?: { clarifierOf?: TableCardItem }) => {
+      const entry = remainingEntries[remainingIdx];
       if (!entry) {
         showToast('Все 78 карт уже на столе');
         return;
@@ -230,7 +255,7 @@ export default function TarotFreeTable({
 
       let xPct = 50;
       let yPct = 48;
-      let rotDeg = ((entry.index % 5) - 2) * 1.3;
+      let rotDeg = ((entry.index % 5) - 2) * 1.2;
       let slotId: number | undefined;
       let slotLabel: string | undefined;
 
@@ -246,13 +271,16 @@ export default function TarotFreeTable({
         slotId = nextFreeSlot.n;
         slotLabel = nextFreeSlot.label;
       } else {
-        // Neat organic grid placement in free mode
+        // Neat airy placement across the table without awkward piling
         const idx = cards.length;
-        const cols = isWide ? 5 : 3;
+        const cols = isWide ? 5 : 4;
         const col = idx % cols;
         const row = Math.floor(idx / cols) % 3;
-        xPct = cols === 5 ? 16 + col * 17 : 22 + col * 28;
-        yPct = 24 + row * 25 + ((idx % 2) * 2 - 1);
+        const layer = Math.floor(idx / (cols * 3));
+        const xStep = cols === 5 ? 17 : 21;
+        const xStart = cols === 5 ? 16 : 18.5;
+        xPct = clamp(xStart + col * xStep + layer * 2.2, 12, 88);
+        yPct = clamp(24 + row * 27 + layer * 2.5, 16, 84);
       }
 
       const item: TableCardItem = {
@@ -295,14 +323,14 @@ export default function TarotFreeTable({
   const revealAllCards = useCallback(() => {
     const closed = cards.filter((c) => !c.faceUp);
     if (closed.length === 0) {
-      showToast(cards.length ? 'Все карты на столе уже открыты' : 'Сначала вытяни карты на стол');
+      showToast(cards.length ? 'Все карты уже открыты' : 'Вытяни карты из веера сверху');
       return;
     }
     closed.forEach((c, idx) => {
       window.setTimeout(() => {
         tarotFeedback('flip', sensory);
         setCards((prev) => prev.map((it) => (it.uid === c.uid ? { ...it, faceUp: true } : it)));
-      }, idx * 140);
+      }, idx * 120);
     });
   }, [cards, sensory, showToast]);
 
@@ -354,28 +382,25 @@ export default function TarotFreeTable({
     [activeTemplate.slots, cards],
   );
 
-  const onCardPointerDown = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>, cardItem: TableCardItem) => {
-      e.stopPropagation();
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId);
-      } catch { /* ignore capture error */ }
-      zTopRef.current += 1;
-      const topZ = zTopRef.current;
-      setCards((prev) => prev.map((c) => (c.uid === cardItem.uid ? { ...c, zIndex: topZ } : c)));
-      setDraggingUid(cardItem.uid);
-      dragRef.current = {
-        uid: cardItem.uid,
-        pointerId: e.pointerId,
-        startX: e.clientX,
-        startY: e.clientY,
-        origXPct: cardItem.xPct,
-        origYPct: cardItem.yPct,
-        moved: false,
-      };
-    },
-    [],
-  );
+  const onCardPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>, cardItem: TableCardItem) => {
+    e.stopPropagation();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch { /* ignore */ }
+    zTopRef.current += 1;
+    const topZ = zTopRef.current;
+    setCards((prev) => prev.map((c) => (c.uid === cardItem.uid ? { ...c, zIndex: topZ } : c)));
+    setDraggingUid(cardItem.uid);
+    dragRef.current = {
+      uid: cardItem.uid,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origXPct: cardItem.xPct,
+      origYPct: cardItem.yPct,
+      moved: false,
+    };
+  }, []);
 
   const onCardPointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
@@ -396,9 +421,7 @@ export default function TarotFreeTable({
       const nearest = findNearestSlot(nextX, nextY, dr.uid);
       setHoverSlotN(nearest ? nearest.n : null);
 
-      setCards((prev) =>
-        prev.map((c) => (c.uid === dr.uid ? { ...c, xPct: nextX, yPct: nextY } : c)),
-      );
+      setCards((prev) => prev.map((c) => (c.uid === dr.uid ? { ...c, xPct: nextX, yPct: nextY } : c)));
     },
     [findNearestSlot, sensory],
   );
@@ -412,7 +435,6 @@ export default function TarotFreeTable({
       setHoverSlotN(null);
 
       if (!dr.moved) {
-        // Clean tap: flip if face down, open cheat sheet if face up
         if (!cardItem.faceUp) {
           flipCard(cardItem.uid);
         } else {
@@ -423,7 +445,6 @@ export default function TarotFreeTable({
         return;
       }
 
-      // Dropped after dragging -> check magnetic snap to template slot
       const current = cards.find((c) => c.uid === dr.uid);
       if (!current) return;
       const snap = findNearestSlot(current.xPct, current.yPct, dr.uid);
@@ -457,6 +478,32 @@ export default function TarotFreeTable({
     [cards, findNearestSlot, flipCard, sensory],
   );
 
+  const onFanPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      fanSwipeRef.current = { startX: e.clientX, origOffset: safeFanOffset, moved: false };
+    },
+    [safeFanOffset],
+  );
+
+  const onFanPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      const sw = fanSwipeRef.current;
+      if (!sw) return;
+      const dx = e.clientX - sw.startX;
+      if (Math.abs(dx) > 10) sw.moved = true;
+      if (!sw.moved) return;
+      const deltaCards = Math.round(-dx / 22);
+      setFanOffset(clamp(sw.origOffset + deltaCards, 0, maxFanOffset));
+    },
+    [maxFanOffset],
+  );
+
+  const onFanPointerUp = useCallback(() => {
+    window.setTimeout(() => {
+      fanSwipeRef.current = null;
+    }, 0);
+  }, []);
+
   const handlePickTemplate = useCallback(
     (tplId: TarotTableTemplateId) => {
       const tpl = TAROT_TABLE_TEMPLATES.find((t) => t.id === tplId);
@@ -468,7 +515,6 @@ export default function TarotFreeTable({
       }
       tarotFeedback('snap', sensory);
       setTemplateId(tplId);
-      // Gently re-seat existing cards onto slots if template has slots
       if (tpl.slots.length > 0) {
         setCards((prev) =>
           prev.map((c, idx) => {
@@ -495,7 +541,7 @@ export default function TarotFreeTable({
 
   const handleSaveToJournal = useCallback(() => {
     if (cards.length === 0) {
-      showToast('Выложи хотя бы одну карту, чтобы сохранить стол');
+      showToast('Выложи хотя бы одну карту на стол');
       return;
     }
     const entry: TarotJournalEntry = {
@@ -521,7 +567,7 @@ export default function TarotFreeTable({
     const next = saveTarotJournalEntry(entry);
     setJournal(next);
     tarotFeedback('snap', sensory);
-    showToast('Расклад сохранён в дневник стола');
+    showToast('Расклад сохранён в дневник');
   }, [activeTemplate.title, bottomEntry, bottomShown, cards, deck.shortHash, question, sensory, showToast, templateId]);
 
   const handleLoadJournalEntry = useCallback(
@@ -569,8 +615,7 @@ export default function TarotFreeTable({
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
-      // Velvet background gradient
-      const bgGrad = ctx.createRadialGradient(W * 0.5, H * 0.35, 80, W * 0.5, H * 0.5, H * 0.72);
+      const bgGrad = ctx.createLinearGradient(0, 0, W * 0.25, H);
       if (clothId === 'emerald') {
         bgGrad.addColorStop(0, '#16483B');
         bgGrad.addColorStop(1, '#061A15');
@@ -581,16 +626,16 @@ export default function TarotFreeTable({
         bgGrad.addColorStop(0, '#F2E9DA');
         bgGrad.addColorStop(1, '#D3C1A3');
       } else {
-        bgGrad.addColorStop(0, '#1E2554');
-        bgGrad.addColorStop(1, '#070A1C');
+        bgGrad.addColorStop(0, '#120D33');
+        bgGrad.addColorStop(0.52, '#24186A');
+        bgGrad.addColorStop(1, '#43208F');
       }
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, W, H);
 
       const fg = clothId === 'linen' ? '#231A0F' : '#FFFFFF';
-      const muted = clothId === 'linen' ? 'rgba(58,43,24,0.72)' : 'rgba(226,232,255,0.76)';
+      const muted = clothId === 'linen' ? 'rgba(58,43,24,0.72)' : 'rgba(226,232,255,0.78)';
 
-      // Header
       ctx.fillStyle = cloth.accent;
       ctx.font = '700 28px Onest, sans-serif';
       ctx.textAlign = 'center';
@@ -598,14 +643,12 @@ export default function TarotFreeTable({
 
       ctx.fillStyle = fg;
       ctx.font = '700 40px Onest, sans-serif';
-      const titleLine = (question.trim() || activeTemplate.title).slice(0, 44);
-      ctx.fillText(titleLine, W / 2, 134);
+      ctx.fillText((question.trim() || activeTemplate.title).slice(0, 44), W / 2, 134);
 
       ctx.fillStyle = muted;
       ctx.font = '500 24px Onest, sans-serif';
-      ctx.fillText(`${activeTemplate.title} · ${deck.dateKey} · SHA-256 ${deck.shortHash}`, W / 2, 178);
+      ctx.fillText(`${activeTemplate.title} · ${deck.dateKey}`, W / 2, 178);
 
-      // Load and draw each card on table area (y: 230..1360)
       const loadImage = (src: string) =>
         new Promise<HTMLImageElement | null>((resolve) => {
           const img = new Image();
@@ -617,7 +660,7 @@ export default function TarotFreeTable({
 
       const tableTop = 230;
       const tableH = 1100;
-      const cW = cards.length >= 9 ? 168 : 210;
+      const cW = cards.length >= 9 ? 164 : 206;
       const cH = Math.round(cW * 1.56);
 
       const sorted = [...cards].sort((a, b) => a.zIndex - b.zIndex);
@@ -649,7 +692,7 @@ export default function TarotFreeTable({
           ctx.drawImage(img, -cW / 2, -cH / 2, cW, cH);
           ctx.restore();
         }
-        ctx.strokeStyle = 'rgba(255,232,178,0.85)';
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.roundRect(-cW / 2, -cH / 2, cW, cH, 16);
@@ -657,7 +700,6 @@ export default function TarotFreeTable({
         ctx.restore();
       }
 
-      // Footer summary: Quintessence & badge
       ctx.fillStyle = fg;
       ctx.font = '600 26px Onest, sans-serif';
       const quintLine = analysis.quint
@@ -667,7 +709,7 @@ export default function TarotFreeTable({
 
       ctx.fillStyle = muted;
       ctx.font = '500 22px Onest, sans-serif';
-      ctx.fillText('Честная цифровая копия Таро Уэйта - Смит · Проверено SHA-256', W / 2, 1506);
+      ctx.fillText(`Таро Уэйта - Смит · Проверено SHA-256 ${deck.shortHash}`, W / 2, 1506);
 
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
       if (!blob) return;
@@ -677,7 +719,7 @@ export default function TarotFreeTable({
       if (typeof nav.share === 'function' && (!nav.canShare || nav.canShare({ files: [file] }))) {
         await nav.share({
           title: 'Мой расклад Таро в NEBO',
-          text: `${question.trim() || activeTemplate.title} · SHA-256 ${deck.shortHash}`,
+          text: `${question.trim() || activeTemplate.title}`,
           files: [file],
         });
         showToast('Снимок стола отправлен');
@@ -691,14 +733,14 @@ export default function TarotFreeTable({
         showToast('Снимок стола сохранён в PNG');
       }
     } catch {
-      showToast('Не удалось сохранить снимок стола');
+      showToast('Не удалось сохранить снимок');
     }
   }, [activeTemplate.title, analysis.quint, cards, cloth.accent, clothId, deck.dateKey, deck.shortHash, question, sensory, showToast]);
 
   const handleAiInterpret = useCallback(async () => {
     const opened = cards.filter((c) => c.faceUp);
     if (opened.length === 0) {
-      showToast('Сначала переверни хотя бы 1 карту на столе');
+      showToast('Сначала переверни хотя бы 1 карту');
       return;
     }
     if (onConsumeAiSpread && !onConsumeAiSpread()) {
@@ -784,8 +826,12 @@ export default function TarotFreeTable({
 
   const selectedMeta = selectedCard ? getCardMeta(selectedCard.card) : null;
   const isLightCloth = clothId === 'linen';
-  const glassBg = isLightCloth ? 'rgba(35, 26, 15, 0.1)' : 'rgba(255, 255, 255, 0.1)';
-  const glassBorder = isLightCloth ? 'rgba(35, 26, 15, 0.18)' : 'rgba(255, 255, 255, 0.18)';
+  const glassBg = isLightCloth ? 'rgba(35, 26, 15, 0.1)' : 'rgba(255, 255, 255, 0.13)';
+  const glassBorder = isLightCloth ? 'rgba(35, 26, 15, 0.18)' : 'rgba(255, 255, 255, 0.22)';
+  const sheetBg = isLightCloth ? 'rgba(250, 244, 234, 0.98)' : 'rgba(22, 16, 58, 0.96)';
+
+  const fanCardW = isWide ? 82 : 68;
+  const fanCardH = Math.round(fanCardW * 1.56);
 
   return (
     <div
@@ -809,15 +855,24 @@ export default function TarotFreeTable({
       }}
     >
       <style>{`
-        @keyframes nbDeckShuffle {
-          0% { transform: translateX(0) rotate(0deg); }
-          25% { transform: translateX(-14px) rotate(-6deg); }
-          55% { transform: translateX(14px) rotate(5deg); }
-          80% { transform: translateX(-6px) rotate(-2deg); }
-          100% { transform: translateX(0) rotate(0deg); }
+        @keyframes nbFtRiffleL {
+          0%, 100% { transform: translateX(0) rotate(0deg); }
+          45% { transform: translateX(-34px) rotate(-8deg); }
         }
-        @keyframes nbToastIn {
-          from { opacity: 0; transform: translate(-50%, 10px); }
+        @keyframes nbFtRiffleR {
+          0%, 100% { transform: translateX(0) rotate(0deg); }
+          45% { transform: translateX(34px) rotate(8deg); }
+        }
+        @keyframes nbFtCardDeal {
+          from { opacity: 0; transform: translate(-50%, -80%) scale(0.76); }
+          to { opacity: 1; }
+        }
+        @keyframes nbFtSheetUp {
+          from { opacity: 0; transform: translateY(18px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes nbFtToastIn {
+          from { opacity: 0; transform: translate(-50%, 8px); }
           to { opacity: 1; transform: translate(-50%, 0); }
         }
         .nb-ft-card-inner {
@@ -825,7 +880,7 @@ export default function TarotFreeTable({
           width: 100%;
           height: 100%;
           transform-style: preserve-3d;
-          transition: transform 0.52s cubic-bezier(.22, 1, .36, 1);
+          transition: transform 0.54s cubic-bezier(.22, 1, .36, 1);
         }
         .nb-ft-card-face {
           position: absolute;
@@ -835,6 +890,12 @@ export default function TarotFreeTable({
           border-radius: 10px;
           overflow: hidden;
         }
+        .nb-ft-btn {
+          transition: transform .14s cubic-bezier(.22,1,.36,1), background-color .16s ease, border-color .16s ease;
+        }
+        .nb-ft-btn:active {
+          transform: scale(0.96);
+        }
         .nb-ft-scroll-hide {
           scrollbar-width: none;
           -ms-overflow-style: none;
@@ -842,30 +903,70 @@ export default function TarotFreeTable({
         .nb-ft-scroll-hide::-webkit-scrollbar { display: none; }
       `}</style>
 
-      {/* Top Bar */}
+      {/* Native NEBO Ambient Warm Glow + Starfield */}
+      {!isLightCloth && (
+        <>
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              left: '50%',
+              top: '34%',
+              width: 520,
+              height: 520,
+              marginLeft: -260,
+              marginTop: -180,
+              borderRadius: '50%',
+              background: 'radial-gradient(circle, rgba(255,226,154,.2), rgba(255,226,154,0) 62%)',
+              pointerEvents: 'none',
+              zIndex: 0,
+            }}
+          />
+          <div aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 0 }}>
+            {STAR_POINTS.map(([x, y, sz, op], idx) => (
+              <span
+                key={idx}
+                style={{
+                  position: 'absolute',
+                  left: `${x}%`,
+                  top: `${y}%`,
+                  width: sz,
+                  height: sz,
+                  borderRadius: '50%',
+                  background: '#FFFFFF',
+                  opacity: op,
+                }}
+              />
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* Top Bar - Clean, Airy, Telegram-grade */}
       <header
         style={{
+          position: 'relative',
+          zIndex: 25,
           flex: 'none',
           display: 'flex',
           alignItems: 'center',
-          gap: 5,
-          padding: 'max(10px, env(safe-area-inset-top)) 10px 7px',
-          zIndex: 30,
+          gap: 7,
+          padding: 'max(10px, env(safe-area-inset-top)) 12px 6px',
         }}
       >
         <button
           type="button"
+          className="nb-ft-btn"
           onClick={onClose}
-          aria-label="Закрыть стол"
+          aria-label="Назад"
           style={{
-            width: 38,
-            height: 38,
+            width: 36,
+            height: 36,
             borderRadius: '50%',
             border: `1px solid ${glassBorder}`,
             background: glassBg,
+            backdropFilter: 'blur(12px)',
             color: cloth.text,
-            fontSize: 18,
-            fontWeight: 600,
             cursor: 'pointer',
             display: 'inline-flex',
             alignItems: 'center',
@@ -873,11 +974,14 @@ export default function TarotFreeTable({
             flex: 'none',
           }}
         >
-          &lt;
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
         </button>
 
         <button
           type="button"
+          className="nb-ft-btn"
           onClick={() => {
             tarotFeedback('tap', sensory);
             setPanel((p) => (p === 'templates' ? null : 'templates'));
@@ -886,20 +990,20 @@ export default function TarotFreeTable({
             flex: 1,
             minWidth: 0,
             height: 36,
-            padding: '0 10px',
+            padding: '0 12px',
             borderRadius: 18,
-            border: `1px solid ${glassBorder}`,
+            border: `1px solid ${panel === 'templates' ? cloth.accent : glassBorder}`,
             background: glassBg,
+            backdropFilter: 'blur(12px)',
             color: cloth.text,
             font: 'inherit',
-            fontSize: 12.5,
-            fontWeight: 700,
+            fontSize: 13.5,
+            fontWeight: 600,
             cursor: 'pointer',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 4,
-            overflow: 'hidden',
+            gap: 6,
           }}
         >
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -910,135 +1014,286 @@ export default function TarotFreeTable({
 
         <button
           type="button"
+          className="nb-ft-btn"
           onClick={() => {
             tarotFeedback('tap', sensory);
             setPanel((p) => (p === 'guide' ? null : 'guide'));
           }}
           style={{
             height: 36,
-            padding: '0 9px',
+            padding: '0 12px',
             borderRadius: 18,
             border: `1px solid ${panel === 'guide' ? cloth.accent : glassBorder}`,
-            background: panel === 'guide' ? 'rgba(247,201,72,0.2)' : glassBg,
+            background: panel === 'guide' ? 'rgba(255,226,154,0.2)' : glassBg,
+            backdropFilter: 'blur(12px)',
             color: cloth.text,
             font: 'inherit',
-            fontSize: 12,
-            fontWeight: 700,
+            fontSize: 13,
+            fontWeight: 600,
             cursor: 'pointer',
+            whiteSpace: 'nowrap',
             flex: 'none',
           }}
         >
-          Пособие
+          Книга Таро
         </button>
 
         <button
           type="button"
+          className="nb-ft-btn"
           onClick={() => {
             tarotFeedback('tap', sensory);
             setPanel((p) => (p === 'style' ? null : 'style'));
           }}
-          aria-label="Настройки стола и сукна"
+          aria-label="Настройки стола, сукна и рубашек"
           style={{
+            width: 36,
             height: 36,
-            padding: '0 9px',
-            borderRadius: 18,
+            borderRadius: '50%',
             border: `1px solid ${panel === 'style' ? cloth.accent : glassBorder}`,
-            background: panel === 'style' ? 'rgba(247,201,72,0.2)' : glassBg,
+            background: panel === 'style' ? 'rgba(255,226,154,0.2)' : glassBg,
+            backdropFilter: 'blur(12px)',
             color: cloth.text,
-            font: 'inherit',
-            fontSize: 12,
-            fontWeight: 700,
             cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
             flex: 'none',
           }}
         >
-          Стол
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            tarotFeedback('tap', sensory);
-            setPanel((p) => (p === 'journal' ? null : 'journal'));
-          }}
-          style={{
-            height: 36,
-            padding: '0 9px',
-            borderRadius: 18,
-            border: `1px solid ${panel === 'journal' ? cloth.accent : glassBorder}`,
-            background: panel === 'journal' ? 'rgba(247,201,72,0.2)' : glassBg,
-            color: cloth.text,
-            font: 'inherit',
-            fontSize: 12,
-            fontWeight: 700,
-            cursor: 'pointer',
-            flex: 'none',
-          }}
-        >
-          Дневник
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <line x1="4" y1="6" x2="20" y2="6" />
+            <circle cx="9" cy="6" r="2" fill="currentColor" />
+            <line x1="4" y1="12" x2="20" y2="12" />
+            <circle cx="15" cy="12" r="2" fill="currentColor" />
+            <line x1="4" y1="18" x2="20" y2="18" />
+            <circle cx="11" cy="18" r="2" fill="currentColor" />
+          </svg>
         </button>
       </header>
 
-      {/* Compact question input + Quint / SHA-256 live strip */}
+      {/* Clean full-width Question Input (No noisy SHA-256 banner here) */}
       {!cleanMode && (
-        <div
-          style={{
-            flex: 'none',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            padding: '0 12px 6px',
-            zIndex: 25,
-          }}
-        >
+        <div style={{ position: 'relative', zIndex: 25, flex: 'none', padding: '0 12px 4px' }}>
           <input
             type="text"
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
-            placeholder="Вопрос к колоде (по желанию)..."
+            placeholder="Задай вопрос колоде..."
             style={{
-              flex: 1,
-              minWidth: 0,
+              width: '100%',
+              boxSizing: 'border-box',
               height: 34,
-              padding: '0 12px',
+              padding: '0 14px',
               borderRadius: 17,
               border: `1px solid ${glassBorder}`,
-              background: isLightCloth ? 'rgba(255,255,255,0.55)' : 'rgba(8, 12, 32, 0.42)',
+              background: isLightCloth ? 'rgba(255,255,255,0.62)' : 'rgba(12, 8, 38, 0.34)',
               color: cloth.text,
               font: 'inherit',
-              fontSize: 13,
+              fontSize: 13.5,
               outline: 'none',
               userSelect: 'text',
               WebkitUserSelect: 'text',
             }}
           />
-          <button
-            type="button"
-            onClick={() => {
-              tarotFeedback('tap', sensory);
-              setPanel((p) => (p === 'proof' ? null : 'proof'));
-            }}
-            style={{
-              height: 34,
-              padding: '0 10px',
-              borderRadius: 17,
-              border: `1px solid ${glassBorder}`,
-              background: glassBg,
-              color: cloth.accent,
-              font: 'inherit',
-              fontSize: 11.5,
-              fontWeight: 700,
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
-              flex: 'none',
-            }}
-          >
-            SHA-256 {deck.shortHash}
-          </button>
         </div>
       )}
 
-      {/* Main Velvet Table Surface (100% responsive across Phone, Fold & iPad) */}
+      {/* Native NEBO Curved 78-Card Fan at Top of Table */}
+      <div
+        style={{
+          position: 'relative',
+          zIndex: 20,
+          flex: 'none',
+          height: fanOpen ? (isWide ? 148 : 124) : 32,
+          transition: 'height 0.28s cubic-bezier(.22,1,.36,1)',
+          overflow: 'hidden',
+        }}
+      >
+        {fanOpen ? (
+          <div
+            onPointerDown={onFanPointerDown}
+            onPointerMove={onFanPointerMove}
+            onPointerUp={onFanPointerUp}
+            onPointerCancel={onFanPointerUp}
+            style={{
+              position: 'relative',
+              width: '100%',
+              height: '100%',
+              touchAction: 'pan-y',
+            }}
+          >
+            {/* Left / Right curved fan glide controls */}
+            {safeFanOffset > 0 && (
+              <button
+                type="button"
+                aria-label="Листать веер влево"
+                onClick={() => {
+                  tarotFeedback('tap', sensory);
+                  setFanOffset((o) => clamp(o - 5, 0, maxFanOffset));
+                }}
+                style={{
+                  position: 'absolute',
+                  left: 6,
+                  top: '44%',
+                  transform: 'translateY(-50%)',
+                  zIndex: 30,
+                  width: 28,
+                  height: 28,
+                  borderRadius: '50%',
+                  border: `1px solid ${glassBorder}`,
+                  background: 'rgba(14,10,44,0.68)',
+                  color: '#FFFFFF',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                ‹
+              </button>
+            )}
+            {safeFanOffset < maxFanOffset && (
+              <button
+                type="button"
+                aria-label="Листать веер вправо"
+                onClick={() => {
+                  tarotFeedback('tap', sensory);
+                  setFanOffset((o) => clamp(o + 5, 0, maxFanOffset));
+                }}
+                style={{
+                  position: 'absolute',
+                  right: 6,
+                  top: '44%',
+                  transform: 'translateY(-50%)',
+                  zIndex: 30,
+                  width: 28,
+                  height: 28,
+                  borderRadius: '50%',
+                  border: `1px solid ${glassBorder}`,
+                  background: 'rgba(14,10,44,0.68)',
+                  color: '#FFFFFF',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                ›
+              </button>
+            )}
+
+            {/* Authentic NEBO Arc Fan */}
+            {visibleFanEntries.map((entry, i) => {
+              const count = visibleFanEntries.length;
+              const mid = (count - 1) / 2;
+              const step = count > 1 ? (isWide ? 2.5 : 2.35) : 0;
+              const deg = (i - mid) * step;
+              const isHover = fanHoveredIdx === i;
+              return (
+                <button
+                  key={entry.index}
+                  type="button"
+                  aria-label={`Вытянуть карту ${safeFanOffset + i + 1} из колоды`}
+                  onPointerEnter={() => setFanHoveredIdx(i)}
+                  onPointerLeave={() => setFanHoveredIdx((cur) => (cur === i ? null : cur))}
+                  onClick={() => {
+                    if (fanSwipeRef.current?.moved) return;
+                    drawSpecificEntry(safeFanOffset + i);
+                  }}
+                  style={{
+                    position: 'absolute',
+                    left: '50%',
+                    top: 10,
+                    width: fanCardW,
+                    height: fanCardH,
+                    marginLeft: -fanCardW / 2,
+                    padding: 0,
+                    border: 0,
+                    background: 'none',
+                    transformOrigin: '50% 620px',
+                    transform: `rotate(${deg.toFixed(2)}deg) translateY(${isHover ? -10 : 0}px)`,
+                    transition: 'transform 0.24s cubic-bezier(.22,1,.36,1)',
+                    cursor: 'pointer',
+                    zIndex: i + 1,
+                  }}
+                >
+                  <span
+                    style={{
+                      display: 'block',
+                      width: '100%',
+                      height: '100%',
+                      borderRadius: 10,
+                      border: `1.5px solid ${isHover ? '#FFE29A' : backTheme.border}`,
+                      background: backTheme.useArt
+                        ? `${backTheme.bg} url(${TAROT_BACK}) center / cover no-repeat`
+                        : backTheme.bg,
+                      boxShadow: isHover
+                        ? '0 12px 24px -6px rgba(255,226,154,0.45)'
+                        : '0 10px 20px -10px rgba(4,2,20,0.85)',
+                    }}
+                  />
+                </button>
+              );
+            })}
+
+            {/* Subtle counter + collapse pill */}
+            <button
+              type="button"
+              onClick={() => {
+                tarotFeedback('tap', sensory);
+                setFanOpen(false);
+              }}
+              style={{
+                position: 'absolute',
+                left: '50%',
+                bottom: 2,
+                transform: 'translateX(-50%)',
+                zIndex: 35,
+                padding: '2px 10px',
+                borderRadius: 999,
+                border: `1px solid ${glassBorder}`,
+                background: isLightCloth ? 'rgba(255,250,240,0.88)' : 'rgba(16, 11, 46, 0.78)',
+                color: cloth.muted,
+                font: 'inherit',
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              В колоде {remainingEntries.length} из 78 · Свернуть веер ▴
+            </button>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
+            <button
+              type="button"
+              className="nb-ft-btn"
+              onClick={() => {
+                tarotFeedback('tap', sensory);
+                setFanOpen(true);
+              }}
+              style={{
+                height: 28,
+                padding: '0 12px',
+                borderRadius: 14,
+                border: `1px solid ${glassBorder}`,
+                background: glassBg,
+                color: cloth.accent,
+                font: 'inherit',
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Открыть веер · осталось {remainingEntries.length} из 78 ▾
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* ISOLATED Velvet Table Surface - cards can NEVER escape above modals/dock */}
       <div
         ref={tableRef}
         onClick={() => {
@@ -1047,6 +1302,8 @@ export default function TarotFreeTable({
         }}
         style={{
           position: 'relative',
+          isolation: 'isolate',
+          zIndex: 5,
           flex: 1,
           minHeight: 0,
           width: '100%',
@@ -1054,29 +1311,41 @@ export default function TarotFreeTable({
           touchAction: 'none',
         }}
       >
-        {/* Subtle sacred geometry ring watermark on velvet */}
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 400 400"
-          style={{
-            position: 'absolute',
-            left: '50%',
-            top: '50%',
-            width: 'min(82vw, 520px)',
-            height: 'min(82vw, 520px)',
-            transform: 'translate(-50%, -50%)',
-            opacity: isLightCloth ? 0.14 : 0.08,
-            pointerEvents: 'none',
-          }}
-        >
-          <circle cx="200" cy="200" r="186" fill="none" stroke={cloth.accent} strokeWidth="1" strokeDasharray="4 6" />
-          <circle cx="200" cy="200" r="128" fill="none" stroke={cloth.accent} strokeWidth="0.9" />
-          <polygon points="200,20 355,290 45,290" fill="none" stroke={cloth.accent} strokeWidth="0.7" />
-          <polygon points="200,380 45,110 355,110" fill="none" stroke={cloth.accent} strokeWidth="0.7" />
-        </svg>
+        {/* Live Riffle Shuffle Animation (authentic NEBO feel) */}
+        {shuffling && (
+          <div
+            style={{
+              position: 'absolute',
+              left: '50%',
+              top: '46%',
+              width: 96,
+              height: 148,
+              transform: 'translate(-50%, -50%)',
+              zIndex: 5000,
+              pointerEvents: 'none',
+            }}
+          >
+            {[0, 1, 2, 3].map((idx) => (
+              <span
+                key={idx}
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  borderRadius: 12,
+                  border: `1.5px solid ${backTheme.border}`,
+                  background: backTheme.useArt
+                    ? `${backTheme.bg} url(${TAROT_BACK}) center / cover no-repeat`
+                    : backTheme.bg,
+                  boxShadow: '0 14px 24px -10px rgba(0,0,20,0.8)',
+                  animation: `${idx % 2 === 0 ? 'nbFtRiffleL' : 'nbFtRiffleR'} 0.52s ${idx * 0.05}s cubic-bezier(.45,0,.55,1) both`,
+                }}
+              />
+            ))}
+          </div>
+        )}
 
-        {/* Empty table welcome hint */}
-        {cards.length === 0 && activeTemplate.slots.length === 0 && (
+        {/* Empty Table Prompt (in native NEBO voice) */}
+        {!shuffling && cards.length === 0 && activeTemplate.slots.length === 0 && (
           <div
             style={{
               position: 'absolute',
@@ -1084,21 +1353,21 @@ export default function TarotFreeTable({
               top: '48%',
               transform: 'translate(-50%, -50%)',
               textAlign: 'center',
-              maxWidth: 300,
+              maxWidth: 290,
               padding: '0 16px',
               pointerEvents: 'none',
             }}
           >
-            <div style={{ fontSize: 16, fontWeight: 700, color: cloth.text }}>
-              Свободный стол · 78 карт
+            <div style={{ fontSize: 16, fontWeight: 600, color: cloth.text }}>
+              Нажми на карты в веере сверху
             </div>
             <div style={{ marginTop: 6, fontSize: 13, lineHeight: 1.45, color: cloth.muted }}>
-              Жми на колоду внизу или открой «Веер 78», двигай карты пальцем куда хочешь, тап - переворот.
+              Вытягивай из всех 78 карт, двигай пальцем по столу, тап - переворот. Схемы раскладов в меню сверху.
             </div>
           </div>
         )}
 
-        {/* Magnetic Template Slots */}
+        {/* Magnetic Template Slots (clean dashed outline like native tarotDeck) */}
         {activeTemplate.slots.map((slot) => {
           const isHovered = hoverSlotN === slot.n;
           return (
@@ -1120,7 +1389,7 @@ export default function TarotFreeTable({
                 transform: `translate(-50%, -50%) rotate(${slot.rotDeg ?? 0}deg)`,
                 borderRadius: 11,
                 border: `1.5px dashed ${isHovered ? cloth.accent : cloth.slotBorder}`,
-                background: isHovered ? 'rgba(247, 201, 72, 0.16)' : 'rgba(255, 255, 255, 0.03)',
+                background: isHovered ? 'rgba(255, 226, 154, 0.16)' : 'rgba(255, 255, 255, 0.03)',
                 color: cloth.text,
                 display: 'flex',
                 flexDirection: 'column',
@@ -1129,7 +1398,7 @@ export default function TarotFreeTable({
                 gap: 3,
                 padding: 4,
                 cursor: 'pointer',
-                zIndex: 2,
+                zIndex: 1,
                 transition: 'border-color .16s ease, background .16s ease',
               }}
             >
@@ -1138,10 +1407,10 @@ export default function TarotFreeTable({
                   width: 20,
                   height: 20,
                   borderRadius: '50%',
-                  background: isHovered ? cloth.accent : glassBg,
-                  color: isHovered ? '#1B1406' : cloth.accent,
+                  background: isHovered ? cloth.accent : 'rgba(255,255,255,0.12)',
+                  color: isHovered ? '#1E1506' : cloth.accent,
                   fontSize: 11,
-                  fontWeight: 800,
+                  fontWeight: 700,
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -1168,68 +1437,6 @@ export default function TarotFreeTable({
           );
         })}
 
-        {/* Bottom of the Deck (Shadow Card) floating badge on top-right when revealed */}
-        {bottomShown && bottomEntry && (
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              position: 'absolute',
-              right: 12,
-              top: 8,
-              zIndex: 28,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: '6px 10px 6px 6px',
-              borderRadius: 14,
-              border: `1px solid ${cloth.accent}`,
-              background: isLightCloth ? 'rgba(255,250,240,0.92)' : 'rgba(11, 15, 38, 0.88)',
-              backdropFilter: 'blur(10px)',
-              maxWidth: 230,
-            }}
-          >
-            <img
-              src={getCardFaceUrl(bottomEntry.card)}
-              alt={bottomEntry.card.name}
-              style={{
-                width: 34,
-                height: 52,
-                borderRadius: 6,
-                objectFit: 'cover',
-                transform: bottomEntry.reversed ? 'rotate(180deg)' : 'none',
-                flex: 'none',
-              }}
-            />
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: cloth.accent }}>
-                Дно колоды
-              </div>
-              <div style={{ fontSize: 12.5, fontWeight: 700, color: cloth.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {bottomEntry.card.name}{bottomEntry.reversed ? ' (перев.)' : ''}
-              </div>
-              <div style={{ fontSize: 11, color: cloth.muted, lineHeight: 1.25 }}>
-                {bottomEntry.card.keyword}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setBottomShown(false)}
-              aria-label="Скрыть дно колоды"
-              style={{
-                border: 0,
-                background: 'transparent',
-                color: cloth.muted,
-                fontSize: 14,
-                fontWeight: 700,
-                cursor: 'pointer',
-                padding: '0 2px',
-              }}
-            >
-              ×
-            </button>
-          </div>
-        )}
-
         {/* Placed Draggable & Flippable Tarot Cards */}
         {cards.map((item) => {
           const isDragging = draggingUid === item.uid;
@@ -1247,12 +1454,13 @@ export default function TarotFreeTable({
                 top: `${item.yPct}%`,
                 width: cardWidth,
                 height: cardHeight,
-                zIndex: isDragging ? 999 : item.zIndex,
-                transform: `translate(-50%, -50%) rotate(${item.rotDeg}deg) scale(${isDragging ? 1.08 : 1})`,
+                zIndex: isDragging ? 9000 : item.zIndex,
+                transform: `translate(-50%, -50%) rotate(${item.rotDeg}deg) scale(${isDragging ? 1.07 : 1})`,
                 transition: isDragging ? 'none' : 'transform 0.22s cubic-bezier(.22,1,.36,1)',
                 perspective: 900,
                 cursor: isDragging ? 'grabbing' : 'grab',
                 touchAction: 'none',
+                animation: 'nbFtCardDeal 0.28s cubic-bezier(.22,1,.36,1)',
               }}
             >
               <div
@@ -1260,10 +1468,10 @@ export default function TarotFreeTable({
                 style={{
                   transform: item.faceUp ? 'rotateY(180deg)' : 'rotateY(0deg)',
                   boxShadow: isDragging
-                    ? '0 26px 40px -12px rgba(0,0,0,0.72)'
+                    ? '0 26px 40px -12px rgba(0,0,0,0.75)'
                     : isSelected
-                      ? `0 0 0 2.5px ${cloth.accent}, 0 16px 28px -12px rgba(0,0,0,0.65)`
-                      : '0 14px 26px -12px rgba(0,0,0,0.6)',
+                      ? `0 0 0 2.5px ${cloth.accent}, 0 18px 30px -12px rgba(0,0,0,0.68)`
+                      : '0 14px 26px -12px rgba(4,2,20,0.72)',
                   borderRadius: 10,
                 }}
               >
@@ -1292,7 +1500,6 @@ export default function TarotFreeTable({
                         justifyContent: 'center',
                         color: backTheme.accent,
                         fontSize: 18,
-                        fontWeight: 700,
                       }}
                     >
                       ✦
@@ -1306,7 +1513,7 @@ export default function TarotFreeTable({
                   style={{
                     transform: 'rotateY(180deg)',
                     background: '#161233',
-                    border: `1.5px solid ${isSelected ? cloth.accent : 'rgba(255,232,178,0.88)'}`,
+                    border: `1.5px solid ${isSelected ? cloth.accent : 'rgba(255,236,190,0.9)'}`,
                   }}
                 >
                   <img
@@ -1326,10 +1533,10 @@ export default function TarotFreeTable({
                       style={{
                         position: 'absolute',
                         left: 4,
-                        top: 4,
+                        bottom: 4,
                         padding: '1px 5px',
                         borderRadius: 6,
-                        background: 'rgba(11, 13, 24, 0.8)',
+                        background: 'rgba(14, 10, 40, 0.84)',
                         color: '#FFE29A',
                         fontSize: 9,
                         fontWeight: 700,
@@ -1350,7 +1557,7 @@ export default function TarotFreeTable({
                     transform: 'translate(-50%, 3px)',
                     padding: '1px 6px',
                     borderRadius: 8,
-                    background: isLightCloth ? 'rgba(35,26,15,0.75)' : 'rgba(7,10,28,0.78)',
+                    background: isLightCloth ? 'rgba(35,26,15,0.78)' : 'rgba(14,10,44,0.82)',
                     color: '#FFFFFF',
                     fontSize: 9.5,
                     fontWeight: 600,
@@ -1367,481 +1574,498 @@ export default function TarotFreeTable({
             </div>
           );
         })}
-
-        {/* Slot Guidebook Tip Banner */}
-        {slotTip && (
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              position: 'absolute',
-              left: 12,
-              right: 12,
-              bottom: 10,
-              zIndex: 40,
-              padding: '12px 14px',
-              borderRadius: 18,
-              border: `1px solid ${cloth.accent}`,
-              background: isLightCloth ? 'rgba(255,250,240,0.96)' : 'rgba(12, 16, 40, 0.94)',
-              backdropFilter: 'blur(12px)',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <strong style={{ fontSize: 14, color: cloth.accent }}>
-                Позиция {slotTip.n} · {slotTip.label}
-              </strong>
-              <button
-                type="button"
-                onClick={() => setSlotTip(null)}
-                style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 16, cursor: 'pointer' }}
-              >
-                ×
-              </button>
-            </div>
-            <p style={{ margin: '4px 0 0', fontSize: 13, lineHeight: 1.45, color: cloth.text }}>
-              {slotTip.tip}
-            </p>
-          </div>
-        )}
-
-        {/* Opened Card Cheat Sheet Drawer */}
-        {selectedCard && selectedMeta && (
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              position: 'absolute',
-              left: 12,
-              right: 12,
-              bottom: 10,
-              maxWidth: 540,
-              margin: '0 auto',
-              zIndex: 45,
-              padding: 14,
-              borderRadius: 20,
-              border: `1px solid ${cloth.accent}`,
-              background: isLightCloth ? 'rgba(255,250,240,0.97)' : 'rgba(11, 15, 38, 0.95)',
-              backdropFilter: 'blur(14px)',
-              boxShadow: '0 20px 44px -16px rgba(0,0,0,0.75)',
-            }}
-          >
-            <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-              <img
-                src={getCardFaceUrl(selectedCard.card)}
-                alt={selectedCard.card.name}
-                style={{
-                  width: 58,
-                  height: 90,
-                  borderRadius: 9,
-                  objectFit: 'cover',
-                  border: `1px solid ${cloth.accent}`,
-                  transform: selectedCard.reversed ? 'rotate(180deg)' : 'none',
-                  flex: 'none',
-                }}
-              />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                  <strong style={{ fontSize: 16, color: cloth.text }}>
-                    {selectedCard.card.roman ? `${selectedCard.card.roman} · ` : ''}{selectedCard.card.name}
-                  </strong>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedUid(null)}
-                    style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 18, cursor: 'pointer' }}
-                  >
-                    ×
-                  </button>
-                </div>
-                <div style={{ fontSize: 12, color: cloth.accent, fontWeight: 600, marginTop: 2 }}>
-                  {selectedMeta.suitLabel} · {selectedMeta.elementLabel}
-                  {selectedCard.reversed ? ' · Перевёрнутая' : ' · Прямая'}
-                  {selectedCard.slotLabel ? ` · ${selectedCard.slotLabel}` : ''}
-                </div>
-                <p style={{ margin: '6px 0 0', fontSize: 13, lineHeight: 1.45, color: cloth.text }}>
-                  {selectedCard.reversed ? selectedMeta.reversedMeaning : selectedCard.card.day}
-                </p>
-                <p style={{ margin: '5px 0 0', fontSize: 12.5, lineHeight: 1.4, color: cloth.muted }}>
-                  Совет: {selectedCard.card.advice}
-                </p>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
-              <button
-                type="button"
-                onClick={() => rotateCard90(selectedCard.uid)}
-                style={{
-                  height: 32,
-                  padding: '0 10px',
-                  borderRadius: 16,
-                  border: `1px solid ${glassBorder}`,
-                  background: glassBg,
-                  color: cloth.text,
-                  font: 'inherit',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                Повернуть 90°
-              </button>
-              <button
-                type="button"
-                onClick={() => toggleCardReversed(selectedCard.uid)}
-                style={{
-                  height: 32,
-                  padding: '0 10px',
-                  borderRadius: 16,
-                  border: `1px solid ${glassBorder}`,
-                  background: glassBg,
-                  color: cloth.text,
-                  font: 'inherit',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                {selectedCard.reversed ? 'Сделать прямой' : 'Перевернуть 180°'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  drawSpecificEntry(0, { clarifierOf: selectedCard });
-                  setSelectedUid(null);
-                }}
-                style={{
-                  height: 32,
-                  padding: '0 10px',
-                  borderRadius: 16,
-                  border: `1px solid ${cloth.accent}`,
-                  background: 'rgba(247,201,72,0.16)',
-                  color: cloth.accent,
-                  font: 'inherit',
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                + Доп-карта
-              </button>
-              <button
-                type="button"
-                onClick={() => removeCardFromTable(selectedCard.uid)}
-                style={{
-                  height: 32,
-                  padding: '0 10px',
-                  borderRadius: 16,
-                  border: '1px solid rgba(255,120,120,0.4)',
-                  background: 'rgba(255,120,120,0.14)',
-                  color: isLightCloth ? '#9B1C1C' : '#FFC4C4',
-                  font: 'inherit',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  marginLeft: 'auto',
-                }}
-              >
-                Убрать
-              </button>
-            </div>
-          </div>
-        )}
       </div>
 
-      {/* Live 78-Card Scrollable Fan Drawer */}
-      {panel === 'fan' && (
+      {/* Floating Overlays ABOVE isolated table (zIndex: 45-50) -> NEVER covered by cards! */}
+      {bottomShown && bottomEntry && (
         <div
           style={{
-            flex: 'none',
-            padding: '8px 12px 10px',
-            borderTop: `1px solid ${glassBorder}`,
-            background: isLightCloth ? 'rgba(245,237,223,0.95)' : 'rgba(8, 12, 32, 0.92)',
-            zIndex: 35,
+            position: 'fixed',
+            left: 12,
+            right: 12,
+            top: 'max(60px, env(safe-area-inset-top))',
+            maxWidth: 420,
+            margin: '0 auto',
+            zIndex: 48,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            padding: '10px 12px',
+            borderRadius: 18,
+            border: `1px solid ${cloth.accent}`,
+            background: sheetBg,
+            backdropFilter: 'blur(16px)',
+            boxShadow: '0 18px 38px -14px rgba(0,0,0,0.75)',
+            animation: 'nbFtSheetUp .2s ease-out both',
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-            <span style={{ fontSize: 12.5, fontWeight: 700, color: cloth.accent }}>
-              Веер колоды · осталось {remainingEntries.length} из 78 (нажми на любую карту)
-            </span>
-            <button
-              type="button"
-              onClick={() => setPanel(null)}
-              style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}
-            >
-              Свернуть
-            </button>
-          </div>
-          <div
-            className="nb-ft-scroll-hide"
+          <img
+            src={getCardFaceUrl(bottomEntry.card)}
+            alt={bottomEntry.card.name}
             style={{
-              display: 'flex',
-              overflowX: 'auto',
-              padding: '6px 8px 6px 2px',
-              gap: 0,
+              width: 40,
+              height: 62,
+              borderRadius: 7,
+              objectFit: 'cover',
+              transform: bottomEntry.reversed ? 'rotate(180deg)' : 'none',
+              flex: 'none',
+            }}
+          />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: cloth.accent }}>
+              Дно колоды · скрытый фон
+            </div>
+            <div style={{ fontSize: 14, fontWeight: 700, color: cloth.text, marginTop: 2 }}>
+              {bottomEntry.card.name}{bottomEntry.reversed ? ' (перев.)' : ''}
+            </div>
+            <div style={{ fontSize: 12, color: cloth.muted, lineHeight: 1.35, marginTop: 2 }}>
+              {bottomEntry.card.keyword}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBottomShown(false)}
+            aria-label="Закрыть дно колоды"
+            style={{
+              width: 28,
+              height: 28,
+              borderRadius: '50%',
+              border: 0,
+              background: glassBg,
+              color: cloth.text,
+              fontSize: 16,
+              cursor: 'pointer',
+              flex: 'none',
             }}
           >
-            {remainingEntries.map((entry, idx) => (
-              <button
-                key={entry.index}
-                type="button"
-                onClick={() => drawSpecificEntry(idx)}
-                aria-label={`Вытянуть карту #${idx + 1} из веера`}
-                style={{
-                  flex: 'none',
-                  width: 48,
-                  height: 76,
-                  marginLeft: idx === 0 ? 0 : -24,
-                  borderRadius: 8,
-                  border: `1.5px solid ${backTheme.border}`,
-                  background: backTheme.useArt
-                    ? `${backTheme.bg} url(${TAROT_BACK}) center / cover no-repeat`
-                    : backTheme.bg,
-                  boxShadow: '-3px 4px 12px rgba(0,0,0,0.45)',
-                  cursor: 'pointer',
-                  transition: 'transform .14s ease',
-                }}
-              />
-            ))}
+            ×
+          </button>
+        </div>
+      )}
+
+      {slotTip && (
+        <div
+          style={{
+            position: 'fixed',
+            left: 12,
+            right: 12,
+            bottom: 136,
+            maxWidth: 460,
+            margin: '0 auto',
+            zIndex: 48,
+            padding: '12px 14px',
+            borderRadius: 18,
+            border: `1px solid ${cloth.accent}`,
+            background: sheetBg,
+            backdropFilter: 'blur(16px)',
+            boxShadow: '0 18px 38px -14px rgba(0,0,0,0.75)',
+            animation: 'nbFtSheetUp .2s ease-out both',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <strong style={{ fontSize: 14, color: cloth.accent }}>
+              Позиция {slotTip.n} · {slotTip.label}
+            </strong>
+            <button
+              type="button"
+              onClick={() => setSlotTip(null)}
+              style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 18, cursor: 'pointer' }}
+            >
+              ×
+            </button>
+          </div>
+          <p style={{ margin: '4px 0 0', fontSize: 13, lineHeight: 1.45, color: cloth.text }}>
+            {slotTip.tip}
+          </p>
+        </div>
+      )}
+
+      {selectedCard && selectedMeta && (
+        <div
+          style={{
+            position: 'fixed',
+            left: 12,
+            right: 12,
+            bottom: 130,
+            maxWidth: 520,
+            margin: '0 auto',
+            zIndex: 50,
+            padding: 14,
+            borderRadius: 20,
+            border: `1px solid ${cloth.accent}`,
+            background: sheetBg,
+            backdropFilter: 'blur(18px)',
+            boxShadow: '0 22px 48px -14px rgba(0,0,0,0.8)',
+            animation: 'nbFtSheetUp .2s ease-out both',
+          }}
+        >
+          <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+            <img
+              src={getCardFaceUrl(selectedCard.card)}
+              alt={selectedCard.card.name}
+              style={{
+                width: 58,
+                height: 90,
+                borderRadius: 9,
+                objectFit: 'cover',
+                border: `1px solid ${cloth.accent}`,
+                transform: selectedCard.reversed ? 'rotate(180deg)' : 'none',
+                flex: 'none',
+              }}
+            />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <strong style={{ fontSize: 16, color: cloth.text }}>
+                  {selectedCard.card.roman ? `${selectedCard.card.roman} · ` : ''}{selectedCard.card.name}
+                </strong>
+                <button
+                  type="button"
+                  onClick={() => setSelectedUid(null)}
+                  style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 18, cursor: 'pointer' }}
+                >
+                  ×
+                </button>
+              </div>
+              <div style={{ fontSize: 12, color: cloth.accent, fontWeight: 600, marginTop: 2 }}>
+                {selectedMeta.suitLabel} · {selectedMeta.elementLabel}
+                {selectedCard.reversed ? ' · Перевёрнутая' : ' · Прямая'}
+                {selectedCard.slotLabel ? ` · ${selectedCard.slotLabel}` : ''}
+              </div>
+              <p style={{ margin: '6px 0 0', fontSize: 13, lineHeight: 1.45, color: cloth.text }}>
+                {selectedCard.reversed ? selectedMeta.reversedMeaning : selectedCard.card.day}
+              </p>
+              <p style={{ margin: '5px 0 0', fontSize: 12.5, lineHeight: 1.4, color: cloth.muted }}>
+                Совет: {selectedCard.card.advice}
+              </p>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+            <button
+              type="button"
+              className="nb-ft-btn"
+              onClick={() => rotateCard90(selectedCard.uid)}
+              style={{
+                height: 32,
+                padding: '0 10px',
+                borderRadius: 16,
+                border: `1px solid ${glassBorder}`,
+                background: glassBg,
+                color: cloth.text,
+                font: 'inherit',
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Повернуть 90°
+            </button>
+            <button
+              type="button"
+              className="nb-ft-btn"
+              onClick={() => toggleCardReversed(selectedCard.uid)}
+              style={{
+                height: 32,
+                padding: '0 10px',
+                borderRadius: 16,
+                border: `1px solid ${glassBorder}`,
+                background: glassBg,
+                color: cloth.text,
+                font: 'inherit',
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              {selectedCard.reversed ? 'Сделать прямой' : 'Перевернуть'}
+            </button>
+            <button
+              type="button"
+              className="nb-ft-btn"
+              onClick={() => {
+                drawSpecificEntry(0, { clarifierOf: selectedCard });
+                setSelectedUid(null);
+              }}
+              style={{
+                height: 32,
+                padding: '0 10px',
+                borderRadius: 16,
+                border: `1px solid ${cloth.accent}`,
+                background: 'rgba(255,226,154,0.16)',
+                color: cloth.accent,
+                font: 'inherit',
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              + Доп-карта
+            </button>
+            <button
+              type="button"
+              className="nb-ft-btn"
+              onClick={() => removeCardFromTable(selectedCard.uid)}
+              style={{
+                height: 32,
+                padding: '0 10px',
+                borderRadius: 16,
+                border: '1px solid rgba(255,140,140,0.42)',
+                background: 'rgba(255,120,120,0.16)',
+                color: isLightCloth ? '#9B1C1C' : '#FFD1D1',
+                font: 'inherit',
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: 'pointer',
+                marginLeft: 'auto',
+              }}
+            >
+              Убрать
+            </button>
           </div>
         </div>
       )}
 
-      {/* Bottom Pro-Reader Dock */}
+      {/* Clean, Perfectly Spaced Bottom Dock (Zero Clipped Words) */}
       <footer
         style={{
+          position: 'relative',
+          zIndex: 25,
           flex: 'none',
-          padding: '8px 12px max(12px, env(safe-area-inset-bottom))',
-          borderTop: `1px solid ${glassBorder}`,
-          background: isLightCloth ? 'rgba(242,233,218,0.92)' : 'rgba(7, 10, 26, 0.88)',
-          backdropFilter: 'blur(14px)',
-          zIndex: 30,
+          padding: '6px 12px max(14px, env(safe-area-inset-bottom))',
+          background: isLightCloth
+            ? 'linear-gradient(180deg, rgba(242,233,218,0) 0%, rgba(242,233,218,0.92) 22%)'
+            : 'linear-gradient(180deg, rgba(20,14,54,0) 0%, rgba(16,11,46,0.88) 24%)',
         }}
       >
-        {/* Row 1: Deck Stack + Primary Pro Actions */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {/* Physical-feel Deck Stack */}
-          <button
-            type="button"
-            onClick={() => drawSpecificEntry(0)}
-            disabled={remainingEntries.length === 0}
-            style={{
-              position: 'relative',
-              width: 54,
-              height: 74,
-              borderRadius: 10,
-              border: `1.5px solid ${backTheme.border}`,
-              background: backTheme.useArt
-                ? `${backTheme.bg} url(${TAROT_BACK}) center / cover no-repeat`
-                : backTheme.bg,
-              boxShadow: '2px 2px 0 rgba(255,232,178,0.38), 4px 4px 0 rgba(0,0,0,0.45)',
-              cursor: remainingEntries.length ? 'pointer' : 'default',
-              flex: 'none',
-              animation: shuffling ? 'nbDeckShuffle 0.44s ease-in-out' : 'none',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'flex-end',
-              paddingBottom: 4,
-            }}
-          >
-            <span
+        <div style={{ maxWidth: 520, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {/* Row 1: 4 crisp equal deck actions */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6 }}>
+            <button
+              type="button"
+              className="nb-ft-btn"
+              onClick={() => handleShuffle()}
               style={{
-                padding: '1px 6px',
-                borderRadius: 8,
-                background: 'rgba(7, 10, 26, 0.84)',
-                color: '#FFE29A',
-                fontSize: 11,
-                fontWeight: 800,
+                height: 34,
+                padding: '0 6px',
+                borderRadius: 17,
+                border: `1px solid ${glassBorder}`,
+                background: glassBg,
+                backdropFilter: 'blur(10px)',
+                color: cloth.text,
+                font: 'inherit',
+                fontSize: 12.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
               }}
             >
-              {remainingEntries.length}
-            </span>
-          </button>
+              Тасовать
+            </button>
+            <button
+              type="button"
+              className="nb-ft-btn"
+              onClick={() => {
+                tarotFeedback('tap', sensory);
+                setPanel((p) => (p === 'cut' ? null : 'cut'));
+              }}
+              style={{
+                height: 34,
+                padding: '0 6px',
+                borderRadius: 17,
+                border: `1px solid ${glassBorder}`,
+                background: glassBg,
+                backdropFilter: 'blur(10px)',
+                color: cloth.text,
+                font: 'inherit',
+                fontSize: 12.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Срезать
+            </button>
+            <button
+              type="button"
+              className="nb-ft-btn"
+              onClick={() => {
+                tarotFeedback('flip', sensory);
+                setBottomShown((b) => !b);
+              }}
+              style={{
+                height: 34,
+                padding: '0 6px',
+                borderRadius: 17,
+                border: `1px solid ${bottomShown ? cloth.accent : glassBorder}`,
+                background: bottomShown ? 'rgba(255,226,154,0.22)' : glassBg,
+                backdropFilter: 'blur(10px)',
+                color: bottomShown ? cloth.accent : cloth.text,
+                font: 'inherit',
+                fontSize: 12.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Дно
+            </button>
+            <button
+              type="button"
+              className="nb-ft-btn"
+              onClick={revealAllCards}
+              style={{
+                height: 34,
+                padding: '0 6px',
+                borderRadius: 17,
+                border: `1px solid ${glassBorder}`,
+                background: glassBg,
+                backdropFilter: 'blur(10px)',
+                color: cloth.text,
+                font: 'inherit',
+                fontSize: 12.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Открыть
+            </button>
+          </div>
 
-          {/* Two rows of crisp action pills */}
-          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <div style={{ display: 'flex', gap: 6, overflowX: 'auto' }} className="nb-ft-scroll-hide">
-              <button
-                type="button"
-                onClick={() => {
-                  tarotFeedback('tap', sensory);
-                  setPanel((p) => (p === 'fan' ? null : 'fan'));
-                }}
-                style={{
-                  flex: 'none',
-                  height: 34,
-                  padding: '0 11px',
-                  borderRadius: 17,
-                  border: `1px solid ${panel === 'fan' ? cloth.accent : glassBorder}`,
-                  background: panel === 'fan' ? 'rgba(247,201,72,0.22)' : glassBg,
-                  color: cloth.text,
-                  font: 'inherit',
-                  fontSize: 12.5,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                Веер 78
-              </button>
-              <button
-                type="button"
-                onClick={() => handleShuffle()}
-                style={{
-                  flex: 'none',
-                  height: 34,
-                  padding: '0 11px',
-                  borderRadius: 17,
-                  border: `1px solid ${glassBorder}`,
-                  background: glassBg,
-                  color: cloth.text,
-                  font: 'inherit',
-                  fontSize: 12.5,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                Тасовать
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  tarotFeedback('tap', sensory);
-                  setPanel((p) => (p === 'cut' ? null : 'cut'));
-                }}
-                style={{
-                  flex: 'none',
-                  height: 34,
-                  padding: '0 11px',
-                  borderRadius: 17,
-                  border: `1px solid ${glassBorder}`,
-                  background: glassBg,
-                  color: cloth.text,
-                  font: 'inherit',
-                  fontSize: 12.5,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                Срезать
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  tarotFeedback('flip', sensory);
-                  setBottomShown((b) => !b);
-                }}
-                style={{
-                  flex: 'none',
-                  height: 34,
-                  padding: '0 11px',
-                  borderRadius: 17,
-                  border: `1px solid ${bottomShown ? cloth.accent : glassBorder}`,
-                  background: bottomShown ? 'rgba(247,201,72,0.2)' : glassBg,
-                  color: bottomShown ? cloth.accent : cloth.text,
-                  font: 'inherit',
-                  fontSize: 12.5,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                Дно колоды
-              </button>
-              <button
-                type="button"
-                onClick={revealAllCards}
-                style={{
-                  flex: 'none',
-                  height: 34,
-                  padding: '0 11px',
-                  borderRadius: 17,
-                  border: `1px solid ${glassBorder}`,
-                  background: glassBg,
-                  color: cloth.text,
-                  font: 'inherit',
-                  fontSize: 12.5,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                Открыть все
-              </button>
-            </div>
+          {/* Row 2: Main Gold Reading Button + Save + Snapshot */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1.45fr 1fr 1fr', gap: 6 }}>
+            <button
+              type="button"
+              className="nb-ft-btn"
+              onClick={() => {
+                tarotFeedback('tap', sensory);
+                setPanel((p) => (p === 'analysis' ? null : 'analysis'));
+              }}
+              style={{
+                height: 38,
+                padding: '0 10px',
+                borderRadius: 19,
+                border: 0,
+                background: 'linear-gradient(135deg, #FFE699 0%, #F7C948 55%, #EAB32E 100%)',
+                boxShadow: '0 8px 18px -10px rgba(247,201,72,0.65)',
+                color: '#2B1D05',
+                font: 'inherit',
+                fontSize: 13,
+                fontWeight: 700,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              Разбор стола
+            </button>
+            <button
+              type="button"
+              className="nb-ft-btn"
+              onClick={handleSaveToJournal}
+              style={{
+                height: 38,
+                padding: '0 8px',
+                borderRadius: 19,
+                border: `1px solid ${glassBorder}`,
+                background: glassBg,
+                backdropFilter: 'blur(10px)',
+                color: cloth.text,
+                font: 'inherit',
+                fontSize: 13,
+                fontWeight: 600,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Сохранить
+            </button>
+            <button
+              type="button"
+              className="nb-ft-btn"
+              onClick={() => void handleExportTableSnapshot()}
+              style={{
+                height: 38,
+                padding: '0 8px',
+                borderRadius: 19,
+                border: `1px solid ${glassBorder}`,
+                background: glassBg,
+                backdropFilter: 'blur(10px)',
+                color: cloth.text,
+                font: 'inherit',
+                fontSize: 13,
+                fontWeight: 600,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Снимок
+            </button>
+          </div>
 
-            <div style={{ display: 'flex', gap: 6, overflowX: 'auto' }} className="nb-ft-scroll-hide">
-              <button
-                type="button"
-                onClick={() => {
-                  tarotFeedback('tap', sensory);
-                  setPanel((p) => (p === 'analysis' ? null : 'analysis'));
-                }}
-                style={{
-                  flex: 1,
-                  minWidth: 112,
-                  height: 34,
-                  padding: '0 12px',
-                  borderRadius: 17,
-                  border: 0,
-                  background: 'linear-gradient(135deg, #FFE699 0%, #F7C948 55%, #EAB32E 100%)',
-                  color: '#2B1D05',
-                  font: 'inherit',
-                  fontSize: 12.5,
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {analysis.quint ? `Квинт · ${analysis.quint.name}` : 'Анализ и AI'}
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveToJournal}
-                style={{
-                  flex: 'none',
-                  height: 34,
-                  padding: '0 11px',
-                  borderRadius: 17,
-                  border: `1px solid ${glassBorder}`,
-                  background: glassBg,
-                  color: cloth.text,
-                  font: 'inherit',
-                  fontSize: 12.5,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                Сохранить
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleExportTableSnapshot()}
-                style={{
-                  flex: 'none',
-                  height: 34,
-                  padding: '0 11px',
-                  borderRadius: 17,
-                  border: `1px solid ${glassBorder}`,
-                  background: glassBg,
-                  color: cloth.text,
-                  font: 'inherit',
-                  fontSize: 12.5,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                Снимок
-              </button>
-            </div>
+          {/* Row 3: Quiet native NEBO bottom pills (Проверка честности + Дневник) */}
+          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 8, paddingTop: 1 }}>
+            <button
+              type="button"
+              className="nb-ft-btn"
+              onClick={() => {
+                tarotFeedback('tap', sensory);
+                setPanel((p) => (p === 'proof' ? null : 'proof'));
+              }}
+              style={{
+                height: 28,
+                padding: '0 12px',
+                borderRadius: 14,
+                border: `1px solid ${isLightCloth ? 'rgba(35,26,15,0.16)' : 'rgba(255,255,255,0.16)'}`,
+                background: isLightCloth ? 'rgba(35,26,15,0.06)' : 'rgba(14, 10, 44, 0.56)',
+                color: cloth.muted,
+                font: 'inherit',
+                fontSize: 11.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Проверка честности · SHA-256 ▾
+            </button>
+            <button
+              type="button"
+              className="nb-ft-btn"
+              onClick={() => {
+                tarotFeedback('tap', sensory);
+                setPanel((p) => (p === 'journal' ? null : 'journal'));
+              }}
+              style={{
+                height: 28,
+                padding: '0 12px',
+                borderRadius: 14,
+                border: `1px solid ${isLightCloth ? 'rgba(35,26,15,0.16)' : 'rgba(255,255,255,0.16)'}`,
+                background: isLightCloth ? 'rgba(35,26,15,0.06)' : 'rgba(14, 10, 44, 0.56)',
+                color: cloth.muted,
+                font: 'inherit',
+                fontSize: 11.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Дневник{journal.length > 0 ? ` (${journal.length})` : ''}
+            </button>
           </div>
         </div>
       </footer>
 
-      {/* Modal / Side Drawer Panels */}
-      {panel && panel !== 'fan' && (
+      {/* Modal / Side Drawer Panels (zIndex: 80 -> GUARANTEED above isolated table!) */}
+      {panel && (
         <div
           onClick={() => setPanel(null)}
           style={{
             position: 'fixed',
             inset: 0,
-            zIndex: 60,
-            background: 'rgba(4, 6, 18, 0.58)',
+            zIndex: 80,
+            background: 'rgba(8, 5, 24, 0.62)',
+            backdropFilter: 'blur(4px)',
             display: 'flex',
             justifyContent: isWide ? 'flex-end' : 'center',
             alignItems: isWide ? 'stretch' : 'flex-end',
@@ -1852,27 +2076,29 @@ export default function TarotFreeTable({
             className="nb-ft-scroll-hide"
             style={{
               width: isWide ? 420 : '100%',
-              maxHeight: isWide ? '100dvh' : '82dvh',
+              maxHeight: isWide ? '100%' : '82%',
               overflowY: 'auto',
-              background: isLightCloth ? '#FAF4EA' : '#101533',
+              background: sheetBg,
+              backdropFilter: 'blur(20px)',
               color: cloth.text,
-              borderTopLeftRadius: isWide ? 24 : 24,
+              borderTopLeftRadius: 24,
               borderTopRightRadius: isWide ? 0 : 24,
               borderBottomLeftRadius: isWide ? 24 : 0,
               border: `1px solid ${glassBorder}`,
               padding: '16px 16px max(24px, env(safe-area-inset-bottom))',
               boxSizing: 'border-box',
+              animation: 'nbFtSheetUp .22s cubic-bezier(.22,1,.36,1) both',
             }}
           >
             {/* 1) Templates Picker */}
             {panel === 'templates' && (
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Трафареты раскладов</h2>
-                  <button type="button" onClick={() => setPanel(null)} style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 20, cursor: 'pointer' }}>×</button>
+                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: cloth.text }}>Схемы раскладов</h2>
+                  <button type="button" onClick={() => setPanel(null)} style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 22, cursor: 'pointer' }}>×</button>
                 </div>
                 <p style={{ margin: '4px 0 12px', fontSize: 13, color: cloth.muted }}>
-                  На столе появятся пронумерованные золотые слоты с подсказками по каждой позиции - карты сами магнитятся в контур.
+                  На столе появятся пронумерованные слоты с подсказками по каждой позиции - карты сами магнитятся в контур.
                 </p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {TAROT_TABLE_TEMPLATES.map((tpl) => {
@@ -1888,20 +2114,20 @@ export default function TarotFreeTable({
                           padding: '12px 14px',
                           borderRadius: 16,
                           border: `1.5px solid ${active ? cloth.accent : glassBorder}`,
-                          background: active ? 'rgba(247,201,72,0.14)' : glassBg,
+                          background: active ? 'rgba(255,226,154,0.14)' : glassBg,
                           color: cloth.text,
                           cursor: 'pointer',
                         }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                          <strong style={{ fontSize: 14.5 }}>{tpl.title}</strong>
+                          <strong style={{ fontSize: 14.5, color: cloth.text }}>{tpl.title}</strong>
                           <span
                             style={{
                               fontSize: 11,
                               fontWeight: 700,
                               padding: '2px 8px',
                               borderRadius: 999,
-                              background: locked ? 'rgba(247,201,72,0.2)' : glassBg,
+                              background: locked ? 'rgba(255,226,154,0.2)' : glassBg,
                               color: locked ? cloth.accent : cloth.muted,
                             }}
                           >
@@ -1909,7 +2135,7 @@ export default function TarotFreeTable({
                           </span>
                         </div>
                         <div style={{ fontSize: 12.5, color: cloth.muted, marginTop: 3 }}>{tpl.subtitle}</div>
-                        <div style={{ fontSize: 12, color: cloth.text, opacity: 0.85, marginTop: 6, lineHeight: 1.4 }}>
+                        <div style={{ fontSize: 12, color: cloth.text, opacity: 0.88, marginTop: 6, lineHeight: 1.4 }}>
                           {tpl.readingTip}
                         </div>
                       </button>
@@ -1919,19 +2145,19 @@ export default function TarotFreeTable({
               </div>
             )}
 
-            {/* 2) Mini-Guidebook (Пособие) */}
+            {/* 2) Книга Таро раскладов */}
             {panel === 'guide' && (
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Пособие таролога NEBO</h2>
-                  <button type="button" onClick={() => setPanel(null)} style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 20, cursor: 'pointer' }}>×</button>
+                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: cloth.text }}>Книга Таро и раскладов</h2>
+                  <button type="button" onClick={() => setPanel(null)} style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 22, cursor: 'pointer' }}>×</button>
                 </div>
                 <p style={{ margin: '4px 0 12px', fontSize: 13, color: cloth.muted }}>
-                  Практический мини-учебник без эзотерической воды - как раскладывать и читать карты руками каждый день.
+                  Учебник и справочник раскладов NEBO - как задавать вопросы, читать сочетания и работать с колодой руками.
                 </p>
 
                 {activeTemplate.slots.length > 0 && (
-                  <div style={{ marginBottom: 14, padding: 12, borderRadius: 16, border: `1px solid ${cloth.accent}`, background: 'rgba(247,201,72,0.1)' }}>
+                  <div style={{ marginBottom: 14, padding: 12, borderRadius: 16, border: `1px solid ${cloth.accent}`, background: 'rgba(255,226,154,0.1)' }}>
                     <div style={{ fontSize: 13, fontWeight: 700, color: cloth.accent }}>
                       Текущая схема: {activeTemplate.title}
                     </div>
@@ -1958,7 +2184,7 @@ export default function TarotFreeTable({
                         }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                          <strong style={{ fontSize: 14.5 }}>{ch.title}</strong>
+                          <strong style={{ fontSize: 14.5, color: cloth.text }}>{ch.title}</strong>
                           {locked && (
                             <button
                               type="button"
@@ -1981,18 +2207,18 @@ export default function TarotFreeTable({
                         <div style={{ fontSize: 12.5, color: cloth.muted, marginTop: 2 }}>{ch.subtitle}</div>
                         {!locked ? (
                           <>
-                            <ul style={{ margin: '8px 0 0', paddingLeft: 16, fontSize: 13, lineHeight: 1.45 }}>
+                            <ul style={{ margin: '8px 0 0', paddingLeft: 16, fontSize: 13, lineHeight: 1.45, color: cloth.text }}>
                               {ch.bullets.map((b, i) => (
                                 <li key={i} style={{ marginBottom: 4 }}>{b}</li>
                               ))}
                             </ul>
-                            <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 12, background: 'rgba(247,201,72,0.12)', fontSize: 12.5, lineHeight: 1.4, color: cloth.accent }}>
+                            <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 12, background: 'rgba(255,226,154,0.12)', fontSize: 12.5, lineHeight: 1.4, color: cloth.accent }}>
                               {ch.proTip}
                             </div>
                           </>
                         ) : (
                           <div style={{ marginTop: 8, fontSize: 12.5, color: cloth.muted }}>
-                            Открой NEBO Premium, чтобы получить доступ ко всем главам пособия и 6 профи-трафаретам раскладов.
+                            Открой NEBO Premium, чтобы получить доступ ко всем главам Книги Таро и 6 профи-схемам раскладов.
                           </div>
                         )}
                       </div>
@@ -2002,19 +2228,19 @@ export default function TarotFreeTable({
               </div>
             )}
 
-            {/* 3) Style & Pro Settings */}
+            {/* 3) Table Style, Backs & Pro Settings (tucked neatly inside settings button) */}
             {panel === 'style' && (
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Настройки стола</h2>
-                  <button type="button" onClick={() => setPanel(null)} style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 20, cursor: 'pointer' }}>×</button>
+                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: cloth.text }}>Настройки стола</h2>
+                  <button type="button" onClick={() => setPanel(null)} style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 22, cursor: 'pointer' }}>×</button>
                 </div>
 
                 <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderRadius: 14, background: glassBg }}>
                     <div>
-                      <div style={{ fontSize: 14, fontWeight: 600 }}>Перевёрнутые карты</div>
-                      <div style={{ fontSize: 12, color: cloth.muted }}>При смене колода заново тасуется и запечатывается SHA-256</div>
+                      <div style={{ fontSize: 14, fontWeight: 600, color: cloth.text }}>Перевёрнутые карты</div>
+                      <div style={{ fontSize: 12, color: cloth.muted }}>При смене колода заново перетасовывается</div>
                     </div>
                     <input
                       type="checkbox"
@@ -2029,30 +2255,30 @@ export default function TarotFreeTable({
 
                   <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderRadius: 14, background: glassBg }}>
                     <div>
-                      <div style={{ fontSize: 14, fontWeight: 600 }}>Тактильный отклик (Taptic / Haptic)</div>
-                      <div style={{ fontSize: 12, color: cloth.muted }}>Микровибрация при тасовке, магните и перевороте</div>
+                      <div style={{ fontSize: 14, fontWeight: 600, color: cloth.text }}>Тактильный отклик (Taptic)</div>
+                      <div style={{ fontSize: 12, color: cloth.muted }}>Виброотклик при тасовке, магните и перевороте</div>
                     </div>
                     <input type="checkbox" checked={hapticOn} onChange={(e) => setHapticOn(e.target.checked)} />
                   </label>
 
                   <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderRadius: 14, background: glassBg }}>
                     <div>
-                      <div style={{ fontSize: 14, fontWeight: 600 }}>Тихий шелест карт</div>
-                      <div style={{ fontSize: 12, color: cloth.muted }}>Мягкий звук бумаги при перетаскивании и перевороте</div>
+                      <div style={{ fontSize: 14, fontWeight: 600, color: cloth.text }}>Тихий шелест карт</div>
+                      <div style={{ fontSize: 12, color: cloth.muted }}>Мягкий звук бумаги при вытягивании и перевороте</div>
                     </div>
                     <input type="checkbox" checked={soundOn} onChange={(e) => setSoundOn(e.target.checked)} />
                   </label>
 
                   <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderRadius: 14, background: glassBg }}>
                     <div>
-                      <div style={{ fontSize: 14, fontWeight: 600 }}>Чистый стол (режим для клиента / фото)</div>
+                      <div style={{ fontSize: 14, fontWeight: 600, color: cloth.text }}>Чистый стол (для клиента / фото)</div>
                       <div style={{ fontSize: 12, color: cloth.muted }}>Скрывает строку вопроса и подписи под картами</div>
                     </div>
                     <input type="checkbox" checked={cleanMode} onChange={(e) => setCleanMode(e.target.checked)} />
                   </label>
 
                   <div style={{ marginTop: 6 }}>
-                    <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8, color: cloth.muted }}>Сукно стола</div>
+                    <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8, color: cloth.muted }}>Поверхность стола</div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
                       {TAROT_CLOTH_THEMES.map((th) => {
                         const locked = th.premium && !isPremium;
@@ -2138,11 +2364,11 @@ export default function TarotFreeTable({
             {panel === 'cut' && (
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Срезать колоду</h2>
-                  <button type="button" onClick={() => setPanel(null)} style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 20, cursor: 'pointer' }}>×</button>
+                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: cloth.text }}>Срезать колоду</h2>
+                  <button type="button" onClick={() => setPanel(null)} style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 22, cursor: 'pointer' }}>×</button>
                 </div>
                 <p style={{ margin: '6px 0 14px', fontSize: 13, lineHeight: 1.45, color: cloth.muted }}>
-                  Выбери точку срезки: верхние {cutDraft} карт переложатся вниз стопки, как в живых руках. Исходная SHA-256 печать при этом полностью сохраняется.
+                  Выбери точку срезки: верхние {cutDraft} карт переложатся вниз стопки, как в живых руках.
                 </p>
                 <input
                   type="range"
@@ -2186,19 +2412,18 @@ export default function TarotFreeTable({
             {panel === 'analysis' && (
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Разбор стола</h2>
-                  <button type="button" onClick={() => setPanel(null)} style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 20, cursor: 'pointer' }}>×</button>
+                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: cloth.text }}>Разбор стола</h2>
+                  <button type="button" onClick={() => setPanel(null)} style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 22, cursor: 'pointer' }}>×</button>
                 </div>
 
                 {analysis.openedCount === 0 ? (
                   <p style={{ marginTop: 10, fontSize: 13.5, color: cloth.muted }}>
-                    Выложи карты на стол и переверни их тапом - здесь сразу появятся Квинтэссенция, баланс стихий и кнопка разбора от Астролога-Таролога NEBO.
+                    Выложи карты из веера и переверни их тапом - здесь сразу появятся Квинтэссенция, баланс стихий и кнопка разбора от Астролога-Таролога NEBO.
                   </p>
                 ) : (
                   <>
-                    {/* Quintessence card */}
                     {analysis.quint && (
-                      <div style={{ marginTop: 12, display: 'flex', gap: 12, padding: 12, borderRadius: 16, border: `1px solid ${cloth.accent}`, background: 'rgba(247,201,72,0.1)' }}>
+                      <div style={{ marginTop: 12, display: 'flex', gap: 12, padding: 12, borderRadius: 16, border: `1px solid ${cloth.accent}`, background: 'rgba(255,226,154,0.1)' }}>
                         <img
                           src={getCardFaceUrl(analysis.quint)}
                           alt={analysis.quint.name}
@@ -2208,7 +2433,7 @@ export default function TarotFreeTable({
                           <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: cloth.accent }}>
                             Квинтэссенция расклада (сумма {analysis.quintSum})
                           </div>
-                          <strong style={{ display: 'block', fontSize: 15.5, marginTop: 2 }}>
+                          <strong style={{ display: 'block', fontSize: 15.5, marginTop: 2, color: cloth.text }}>
                             {analysis.quint.roman ? `${analysis.quint.roman} · ` : ''}{analysis.quint.name}
                           </strong>
                           <div style={{ fontSize: 12.5, color: cloth.muted, marginTop: 3, lineHeight: 1.4 }}>
@@ -2218,7 +2443,6 @@ export default function TarotFreeTable({
                       </div>
                     )}
 
-                    {/* Suit & Element Balance Grid */}
                     <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 6 }}>
                       {[
                         ['Старшие', analysis.suits.major],
@@ -2234,18 +2458,16 @@ export default function TarotFreeTable({
                       ))}
                     </div>
 
-                    {/* Automatic Pro Insights (0 tokens) */}
                     {analysis.insights.length > 0 && (
                       <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
                         {analysis.insights.map((ins, idx) => (
-                          <div key={idx} style={{ padding: '9px 11px', borderRadius: 12, background: glassBg, fontSize: 12.5, lineHeight: 1.45 }}>
+                          <div key={idx} style={{ padding: '9px 11px', borderRadius: 12, background: glassBg, fontSize: 12.5, lineHeight: 1.45, color: cloth.text }}>
                             {ins}
                           </div>
                         ))}
                       </div>
                     )}
 
-                    {/* AI Astrologer-Tarologist Button */}
                     <button
                       type="button"
                       onClick={() => void handleAiInterpret()}
@@ -2264,7 +2486,7 @@ export default function TarotFreeTable({
                         cursor: 'pointer',
                       }}
                     >
-                      {aiReading?.loading ? 'Астролог-Таролог читает стол...' : 'Разобрать этот стол с AI-тарологом NEBO'}
+                      {aiReading?.loading ? 'Астролог-Таролог читает стол...' : 'Разобрать стол с Астрологом-Тарологом NEBO'}
                     </button>
 
                     {aiReading && !aiReading.loading && (
@@ -2276,16 +2498,16 @@ export default function TarotFreeTable({
                             <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', color: cloth.accent }}>
                               Толкование Астролога-Таролога NEBO
                             </div>
-                            <p style={{ margin: '6px 0 0', fontSize: 13.5, lineHeight: 1.5 }}>{aiReading.meaning}</p>
+                            <p style={{ margin: '6px 0 0', fontSize: 13.5, lineHeight: 1.5, color: cloth.text }}>{aiReading.meaning}</p>
                             <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
                               {aiReading.items.map((txt, idx) => (
-                                <div key={idx} style={{ fontSize: 12.5, lineHeight: 1.45 }}>
+                                <div key={idx} style={{ fontSize: 12.5, lineHeight: 1.45, color: cloth.text }}>
                                   <strong style={{ color: cloth.accent }}>{aiReading.cardNames[idx] || `Карта ${idx + 1}`}: </strong>
                                   <span>{txt}</span>
                                 </div>
                               ))}
                             </div>
-                            <div style={{ marginTop: 10, padding: '9px 11px', borderRadius: 12, background: 'rgba(139,245,190,0.14)', fontSize: 13, lineHeight: 1.45 }}>
+                            <div style={{ marginTop: 10, padding: '9px 11px', borderRadius: 12, background: 'rgba(139,245,190,0.14)', fontSize: 13, lineHeight: 1.45, color: cloth.text }}>
                               <strong>Совет: </strong>{aiReading.advice}
                             </div>
                           </>
@@ -2297,15 +2519,15 @@ export default function TarotFreeTable({
               </div>
             )}
 
-            {/* 6) Provably Fair SHA-256 Full 78-Card Verification */}
+            {/* 6) Quiet Bottom-Triggered Provably Fair SHA-256 Sheet */}
             {panel === 'proof' && (
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Криптопроверка SHA-256 · 78 карт</h2>
-                  <button type="button" onClick={() => setPanel(null)} style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 20, cursor: 'pointer' }}>×</button>
+                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: cloth.text }}>Проверка честности · SHA-256</h2>
+                  <button type="button" onClick={() => setPanel(null)} style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 22, cursor: 'pointer' }}>×</button>
                 </div>
                 <p style={{ margin: '6px 0 10px', fontSize: 13, lineHeight: 1.45, color: cloth.muted }}>
-                  Порядок всех 78 карт и их ориентация запечатаны хэшем SHA-256 до того, как ты коснулся стола.
+                  Вся колода из 78 карт Таро Уэйта - Смит перетасовывается и запечатывается криптографическим кодом SHA-256 ещё до твоего первого касания - никаких подтасовок.
                   {deck.cutIndex > 0 ? ` Выполнена честная срезка на ${deck.cutIndex}-й карте.` : ''}
                 </p>
 
@@ -2323,7 +2545,7 @@ export default function TarotFreeTable({
                   </button>
                   <button
                     type="button"
-                    onClick={() => void copyText(deck.payload, 'Полная строка 78 карт скопирована')}
+                    onClick={() => void copyText(deck.payload, 'Полная колода 78 карт скопирована')}
                     style={{ height: 34, padding: '0 12px', borderRadius: 17, border: `1px solid ${glassBorder}`, background: glassBg, color: cloth.text, font: 'inherit', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
                   >
                     Копировать данные
@@ -2350,14 +2572,14 @@ export default function TarotFreeTable({
                 </div>
 
                 <div style={{ marginTop: 12, fontSize: 12, fontWeight: 700, color: cloth.muted }}>
-                  Вытянутые карты в текущей запечатанной колоде ({cards.length}):
+                  Вытянутые карты ({cards.length}):
                 </div>
                 <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {cards.length === 0 ? (
-                    <span style={{ fontSize: 12.5, color: cloth.muted }}>Пока на столе 0 карт - хэш уже зафиксирован заранее.</span>
+                    <span style={{ fontSize: 12.5, color: cloth.muted }}>Пока на столе 0 карт - печать уже зафиксирована заранее.</span>
                   ) : (
                     cards.map((c) => (
-                      <span key={c.uid} style={{ padding: '4px 8px', borderRadius: 10, background: glassBg, fontSize: 11.5 }}>
+                      <span key={c.uid} style={{ padding: '4px 8px', borderRadius: 10, background: glassBg, fontSize: 11.5, color: cloth.text }}>
                         #{c.sealedIndex} {c.faceUp ? c.card.name : 'Закрытая карта'}
                       </span>
                     ))
@@ -2366,12 +2588,12 @@ export default function TarotFreeTable({
               </div>
             )}
 
-            {/* 7) Tarot Table Journal (Дневник с «что сбылось») */}
+            {/* 7) Tarot Table Journal */}
             {panel === 'journal' && (
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Дневник стола</h2>
-                  <button type="button" onClick={() => setPanel(null)} style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 20, cursor: 'pointer' }}>×</button>
+                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: cloth.text }}>Дневник раскладов</h2>
+                  <button type="button" onClick={() => setPanel(null)} style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 22, cursor: 'pointer' }}>×</button>
                 </div>
                 <p style={{ margin: '4px 0 12px', fontSize: 13, color: cloth.muted }}>
                   Сохраняй свои расклады и дописывай потом, как карты проигрались в жизни.
@@ -2379,18 +2601,18 @@ export default function TarotFreeTable({
 
                 {journal.length === 0 ? (
                   <div style={{ padding: 14, borderRadius: 14, background: glassBg, fontSize: 13, color: cloth.muted }}>
-                    Пока сохранённых раскладов нет. Нажми «Сохранить» внизу стола после расклада.
+                    Пока сохранённых раскладов нет. Нажми «Сохранить» внизу стола.
                   </div>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                     {journal.map((entry) => (
                       <div key={entry.id} style={{ padding: 12, borderRadius: 16, border: `1px solid ${glassBorder}`, background: glassBg }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                          <strong style={{ fontSize: 14 }}>{entry.question}</strong>
+                          <strong style={{ fontSize: 14, color: cloth.text }}>{entry.question}</strong>
                           <span style={{ fontSize: 11, color: cloth.muted, flex: 'none' }}>{entry.dateLabel}</span>
                         </div>
                         <div style={{ fontSize: 12, color: cloth.accent, marginTop: 2 }}>
-                          {entry.templateTitle} · {entry.cards.length} карт · {entry.shortHash}
+                          {entry.templateTitle} · {entry.cards.length} карт
                         </div>
                         <div style={{ fontSize: 12, color: cloth.muted, marginTop: 4 }}>
                           {entry.cards.map((c) => `${c.name}${c.reversed ? ' (перев.)' : ''}`).join(', ')}
@@ -2407,7 +2629,7 @@ export default function TarotFreeTable({
                             padding: '7px 10px',
                             borderRadius: 10,
                             border: `1px solid ${glassBorder}`,
-                            background: isLightCloth ? 'rgba(255,255,255,0.65)' : 'rgba(6,10,24,0.55)',
+                            background: isLightCloth ? 'rgba(255,255,255,0.68)' : 'rgba(10,6,30,0.55)',
                             color: cloth.text,
                             font: 'inherit',
                             fontSize: 12.5,
@@ -2420,7 +2642,7 @@ export default function TarotFreeTable({
                           <button
                             type="button"
                             onClick={() => handleLoadJournalEntry(entry)}
-                            style={{ height: 30, padding: '0 10px', borderRadius: 15, border: `1px solid ${cloth.accent}`, background: 'rgba(247,201,72,0.16)', color: cloth.accent, font: 'inherit', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+                            style={{ height: 30, padding: '0 10px', borderRadius: 15, border: `1px solid ${cloth.accent}`, background: 'rgba(255,226,154,0.16)', color: cloth.accent, font: 'inherit', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
                           >
                             Выложить снова
                           </button>
@@ -2448,18 +2670,18 @@ export default function TarotFreeTable({
           style={{
             position: 'fixed',
             left: '50%',
-            bottom: 104,
+            bottom: 132,
             transform: 'translateX(-50%)',
-            zIndex: 90,
+            zIndex: 95,
             padding: '8px 14px',
             borderRadius: 999,
-            background: 'rgba(11, 14, 34, 0.92)',
+            background: 'rgba(16, 11, 46, 0.94)',
             border: `1px solid ${cloth.accent}`,
             color: '#FFFFFF',
             fontSize: 12.5,
-            fontWeight: 700,
+            fontWeight: 600,
             whiteSpace: 'nowrap',
-            animation: 'nbToastIn .18s ease-out both',
+            animation: 'nbFtToastIn .18s ease-out both',
             pointerEvents: 'none',
           }}
         >
