@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { AppPromoPopup } from '../AppPromoPopup';
 import { NeboFeedSheet } from '../nebo/NeboFeedBlock';
+import TarotFreeTable from './TarotFreeTable';
 import { DEMO_PROMO_POPUP, type AppPromoPopup as AppPromoPopupData } from '../../lib/appPromoPopup';
 import { forecastCoverObjectPosition, pickForecastCover } from '../../lib/forecastCovers';
 import { loadAppPromoPopup, markAppPromoPopupSeen, shouldShowAppPromoPopup } from '../../services/appPromoPopupService';
@@ -191,6 +192,51 @@ export default function CanvasApp() {
   const [feedOpen, setFeedOpen] = useState(false);
   const [feedUnreadCount, setFeedUnreadCount] = useState(0);
   const [feedSnapshotUnread, setFeedSnapshotUnread] = useState(0);
+  const [freeTableOpen, setFreeTableOpen] = useState(false);
+  const [freeTableQuestion, setFreeTableQuestion] = useState('');
+  const [freeTablePremium, setFreeTablePremium] = useState(false);
+
+  const openFreeTarotTable = useCallback((initialQ?: string) => {
+    const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const paramAcc = params?.get('account');
+    const instAcc = (instanceRef.current?.state as { account?: string } | undefined)?.account;
+    const isPrem = paramAcc === 'plus' || instAcc === 'plus';
+    setFreeTablePremium(isPrem);
+    setFreeTableQuestion(typeof initialQ === 'string' ? initialQ : '');
+    setFreeTableOpen(true);
+  }, []);
+
+  const closeFreeTarotTable = useCallback(() => {
+    setFreeTableOpen(false);
+  }, []);
+
+  const openPremiumFromTable = useCallback(() => {
+    setFreeTableOpen(false);
+    instanceRef.current?.setState({ navHub: null, screen: 'plus', popup: null });
+  }, []);
+
+  const consumeAiSpreadFromTable = useCallback((): boolean => {
+    const app = instanceRef.current as (CanvasInstance & {
+      premiumOracleUsed?: () => number;
+      bumpPremiumOracle?: () => void;
+    }) | null;
+    if (!app) return true;
+    const st = (app.state || {}) as { account?: string; spreadBalance?: number; esotericUntil?: number };
+    const isPlus = st.account === 'plus' || freeTablePremium;
+    if (isPlus) {
+      const used = typeof app.premiumOracleUsed === 'function' ? app.premiumOracleUsed() : 0;
+      if (used < 15) {
+        app.bumpPremiumOracle?.();
+        return true;
+      }
+    }
+    if ((st.esotericUntil || 0) > Date.now()) return true;
+    if ((st.spreadBalance || 0) > 0) {
+      app.setState({ spreadBalance: Math.max(0, (st.spreadBalance || 1) - 1) });
+      return true;
+    }
+    return false;
+  }, [freeTablePremium]);
 
   const openFeed = useCallback(() => {
     setFeedSnapshotUnread(feedUnreadCount);
@@ -284,7 +330,7 @@ export default function CanvasApp() {
     const shadow = element.shadowRoot ?? element.attachShadow({ mode: 'open' });
     shadow.innerHTML = '';
     const style = document.createElement('style');
-    style.textContent = `:host{all:initial;display:flex;justify-content:center;position:fixed;inset:0;overflow:hidden;overscroll-behavior:none;background:#fff;font-family:Onest,'Segoe UI',sans-serif;}\n${CANVAS_CSS}\n${APP_CSS}`;
+    style.textContent = `:host{all:initial;display:flex;justify-content:center;position:fixed;inset:0;overflow:hidden;overscroll-behavior:none;background:#fff;font-family:Onest,'Segoe UI',sans-serif;}@media(min-width:560px){:host{background:#0B0E1A;}}\n${CANVAS_CSS}\n${APP_CSS}`;
     shadow.appendChild(style);
     initUiLanguage();
     attachTranslatorRoot(shadow);
@@ -1125,10 +1171,16 @@ export default function CanvasApp() {
           lang={readPref('lang') ?? (loaded?.profile.language === 'en' ? 'en' : undefined)}
           onPrefs={onPrefs}
           explainPoint={real ? explainPoint : undefined}
+          openFreeTarotTable={openFreeTarotTable}
         />
         </CanvasErrorBoundary>,
       );
       currentProfile = loaded?.profile ?? null;
+      if (loaded?.profile?.isPremium) setFreeTablePremium(true);
+      if (params.get('freeTable') === '1') {
+        setFreeTablePremium(params.get('account') === 'plus' || Boolean(loaded?.profile?.isPremium));
+        setFreeTableOpen(true);
+      }
       setCanvasReady(true);
       let people: NonNullable<CanvasRealData['people']> = [];
       let reading: NatalUnifiedReading | null = null;
@@ -1272,6 +1324,14 @@ export default function CanvasApp() {
         onNavigate={handleFeedNavigate}
       />
       <AppPromoPopup popup={promoPopup} onAction={handlePromoAction} onClose={closePromoPopup} />
+      <TarotFreeTable
+        open={freeTableOpen}
+        isPremium={freeTablePremium}
+        initialQuestion={freeTableQuestion}
+        onClose={closeFreeTarotTable}
+        onOpenPremium={openPremiumFromTable}
+        onConsumeAiSpread={consumeAiSpreadFromTable}
+      />
     </>
   );
 }

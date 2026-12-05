@@ -68,7 +68,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const rawItems = Array.isArray(body.items) ? body.items : [];
   const items = rawItems
     .filter((it) => it && typeof it.slot === 'string' && typeof it.name === 'string')
-    .slice(0, 7)
+    .slice(0, 14)
     .map((it) => ({
       slot: it.slot.trim().slice(0, 50),
       name: it.name.trim().slice(0, 60),
@@ -104,7 +104,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const response = await createLunaStructuredResponse({
       instructions,
       input: userPrompt,
-      maxOutputTokens: Math.min(1800, 420 + items.length * 190),
+      maxOutputTokens: Math.min(2800, 460 + items.length * 190),
       schemaName: isRunes ? 'nebo_runes_reading' : 'nebo_tarot_reading',
       schema: ORACLE_SCHEMA,
       reasoningEffort: 'low',
