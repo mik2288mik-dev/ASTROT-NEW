@@ -732,4 +732,50 @@ describe('CanvasApp real-account render smoke', () => {
     const r3 = await selectOpenAILunaModel({ now: day2, skipDbSync: true });
     expect(r3.model).toBe('gpt-5.6-luna');
   });
+
+  test('UI polish: ALL INCLUSIVE card, golden daily buttons, clean example spreads, red month days, 3-btn day card, active Premium state', () => {
+    const Component = loadCanvasComponent();
+    const tplRaw = fs.readFileSync(path.join(process.cwd(), 'lib', 'canvasApp', 'template.json'), 'utf8');
+
+    // 1. ALL INCLUSIVE full-width band under NEBO Premium
+    expect(tplRaw).toContain('ALL INCLUSIVE');
+    // 2. Golden gradient styling on Карта дня and Руна дня buttons
+    expect(tplRaw).toContain('linear-gradient(135deg, #FFE699 0%, #F7C948 52%, #EAB32E 100%)');
+    // 3. No foreign demo names in example banners or receipts/inputs; single Понятно button on examples
+    expect(tplRaw).not.toContain('вопрос Кати');
+    expect(tplRaw).not.toContain('вопрос Ильи');
+    expect(tplRaw).not.toContain('misha@example.com');
+    expect(tplRaw).toContain('Так выглядит пример расклада. Твой будет про твой вопрос.');
+    expect(tplRaw).toContain('["Понятно"]');
+    // 5. Card of the Day 3 equal buttons row with Закрыть
+    expect(tplRaw).toContain('grid-template-columns: repeat(3, minmax(0, 1fr))');
+    expect(tplRaw).toContain('"onClick":"{{ closeCard }}"');
+
+    // 4. Month calendar highlights BOTH good (green) and challenging (red/peach) days in live month
+    const plusInst = new Component({ account: 'plus' });
+    plusInst.setState({ screen: 'today', period: 'month' });
+    const monthVals = plusInst.renderVals();
+    const redCells = monthVals.monthCells.filter((cell: { bg: string }) => /255,148,148|240,106,61/.test(cell.bg));
+    expect(redCells.length).toBeGreaterThanOrEqual(3);
+    expect(typeof monthVals.monthBadLabel).toBe('string');
+    expect(monthVals.monthBadLabel.length).toBeGreaterThan(0);
+
+    // 6. Active Premium user sees active state & 15/month bullet instead of purchase CTA; Free user keeps 1 RUB offer
+    plusInst.setState({ navHub: null, screen: 'plus' });
+    const activePlusVals = plusInst.renderVals();
+    expect(activePlusVals.plusActive).toBe(true);
+    expect(activePlusVals.plusFree).toBe(false);
+    expect(activePlusVals.plusIntro).toBe(false);
+    expect(activePlusVals.plusIncl.some((item: { text: string }) => item.text === '15 раскладов Таро и рун в месяц')).toBe(true);
+    expect(tplRaw).toContain('Ты уже в Premium');
+    expect(tplRaw).toContain('Управлять подпиской');
+
+    const freeInst = new Component({ account: 'free' });
+    freeInst.setState({ navHub: null, screen: 'plus' });
+    const freePlusVals = freeInst.renderVals();
+    expect(freePlusVals.plusActive).toBe(false);
+    expect(freePlusVals.plusFree).toBe(true);
+    expect(freePlusVals.plusIntro).toBe(true);
+    expect(freePlusVals.plusCtaLabel).toBe('Попробовать за 1 ₽');
+  });
 });
