@@ -113,9 +113,10 @@ export type TarotBackTheme = {
   name: string;
   premium: boolean;
   bg: string;
+  edgeColor: string;
   border: string;
   accent: string;
-  useArt?: boolean;
+  image: string;
 };
 
 export type TarotGuideChapter = {
@@ -595,25 +596,30 @@ export const TAROT_BACK_THEMES: readonly TarotBackTheme[] = [
     name: 'Звёздная NEBO',
     premium: false,
     bg: '#1E1458',
-    border: 'rgba(255, 232, 178, 0.85)',
+    edgeColor: '#1E154A',
+    border: 'rgba(255, 226, 154, 0.45)',
     accent: '#FFE29A',
-    useArt: true,
+    image: '/assets/tarot/back.webp',
   },
   {
     id: 'gold',
-    name: 'Золотая Луна',
+    name: 'Изумрудная Луна',
     premium: true,
-    bg: 'linear-gradient(145deg, #2D225A 0%, #171235 55%, #2B1F4E 100%)',
-    border: 'rgba(247, 201, 72, 0.92)',
-    accent: '#F7C948',
+    bg: '#082E22',
+    edgeColor: '#0A3528',
+    border: 'rgba(245, 210, 114, 0.52)',
+    accent: '#F5D272',
+    image: '/assets/tarot/back-emerald.webp',
   },
   {
     id: 'obsidian',
     name: 'Чёрное золото',
     premium: true,
-    bg: 'linear-gradient(145deg, #1E1F26 0%, #0C0D12 60%, #1B1C22 100%)',
-    border: 'rgba(232, 198, 112, 0.85)',
-    accent: '#E8C670',
+    bg: '#0C0B0E',
+    edgeColor: '#1B1714',
+    border: 'rgba(236, 196, 110, 0.52)',
+    accent: '#ECC46E',
+    image: '/assets/tarot/back-obsidian.webp',
   },
 ];
 
