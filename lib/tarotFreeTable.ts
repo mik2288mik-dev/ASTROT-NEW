@@ -420,7 +420,7 @@ export const TAROT_TABLE_TEMPLATES: readonly TarotTableTemplate[] = [
   {
     id: 'money',
     title: 'Денежный поток',
-    shortTitle: 'Деньги (5)',
+    shortTitle: 'Денежный поток',
     subtitle: 'Доход, скрытый блок, ресурс, шаг и результат',
     cardCount: 5,
     premium: true,
@@ -438,7 +438,7 @@ export const TAROT_TABLE_TEMPLATES: readonly TarotTableTemplate[] = [
   {
     id: 'station',
     title: 'Вокзал для двоих',
-    shortTitle: 'Пара (7)',
+    shortTitle: 'Вокзал для двоих',
     subtitle: 'Мысли, чувства и шаги двоих + общий вектор',
     cardCount: 7,
     premium: true,
@@ -458,7 +458,7 @@ export const TAROT_TABLE_TEMPLATES: readonly TarotTableTemplate[] = [
   {
     id: 'choice',
     title: 'Выбор из двух дорог',
-    shortTitle: 'Выбор (7)',
+    shortTitle: 'Выбор пути',
     subtitle: 'Две ветки развития: вариант А против варианта Б',
     cardCount: 7,
     premium: true,
@@ -478,7 +478,7 @@ export const TAROT_TABLE_TEMPLATES: readonly TarotTableTemplate[] = [
   {
     id: 'horseshoe',
     title: 'Подкова судьбы',
-    shortTitle: 'Подкова (7)',
+    shortTitle: 'Подкова',
     subtitle: 'Полный цикл развития ситуации с советом',
     cardCount: 7,
     premium: true,
@@ -498,7 +498,7 @@ export const TAROT_TABLE_TEMPLATES: readonly TarotTableTemplate[] = [
   {
     id: 'celtic',
     title: 'Кельтский крест',
-    shortTitle: 'Кельтский (10)',
+    shortTitle: 'Кельтский крест',
     subtitle: 'Легендарный расклад профи с поперечной картой №2',
     cardCount: 10,
     premium: true,
@@ -521,7 +521,7 @@ export const TAROT_TABLE_TEMPLATES: readonly TarotTableTemplate[] = [
   {
     id: 'year',
     title: 'Колесо года',
-    shortTitle: 'Год (12)',
+    shortTitle: 'Колесо года',
     subtitle: '12 карт по кругу на каждый месяц впереди',
     cardCount: 12,
     premium: true,

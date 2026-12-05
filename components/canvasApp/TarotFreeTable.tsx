@@ -68,6 +68,66 @@ const STAR_POINTS: ReadonlyArray<[number, number, number, number]> = [
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 
+const formatCardsCount = (n: number): string => {
+  if (n <= 0) return 'Свободно';
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) return `${n} карта`;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} карты`;
+  return `${n} карт`;
+};
+
+function NeboSwitch({
+  checked,
+  onChange,
+  ariaLabel,
+  isLight,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  ariaLabel: string;
+  isLight: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={ariaLabel}
+      onClick={() => onChange(!checked)}
+      style={{
+        position: 'relative',
+        width: 48,
+        height: 28,
+        padding: 0,
+        border: checked ? '1px solid rgba(255,236,178,0.55)' : `1px solid ${isLight ? 'rgba(35,26,15,0.22)' : 'rgba(255,255,255,0.22)'}`,
+        borderRadius: 999,
+        background: checked
+          ? 'linear-gradient(135deg, #FFE699 0%, #F7C948 58%, #EAB32E 100%)'
+          : (isLight ? 'rgba(35,26,15,0.14)' : 'rgba(255,255,255,0.14)'),
+        cursor: 'pointer',
+        flex: 'none',
+        transition: 'background 0.24s cubic-bezier(.22,1,.36,1), border-color 0.2s ease',
+      }}
+    >
+      <span
+        style={{
+          position: 'absolute',
+          top: 2,
+          left: 2,
+          width: 22,
+          height: 22,
+          borderRadius: '50%',
+          background: '#FFFFFF',
+          boxShadow: '0 2px 6px rgba(10, 6, 30, 0.36)',
+          transform: checked ? 'translateX(20px)' : 'translateX(0)',
+          transition: 'transform 0.24s cubic-bezier(.22,1,.36,1)',
+        }}
+      />
+    </button>
+  );
+}
+
 const formatShortDate = (ts: number) => {
   try {
     return new Date(ts).toLocaleDateString('ru-RU', {
@@ -906,6 +966,35 @@ export default function TarotFreeTable({
           -ms-overflow-style: none;
         }
         .nb-ft-scroll-hide::-webkit-scrollbar { display: none; }
+        .nb-ft-slider {
+          -webkit-appearance: none;
+          appearance: none;
+          width: 100%;
+          height: 6px;
+          border-radius: 999px;
+          background: rgba(255,255,255,0.18);
+          outline: none;
+        }
+        .nb-ft-slider::-webkit-slider-thumb {
+          -webkit-appearance: none;
+          appearance: none;
+          width: 24px;
+          height: 24px;
+          border-radius: 50%;
+          background: linear-gradient(135deg, #FFE699 0%, #F7C948 60%, #EAB32E 100%);
+          border: 2px solid #FFFFFF;
+          box-shadow: 0 4px 12px rgba(0,0,0,0.45);
+          cursor: pointer;
+        }
+        .nb-ft-slider::-moz-range-thumb {
+          width: 24px;
+          height: 24px;
+          border-radius: 50%;
+          background: linear-gradient(135deg, #FFE699 0%, #F7C948 60%, #EAB32E 100%);
+          border: 2px solid #FFFFFF;
+          box-shadow: 0 4px 12px rgba(0,0,0,0.45);
+          cursor: pointer;
+        }
       `}</style>
 
       {/* Native NEBO Ambient Warm Glow + Starfield */}
@@ -2178,11 +2267,17 @@ export default function TarotFreeTable({
               borderTopRightRadius: isWide ? 0 : 24,
               borderBottomLeftRadius: isWide ? 24 : 0,
               border: `1px solid ${glassBorder}`,
-              padding: '16px 16px max(24px, env(safe-area-inset-bottom))',
+              padding: '10px 16px max(24px, env(safe-area-inset-bottom))',
               boxSizing: 'border-box',
               animation: 'nbFtSheetUp .22s cubic-bezier(.22,1,.36,1) both',
             }}
           >
+            {/* Apple / Telegram Bottom Sheet Drag Handle */}
+            {!isWide && (
+              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 10 }}>
+                <span style={{ width: 38, height: 4, borderRadius: 999, background: isLightCloth ? 'rgba(35,26,15,0.22)' : 'rgba(255,255,255,0.28)' }} />
+              </div>
+            )}
             {/* 1) Templates Picker */}
             {panel === 'templates' && (
               <div>
@@ -2214,18 +2309,34 @@ export default function TarotFreeTable({
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                           <strong style={{ fontSize: 14.5, color: cloth.text }}>{tpl.title}</strong>
-                          <span
-                            style={{
-                              fontSize: 11,
-                              fontWeight: 700,
-                              padding: '2px 8px',
-                              borderRadius: 999,
-                              background: locked ? 'rgba(255,226,154,0.2)' : glassBg,
-                              color: locked ? cloth.accent : cloth.muted,
-                            }}
-                          >
-                            {locked ? 'Premium' : tpl.difficulty}
-                          </span>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flex: 'none' }}>
+                            <span
+                              style={{
+                                fontSize: 11,
+                                fontWeight: 600,
+                                padding: '2px 8px',
+                                borderRadius: 999,
+                                background: glassBg,
+                                color: cloth.muted,
+                              }}
+                            >
+                              {formatCardsCount(tpl.cardCount)}
+                            </span>
+                            {locked && (
+                              <span
+                                style={{
+                                  fontSize: 10.5,
+                                  fontWeight: 700,
+                                  padding: '2px 8px',
+                                  borderRadius: 999,
+                                  background: 'rgba(255,226,154,0.22)',
+                                  color: cloth.accent,
+                                }}
+                              >
+                                Premium
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <div style={{ fontSize: 12.5, color: cloth.muted, marginTop: 3 }}>{tpl.subtitle}</div>
                         <div style={{ fontSize: 12, color: cloth.text, opacity: 0.88, marginTop: 6, lineHeight: 1.4 }}>
@@ -2321,133 +2432,229 @@ export default function TarotFreeTable({
               </div>
             )}
 
-            {/* 3) Table Style, Backs & Pro Settings (tucked neatly inside settings button) */}
+            {/* 3) Table Style, Backs & Pro Settings - Apple / Telegram NEBO Luxe Style */}
             {panel === 'style' && (
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: cloth.text }}>Настройки стола</h2>
-                  <button type="button" onClick={() => setPanel(null)} style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 22, cursor: 'pointer' }}>×</button>
+                  <button
+                    type="button"
+                    onClick={() => setPanel(null)}
+                    aria-label="Закрыть настройки"
+                    style={{
+                      width: 30,
+                      height: 30,
+                      borderRadius: '50%',
+                      border: 0,
+                      background: glassBg,
+                      color: cloth.muted,
+                      fontSize: 18,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    ×
+                  </button>
                 </div>
 
-                <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderRadius: 14, background: glassBg }}>
-                    <div>
-                      <div style={{ fontSize: 14, fontWeight: 600, color: cloth.text }}>Перевёрнутые карты</div>
-                      <div style={{ fontSize: 12, color: cloth.muted }}>При смене колода заново перетасовывается</div>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={allowReversed}
-                      onChange={(e) => {
-                        const next = e.target.checked;
+                {/* Single Apple/Telegram Grouped Settings Card with hairline dividers & golden iOS switches */}
+                <div
+                  style={{
+                    marginTop: 14,
+                    borderRadius: 20,
+                    border: `1px solid ${glassBorder}`,
+                    background: isLightCloth ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.06)',
+                    overflow: 'hidden',
+                  }}
+                >
+                  {[
+                    {
+                      title: 'Перевёрнутые карты',
+                      sub: 'При смене колода заново перетасовывается',
+                      checked: allowReversed,
+                      onToggle: (next: boolean) => {
                         setAllowReversed(next);
                         handleShuffle(next);
+                      },
+                    },
+                    {
+                      title: 'Тактильный отклик',
+                      sub: 'Мягкая вибрация при тасовке и перевороте',
+                      checked: hapticOn,
+                      onToggle: (next: boolean) => {
+                        setHapticOn(next);
+                        if (next) tarotFeedback('tap', { haptic: true, sound: false });
+                      },
+                    },
+                    {
+                      title: 'Шелест карт',
+                      sub: 'Тихий звук бумаги при вытягивании',
+                      checked: soundOn,
+                      onToggle: (next: boolean) => {
+                        setSoundOn(next);
+                        if (next) tarotFeedback('tap', { haptic: false, sound: true });
+                      },
+                    },
+                    {
+                      title: 'Чистый стол',
+                      sub: 'Скрыть строку вопроса и подписи для фото',
+                      checked: cleanMode,
+                      onToggle: (next: boolean) => {
+                        tarotFeedback('tap', sensory);
+                        setCleanMode(next);
+                      },
+                    },
+                  ].map((row, idx) => (
+                    <div
+                      key={row.title}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 12,
+                        padding: '13px 14px',
+                        borderTop: idx > 0 ? `1px solid ${isLightCloth ? 'rgba(35,26,15,0.09)' : 'rgba(255,255,255,0.09)'}` : 'none',
                       }}
-                    />
-                  </label>
-
-                  <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderRadius: 14, background: glassBg }}>
-                    <div>
-                      <div style={{ fontSize: 14, fontWeight: 600, color: cloth.text }}>Тактильный отклик (Taptic)</div>
-                      <div style={{ fontSize: 12, color: cloth.muted }}>Виброотклик при тасовке, магните и перевороте</div>
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 14.5, fontWeight: 600, color: cloth.text }}>{row.title}</div>
+                        <div style={{ fontSize: 12, color: cloth.muted, marginTop: 2, lineHeight: 1.3 }}>{row.sub}</div>
+                      </div>
+                      <NeboSwitch
+                        checked={row.checked}
+                        onChange={row.onToggle}
+                        ariaLabel={row.title}
+                        isLight={isLightCloth}
+                      />
                     </div>
-                    <input type="checkbox" checked={hapticOn} onChange={(e) => setHapticOn(e.target.checked)} />
-                  </label>
+                  ))}
+                </div>
 
-                  <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderRadius: 14, background: glassBg }}>
-                    <div>
-                      <div style={{ fontSize: 14, fontWeight: 600, color: cloth.text }}>Тихий шелест карт</div>
-                      <div style={{ fontSize: 12, color: cloth.muted }}>Мягкий звук бумаги при вытягивании и перевороте</div>
-                    </div>
-                    <input type="checkbox" checked={soundOn} onChange={(e) => setSoundOn(e.target.checked)} />
-                  </label>
-
-                  <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderRadius: 14, background: glassBg }}>
-                    <div>
-                      <div style={{ fontSize: 14, fontWeight: 600, color: cloth.text }}>Чистый стол (для клиента / фото)</div>
-                      <div style={{ fontSize: 12, color: cloth.muted }}>Скрывает строку вопроса и подписи под картами</div>
-                    </div>
-                    <input type="checkbox" checked={cleanMode} onChange={(e) => setCleanMode(e.target.checked)} />
-                  </label>
-
-                  <div style={{ marginTop: 6 }}>
-                    <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8, color: cloth.muted }}>Поверхность стола</div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-                      {TAROT_CLOTH_THEMES.map((th) => {
-                        const locked = th.premium && !isPremium;
-                        const active = th.id === clothId;
-                        return (
-                          <button
-                            key={th.id}
-                            type="button"
-                            onClick={() => {
-                              if (locked) {
-                                onOpenPremium();
-                                return;
-                              }
-                              tarotFeedback('tap', sensory);
-                              setClothId(th.id);
-                            }}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: 8,
-                              padding: '9px 10px',
-                              borderRadius: 14,
-                              border: `1.5px solid ${active ? cloth.accent : glassBorder}`,
-                              background: glassBg,
-                              color: cloth.text,
-                              cursor: 'pointer',
-                              font: 'inherit',
-                              fontSize: 12.5,
-                              fontWeight: 600,
-                            }}
-                          >
-                            <span style={{ width: 22, height: 22, borderRadius: '50%', background: th.swatch, border: '1px solid rgba(255,255,255,0.35)', flex: 'none' }} />
-                            <span style={{ flex: 1, textAlign: 'left' }}>{th.name}</span>
-                            {locked && <span style={{ fontSize: 10, color: cloth.accent }}>PRO</span>}
-                          </button>
-                        );
-                      })}
-                    </div>
+                {/* Velvet Surface Visual Swatches */}
+                <div style={{ marginTop: 18 }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: 9, color: cloth.muted }}>
+                    Поверхность стола
                   </div>
-
-                  <div style={{ marginTop: 6 }}>
-                    <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8, color: cloth.muted }}>Рубашка колоды</div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
-                      {TAROT_BACK_THEMES.map((bk) => {
-                        const locked = bk.premium && !isPremium;
-                        const active = bk.id === backId;
-                        return (
-                          <button
-                            key={bk.id}
-                            type="button"
-                            onClick={() => {
-                              if (locked) {
-                                onOpenPremium();
-                                return;
-                              }
-                              tarotFeedback('tap', sensory);
-                              setBackId(bk.id);
-                            }}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 9 }}>
+                    {TAROT_CLOTH_THEMES.map((th) => {
+                      const locked = th.premium && !isPremium;
+                      const active = th.id === clothId;
+                      return (
+                        <button
+                          key={th.id}
+                          type="button"
+                          className="nb-ft-btn"
+                          onClick={() => {
+                            if (locked) {
+                              onOpenPremium();
+                              return;
+                            }
+                            tarotFeedback('tap', sensory);
+                            setClothId(th.id);
+                          }}
+                          style={{
+                            position: 'relative',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 10,
+                            height: 52,
+                            padding: '0 12px',
+                            borderRadius: 16,
+                            border: `1.5px solid ${active ? '#F7C948' : glassBorder}`,
+                            background: active ? 'rgba(255,226,154,0.12)' : (isLightCloth ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.05)'),
+                            color: cloth.text,
+                            cursor: 'pointer',
+                            font: 'inherit',
+                            fontSize: 13,
+                            fontWeight: 600,
+                            textAlign: 'left',
+                          }}
+                        >
+                          <span
                             style={{
-                              padding: '10px 8px',
-                              borderRadius: 14,
-                              border: `1.5px solid ${active ? cloth.accent : glassBorder}`,
-                              background: glassBg,
-                              color: cloth.text,
-                              cursor: 'pointer',
-                              font: 'inherit',
-                              fontSize: 12,
-                              fontWeight: 600,
+                              width: 28,
+                              height: 28,
+                              borderRadius: 10,
+                              background: th.swatch,
+                              border: `1.5px solid ${active ? '#FFE29A' : 'rgba(255,255,255,0.32)'}`,
+                              boxShadow: 'inset 0 1px 3px rgba(255,255,255,0.22)',
+                              flex: 'none',
+                            }}
+                          />
+                          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {th.name}
+                          </span>
+                          {locked && <span style={{ fontSize: 10, fontWeight: 700, color: cloth.accent }}>PRO</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Visual Mini Card-Back Selector */}
+                <div style={{ marginTop: 18 }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: 9, color: cloth.muted }}>
+                    Рубашка колоды
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 9 }}>
+                    {TAROT_BACK_THEMES.map((bk) => {
+                      const locked = bk.premium && !isPremium;
+                      const active = bk.id === backId;
+                      return (
+                        <button
+                          key={bk.id}
+                          type="button"
+                          className="nb-ft-btn"
+                          onClick={() => {
+                            if (locked) {
+                              onOpenPremium();
+                              return;
+                            }
+                            tarotFeedback('tap', sensory);
+                            setBackId(bk.id);
+                          }}
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: 7,
+                            padding: '10px 8px',
+                            borderRadius: 16,
+                            border: `1.5px solid ${active ? '#F7C948' : glassBorder}`,
+                            background: active ? 'rgba(255,226,154,0.12)' : (isLightCloth ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.05)'),
+                            color: cloth.text,
+                            cursor: 'pointer',
+                            font: 'inherit',
+                            fontSize: 12,
+                            fontWeight: 600,
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: 36,
+                              height: 54,
+                              borderRadius: 7,
+                              border: `1.5px solid ${bk.border}`,
+                              background: bk.useArt ? `${bk.bg} url(${TAROT_BACK}) center / cover no-repeat` : bk.bg,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              color: bk.accent,
+                              fontSize: 14,
+                              boxShadow: '0 6px 14px -6px rgba(0,0,0,0.6)',
                             }}
                           >
-                            <div>{bk.name}</div>
-                            {locked && <div style={{ fontSize: 10, color: cloth.accent, marginTop: 2 }}>Premium</div>}
-                          </button>
-                        );
-                      })}
-                    </div>
+                            {!bk.useArt ? '✦' : ''}
+                          </span>
+                          <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>
+                            {bk.name}
+                          </span>
+                          {locked && <span style={{ fontSize: 10, color: cloth.accent, marginTop: -4 }}>Premium</span>}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -2465,6 +2672,7 @@ export default function TarotFreeTable({
                 </p>
                 <input
                   type="range"
+                  className="nb-ft-slider"
                   min={1}
                   max={77}
                   value={cutDraft}
@@ -2472,7 +2680,6 @@ export default function TarotFreeTable({
                     setCutDraft(Number(e.target.value));
                     tarotFeedback('tap', { haptic: hapticOn, sound: false });
                   }}
-                  style={{ width: '100%' }}
                 />
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, color: cloth.muted, marginTop: 4 }}>
                   <span>Карта 1</span>
