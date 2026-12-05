@@ -189,6 +189,7 @@ export default function TarotFreeTable({
   const [hoverSlotN, setHoverSlotN] = useState<number | null>(null);
   const [tableSize, setTableSize] = useState({ w: 390, h: 480 });
   const [dealOriginByUid, setDealOriginByUid] = useState<Record<string, FlyingOrigin>>({});
+  const [flippingUids, setFlippingUids] = useState<Record<string, number>>({});
   const [stackFlick, setStackFlick] = useState(0);
 
   const tableRef = useRef<HTMLDivElement | null>(null);
@@ -404,6 +405,19 @@ export default function TarotFreeTable({
     [activeTemplate.slots, cards, cutOrder, deck.salt, isWide, remainingEntries, sensory, showToast],
   );
 
+  const triggerFlipEffects = useCallback((uid: string) => {
+    const token = Date.now() + Math.random();
+    setFlippingUids((prev) => ({ ...prev, [uid]: token }));
+    window.setTimeout(() => {
+      setFlippingUids((prev) => {
+        if (prev[uid] !== token) return prev;
+        const copy = { ...prev };
+        delete copy[uid];
+        return copy;
+      });
+    }, 1350);
+  }, []);
+
   const flipCard = useCallback(
     (uid: string) => {
       tarotFeedback('flip', sensory);
@@ -411,11 +425,13 @@ export default function TarotFreeTable({
         prev.map((c) => {
           if (c.uid !== uid) return c;
           zTopRef.current += 1;
-          return { ...c, faceUp: !c.faceUp, zIndex: zTopRef.current };
+          const nextFaceUp = !c.faceUp;
+          if (nextFaceUp) triggerFlipEffects(uid);
+          return { ...c, faceUp: nextFaceUp, zIndex: zTopRef.current };
         }),
       );
     },
-    [sensory],
+    [sensory, triggerFlipEffects],
   );
 
   const revealAllCards = useCallback(() => {
@@ -427,10 +443,11 @@ export default function TarotFreeTable({
     closed.forEach((c, idx) => {
       window.setTimeout(() => {
         tarotFeedback('flip', sensory);
+        triggerFlipEffects(c.uid);
         setCards((prev) => prev.map((it) => (it.uid === c.uid ? { ...it, faceUp: true } : it)));
-      }, idx * 120);
+      }, idx * 140);
     });
-  }, [cards, sensory, showToast]);
+  }, [cards, sensory, showToast, triggerFlipEffects]);
 
   const rotateCard90 = useCallback(
     (uid: string) => {
@@ -957,6 +974,16 @@ export default function TarotFreeTable({
           0% { transform: translate(0px, 0px) rotate(0deg); }
           35% { transform: translate(4px, 7px) rotate(3deg); }
           100% { transform: translate(0px, 0px) rotate(0deg); }
+        }
+        @keyframes nbFtFlipOpen {
+          0% { transform: rotateY(0deg) translateY(0px) scale(1); }
+          45% { transform: rotateY(92deg) translateY(-16px) scale(1.18); }
+          100% { transform: rotateY(180deg) translateY(0px) scale(1); }
+        }
+        @keyframes nbFtSheenSweep {
+          0% { transform: translateX(-160%) skewX(-22deg); opacity: 0; }
+          22% { opacity: 0.95; }
+          100% { transform: translateX(260%) skewX(-22deg); opacity: 0; }
         }
         @keyframes nbFtSheetUp {
           from { opacity: 0; transform: translateY(18px); }
@@ -1609,6 +1636,7 @@ export default function TarotFreeTable({
         {cards.map((item) => {
           const isDragging = draggingUid === item.uid;
           const isSelected = selectedUid === item.uid;
+          const isFlipping = Boolean(flippingUids[item.uid]);
           const dealOrigin = dealOriginByUid[item.uid];
           const cardStyle: React.CSSProperties & Record<string, string | number> = {
             position: 'absolute',
@@ -1643,11 +1671,14 @@ export default function TarotFreeTable({
                 className="nb-ft-card-inner"
                 style={{
                   transform: item.faceUp ? 'rotateY(180deg)' : 'rotateY(0deg)',
+                  animation: isFlipping && item.faceUp ? 'nbFtFlipOpen 0.78s cubic-bezier(.26,.72,.28,1) both' : 'none',
                   boxShadow: isDragging
                     ? '0 26px 40px -12px rgba(0,0,0,0.75)'
                     : isSelected
                       ? `0 0 0 2.5px ${cloth.accent}, 0 18px 30px -12px rgba(0,0,0,0.68)`
-                      : '0 14px 26px -12px rgba(4,2,20,0.72)',
+                      : isFlipping
+                        ? '0 22px 38px -10px rgba(255,226,154,0.45), 0 14px 26px -12px rgba(4,2,20,0.8)'
+                        : '0 14px 26px -12px rgba(4,2,20,0.72)',
                   borderRadius: 10,
                 }}
               >
@@ -1665,12 +1696,11 @@ export default function TarotFreeTable({
                 <div
                   className="nb-ft-card-face"
                   style={{
+                    inset: item.faceUp || isFlipping ? 0 : 1,
                     transform: 'rotateY(180deg)',
                     background: '#161233',
-                    border: `1px solid ${isSelected ? cloth.accent : 'rgba(255,232,178,0.65)'}`,
+                    border: `1px solid ${isSelected ? cloth.accent : 'rgba(255,232,178,0.72)'}`,
                     boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.28)',
-                    opacity: item.faceUp ? 1 : 0,
-                    transition: 'opacity 0.08s linear 0.14s',
                   }}
                 >
                   <img
@@ -1685,6 +1715,21 @@ export default function TarotFreeTable({
                       transform: item.reversed ? 'rotate(180deg)' : 'none',
                     }}
                   />
+                  {isFlipping && item.faceUp && (
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        position: 'absolute',
+                        top: '-18%',
+                        bottom: '-18%',
+                        left: 0,
+                        width: '48%',
+                        background: 'linear-gradient(90deg, rgba(255,255,255,0), rgba(255,244,205,0.68), rgba(255,255,255,0))',
+                        animation: 'nbFtSheenSweep 0.9s 0.42s ease-out both',
+                        pointerEvents: 'none',
+                      }}
+                    />
+                  )}
                   {item.reversed && (
                     <span
                       style={{
