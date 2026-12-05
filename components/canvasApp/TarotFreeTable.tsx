@@ -56,7 +56,6 @@ type AiReadingState = {
 };
 
 const SNAP_RADIUS_PCT = 10.5;
-const FAN_VISIBLE_COUNT = 27;
 
 const STAR_POINTS: ReadonlyArray<[number, number, number, number]> = [
   [8, 12, 1.4, 0.55], [19, 28, 1.1, 0.4], [31, 9, 1.6, 0.65], [44, 21, 1.0, 0.35],
@@ -159,7 +158,6 @@ export default function TarotFreeTable({
   const [soundOn, setSoundOn] = useState(true);
   const [cleanMode, setCleanMode] = useState(false);
   const [deckView, setDeckView] = useState<'fan' | 'stack' | 'hidden'>('stack');
-  const [fanOffset, setFanOffset] = useState(0);
   const [fanHoveredIdx, setFanHoveredIdx] = useState<number | null>(null);
   const [question, setQuestion] = useState(initialQuestion);
   const [shuffling, setShuffling] = useState(false);
@@ -186,7 +184,6 @@ export default function TarotFreeTable({
     origYPct: number;
     moved: boolean;
   } | null>(null);
-  const fanSwipeRef = useRef<{ startX: number; origOffset: number; moved: boolean } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   const sensory = useMemo(() => ({ haptic: hapticOn, sound: soundOn }), [hapticOn, soundOn]);
@@ -252,13 +249,6 @@ export default function TarotFreeTable({
     [cards, selectedUid],
   );
 
-  const maxFanOffset = Math.max(0, remainingEntries.length - FAN_VISIBLE_COUNT);
-  const safeFanOffset = clamp(fanOffset, 0, maxFanOffset);
-  const visibleFanEntries = useMemo(
-    () => remainingEntries.slice(safeFanOffset, safeFanOffset + FAN_VISIBLE_COUNT),
-    [remainingEntries, safeFanOffset],
-  );
-
   const isWide = tableSize.w >= 680;
   const cardWidth = useMemo(() => {
     const count = activeTemplate.slots.length;
@@ -281,7 +271,6 @@ export default function TarotFreeTable({
       setSlotTip(null);
       setBottomShown(false);
       setAiReading(null);
-      setFanOffset(0);
       setCutDraft(39);
       window.setTimeout(() => setShuffling(false), 680);
       showToast('Колода из 78 карт перетасована');
@@ -296,7 +285,6 @@ export default function TarotFreeTable({
     }
     tarotFeedback('cut', sensory);
     setDeck((prev) => cutSealedDeck(prev, cutDraft));
-    setFanOffset(0);
     setPanel(null);
     showToast(`Колода срезана на ${cutDraft}-й карте`);
   }, [cards.length, cutDraft, sensory, showToast]);
@@ -539,32 +527,6 @@ export default function TarotFreeTable({
     },
     [cards, findNearestSlot, flipCard, sensory],
   );
-
-  const onFanPointerDown = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      fanSwipeRef.current = { startX: e.clientX, origOffset: safeFanOffset, moved: false };
-    },
-    [safeFanOffset],
-  );
-
-  const onFanPointerMove = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      const sw = fanSwipeRef.current;
-      if (!sw) return;
-      const dx = e.clientX - sw.startX;
-      if (Math.abs(dx) > 10) sw.moved = true;
-      if (!sw.moved) return;
-      const deltaCards = Math.round(-dx / 22);
-      setFanOffset(clamp(sw.origOffset + deltaCards, 0, maxFanOffset));
-    },
-    [maxFanOffset],
-  );
-
-  const onFanPointerUp = useCallback(() => {
-    window.setTimeout(() => {
-      fanSwipeRef.current = null;
-    }, 0);
-  }, []);
 
   const handlePickTemplate = useCallback(
     (tplId: TarotTableTemplateId) => {
@@ -892,11 +854,12 @@ export default function TarotFreeTable({
   const glassBorder = isLightCloth ? 'rgba(35, 26, 15, 0.18)' : 'rgba(255, 255, 255, 0.22)';
   const sheetBg = isLightCloth ? 'rgba(250, 244, 234, 0.98)' : 'rgba(22, 16, 58, 0.96)';
 
-  const fanCardW = isWide ? 78 : 64;
+  const fanCardW = isWide ? 66 : 52;
   const fanCardH = Math.round(fanCardW * 1.56);
   const stackLayers = Math.max(1, Math.min(8, Math.ceil(remainingEntries.length / 10)));
-  const fanRangeStart = remainingEntries.length > 0 ? safeFanOffset + 1 : 0;
-  const fanRangeEnd = Math.min(remainingEntries.length, safeFanOffset + visibleFanEntries.length);
+  const fanSplit = Math.ceil(remainingEntries.length / 2);
+  const fanTopRow = remainingEntries.slice(0, fanSplit);
+  const fanBottomRow = remainingEntries.slice(fanSplit);
 
   return (
     <div
@@ -1318,150 +1281,86 @@ export default function TarotFreeTable({
             position: 'relative',
             zIndex: 20,
             flex: 'none',
-            height: isWide ? 176 : 154,
+            height: isWide ? 196 : 166,
             overflow: 'visible',
           }}
         >
           <div
-            onPointerDown={onFanPointerDown}
-            onPointerMove={onFanPointerMove}
-            onPointerUp={onFanPointerUp}
-            onPointerCancel={onFanPointerUp}
             style={{
               position: 'relative',
               width: '100%',
               height: '100%',
-              touchAction: 'pan-y',
             }}
           >
-            {safeFanOffset > 0 && (
-              <button
-                type="button"
-                aria-label="Листать веер влево"
-                onClick={() => {
-                  tarotFeedback('tap', sensory);
-                  setFanOffset((o) => clamp(o - 9, 0, maxFanOffset));
-                }}
-                style={{
-                  position: 'absolute',
-                  left: 6,
-                  top: '44%',
-                  transform: 'translateY(-50%)',
-                  zIndex: 45,
-                  width: 30,
-                  height: 30,
-                  borderRadius: '50%',
-                  border: `1px solid ${glassBorder}`,
-                  background: 'rgba(14,10,44,0.82)',
-                  color: '#FFFFFF',
-                  fontSize: 18,
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                ‹
-              </button>
-            )}
-            {safeFanOffset < maxFanOffset && (
-              <button
-                type="button"
-                aria-label="Листать веер вправо"
-                onClick={() => {
-                  tarotFeedback('tap', sensory);
-                  setFanOffset((o) => clamp(o + 9, 0, maxFanOffset));
-                }}
-                style={{
-                  position: 'absolute',
-                  right: 6,
-                  top: '44%',
-                  transform: 'translateY(-50%)',
-                  zIndex: 45,
-                  width: 30,
-                  height: 30,
-                  borderRadius: '50%',
-                  border: `1px solid ${glassBorder}`,
-                  background: 'rgba(14,10,44,0.82)',
-                  color: '#FFFFFF',
-                  fontSize: 18,
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                ›
-              </button>
-            )}
-
-            {/* Rich Unclipped 27-Card NEBO Arc Fan */}
-            {visibleFanEntries.map((entry, i) => {
-              const count = visibleFanEntries.length;
-              const mid = (count - 1) / 2;
-              const maxSpan = isWide ? 24 : 18.5;
-              const step = count > 1 ? (maxSpan * 2) / (count - 1) : 0;
-              const deg = (i - mid) * step;
-              const isHover = fanHoveredIdx === i;
-              return (
-                <button
-                  key={entry.index}
-                  type="button"
-                  aria-label={`Вытянуть карту ${safeFanOffset + i + 1} из колоды`}
-                  onPointerEnter={() => setFanHoveredIdx(i)}
-                  onPointerLeave={() => setFanHoveredIdx((cur) => (cur === i ? null : cur))}
-                  onClick={() => {
-                    if (fanSwipeRef.current?.moved) return;
-                    drawSpecificEntry(safeFanOffset + i);
-                  }}
-                  style={{
-                    position: 'absolute',
-                    left: '50%',
-                    top: 12,
-                    width: fanCardW,
-                    height: fanCardH,
-                    marginLeft: -fanCardW / 2,
-                    padding: 0,
-                    border: 0,
-                    background: 'none',
-                    transformOrigin: '50% 480px',
-                    transform: `rotate(${deg.toFixed(2)}deg) translateY(${isHover ? -12 : 0}px)`,
-                    transition: 'transform 0.22s cubic-bezier(.22,1,.36,1)',
-                    cursor: 'pointer',
-                    zIndex: isHover ? 40 : i + 1,
-                  }}
-                >
-                  <span
+            {/* Double-Arc Full 78-Card Fan: ALL remaining cards visible at once */}
+            {[
+              { row: fanTopRow, offset: 0, topPx: 8, radiusPx: isWide ? 560 : 410, maxSpan: isWide ? 24 : 21.5 },
+              { row: fanBottomRow, offset: fanSplit, topPx: isWide ? 58 : 48, radiusPx: isWide ? 520 : 380, maxSpan: isWide ? 25 : 22.5 },
+            ].map(({ row, offset, topPx, radiusPx, maxSpan }, rowIdx) =>
+              row.map((entry, i) => {
+                const count = row.length;
+                const mid = (count - 1) / 2;
+                const span = Math.min(maxSpan, Math.max(4, count * 0.62));
+                const step = count > 1 ? (span * 2) / (count - 1) : 0;
+                const deg = (i - mid) * step;
+                const globalIdx = offset + i;
+                const isHover = fanHoveredIdx === globalIdx;
+                return (
+                  <button
+                    key={entry.index}
+                    type="button"
+                    aria-label={`Вытянуть карту ${globalIdx + 1} из ${remainingEntries.length}`}
+                    onPointerEnter={() => setFanHoveredIdx(globalIdx)}
+                    onPointerLeave={() => setFanHoveredIdx((cur) => (cur === globalIdx ? null : cur))}
+                    onClick={() => drawSpecificEntry(globalIdx)}
                     style={{
-                      display: 'block',
-                      width: '100%',
-                      height: '100%',
-                      borderRadius: 10,
-                      border: `1.5px solid ${isHover ? '#FFE29A' : backTheme.border}`,
-                      background: backTheme.useArt
-                        ? `${backTheme.bg} url(${TAROT_BACK}) center / cover no-repeat`
-                        : backTheme.bg,
-                      boxShadow: isHover
-                        ? '0 14px 26px -6px rgba(255,226,154,0.52)'
-                        : '0 8px 18px -10px rgba(4,2,20,0.85)',
+                      position: 'absolute',
+                      left: '50%',
+                      top: topPx,
+                      width: fanCardW,
+                      height: fanCardH,
+                      marginLeft: -fanCardW / 2,
+                      padding: 0,
+                      border: 0,
+                      background: 'none',
+                      transformOrigin: `50% ${radiusPx}px`,
+                      transform: `rotate(${deg.toFixed(2)}deg) translateY(${isHover ? -13 : 0}px) scale(${isHover ? 1.08 : 1})`,
+                      transition: 'transform 0.2s cubic-bezier(.22,1,.36,1)',
+                      cursor: 'pointer',
+                      zIndex: isHover ? 95 : rowIdx * 42 + i + 1,
                     }}
-                  />
-                </button>
-              );
-            })}
+                  >
+                    <span
+                      style={{
+                        display: 'block',
+                        width: '100%',
+                        height: '100%',
+                        borderRadius: 8,
+                        border: `1.25px solid ${isHover ? '#FFE29A' : backTheme.border}`,
+                        background: backTheme.useArt
+                          ? `${backTheme.bg} url(${TAROT_BACK}) center / cover no-repeat`
+                          : backTheme.bg,
+                        boxShadow: isHover
+                          ? '0 14px 26px -6px rgba(255,226,154,0.58)'
+                          : '0 6px 14px -8px rgba(4,2,20,0.85)',
+                      }}
+                    />
+                  </button>
+                );
+              }),
+            )}
 
-            {/* Clean scroll range hint below cards (never overlapping cards) */}
             <div
               style={{
                 position: 'absolute',
                 left: '50%',
-                bottom: 2,
+                bottom: 0,
                 transform: 'translateX(-50%)',
-                zIndex: 42,
-                padding: '2px 10px',
+                zIndex: 98,
+                padding: '2px 11px',
                 borderRadius: 999,
                 border: `1px solid ${glassBorder}`,
-                background: isLightCloth ? 'rgba(255,250,240,0.9)' : 'rgba(16, 11, 46, 0.84)',
+                background: isLightCloth ? 'rgba(255,250,240,0.92)' : 'rgba(16, 11, 46, 0.86)',
                 color: cloth.muted,
                 fontSize: 11,
                 fontWeight: 600,
@@ -1469,7 +1368,7 @@ export default function TarotFreeTable({
                 pointerEvents: 'none',
               }}
             >
-              Карты {fanRangeStart}-{fanRangeEnd} из {remainingEntries.length} · свайпай веер
+              Все {remainingEntries.length} карт перед тобой · тяни любую
             </div>
           </div>
         </div>
