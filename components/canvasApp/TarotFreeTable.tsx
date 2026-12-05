@@ -81,6 +81,12 @@ const STAR_POINTS: ReadonlyArray<[number, number, number, number]> = [
   [71, 88, 1.5, 0.5], [35, 76, 1.2, 0.4],
 ];
 
+const SCATTER_VECTORS: ReadonlyArray<[number, number, number]> = [
+  [-92, -46, -28], [88, -52, 24], [-115, 22, -42], [112, 18, 36],
+  [-64, 72, 18], [68, 68, -22], [-28, -76, -14], [32, 82, 16],
+  [-82, -8, 12], [78, -12, -16],
+];
+
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 
 const formatCardsCount = (n: number): string => {
@@ -164,8 +170,8 @@ export default function TarotFreeTable({
   onOpenPremium,
   onConsumeAiSpread,
 }: TarotFreeTableProps) {
-  const [allowReversed, setAllowReversed] = useState(true);
-  const [deck, setDeck] = useState<SealedFullTarotDeck>(() => dealFullTarotDeck(true));
+  const [allowReversed, setAllowReversed] = useState(false);
+  const [deck, setDeck] = useState<SealedFullTarotDeck>(() => dealFullTarotDeck(false));
   const [cards, setCards] = useState<TableCardItem[]>([]);
   const [templateId, setTemplateId] = useState<TarotTableTemplateId>('free');
   const [clothId, setClothId] = useState<TarotClothId>('night');
@@ -187,6 +193,7 @@ export default function TarotFreeTable({
   const [aiReading, setAiReading] = useState<AiReadingState | null>(null);
   const [draggingUid, setDraggingUid] = useState<string | null>(null);
   const [hoverSlotN, setHoverSlotN] = useState<number | null>(null);
+  const [deckDrag, setDeckDrag] = useState<{ x: number; y: number; xPct: number; yPct: number; active: boolean } | null>(null);
   const [tableSize, setTableSize] = useState({ w: 390, h: 480 });
   const [dealOriginByUid, setDealOriginByUid] = useState<Record<string, FlyingOrigin>>({});
   const [flippingUids, setFlippingUids] = useState<Record<string, number>>({});
@@ -194,7 +201,7 @@ export default function TarotFreeTable({
 
   const tableRef = useRef<HTMLDivElement | null>(null);
   const stackRef = useRef<HTMLButtonElement | null>(null);
-  const stackSwipeRef = useRef<{ startX: number; startY: number; triggered: boolean } | null>(null);
+  const stackSwipeRef = useRef<{ pointerId: number; startX: number; startY: number; dragging: boolean } | null>(null);
   const zTopRef = useRef(10);
   const dragRef = useRef<DragState | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -263,12 +270,13 @@ export default function TarotFreeTable({
   );
 
   const isWide = tableSize.w >= 680;
+  // +25% larger, crisp cards on the table while keeping 10-12 card spreads comfortably inside the viewport
   const cardWidth = useMemo(() => {
     const count = activeTemplate.slots.length;
-    const base = isWide ? 102 : Math.round(tableSize.w * 0.195);
-    if (count >= 10) return clamp(Math.round(base * (isWide ? 0.78 : 0.7)), 52, 92);
-    if (count >= 7) return clamp(Math.round(base * (isWide ? 0.85 : 0.78)), 58, 100);
-    return clamp(base, 66, 114);
+    const base = isWide ? 126 : Math.round(tableSize.w * 0.245);
+    if (count >= 10) return clamp(Math.round(base * (isWide ? 0.72 : 0.66)), 58, 104);
+    if (count >= 7) return clamp(Math.round(base * (isWide ? 0.8 : 0.74)), 68, 114);
+    return clamp(base, 82, 138);
   }, [tableSize.w, isWide, activeTemplate.slots.length]);
   const cardHeight = Math.round(cardWidth * 1.5);
 
@@ -305,7 +313,12 @@ export default function TarotFreeTable({
   const drawSpecificEntry = useCallback(
     (
       remainingIdx: number,
-      opts?: { clarifierOf?: TableCardItem; sourceEl?: HTMLElement | null; sourceRot?: number },
+      opts?: {
+        clarifierOf?: TableCardItem;
+        sourceEl?: HTMLElement | null;
+        sourceRot?: number;
+        dropAtPct?: { xPct: number; yPct: number };
+      },
     ) => {
       const entry = remainingEntries[remainingIdx];
       if (!entry) {
@@ -315,17 +328,39 @@ export default function TarotFreeTable({
 
       zTopRef.current += 1;
       const occupiedSlots = new Set(cards.map((c) => c.slotId).filter((s): s is number => typeof s === 'number'));
-      const nextFreeSlot = !opts?.clarifierOf
+      const nextFreeSlot = !opts?.clarifierOf && !opts?.dropAtPct
         ? activeTemplate.slots.find((sl) => !occupiedSlots.has(sl.n))
         : undefined;
 
       let xPct = 50;
       let yPct = 48;
-      let rotDeg = ((entry.index % 5) - 2) * 1.2;
+      let rotDeg = ((entry.index % 5) - 2) * 1.1;
       let slotId: number | undefined;
       let slotLabel: string | undefined;
 
-      if (opts?.clarifierOf) {
+      if (opts?.dropAtPct) {
+        // User manually dragged card off the deck -> snap to nearest empty template slot if close, else land exactly where dropped!
+        let snapSlot: TemplateSlot | null = null;
+        let bestDist = SNAP_RADIUS_PCT + 3;
+        for (const sl of activeTemplate.slots) {
+          if (occupiedSlots.has(sl.n)) continue;
+          const dist = Math.hypot(opts.dropAtPct.xPct - sl.xPct, opts.dropAtPct.yPct - sl.yPct);
+          if (dist <= bestDist) {
+            bestDist = dist;
+            snapSlot = sl;
+          }
+        }
+        if (snapSlot) {
+          xPct = snapSlot.xPct;
+          yPct = snapSlot.yPct;
+          rotDeg = snapSlot.rotDeg ?? 0;
+          slotId = snapSlot.n;
+          slotLabel = snapSlot.label;
+        } else {
+          xPct = clamp(opts.dropAtPct.xPct, 10, 90);
+          yPct = clamp(opts.dropAtPct.yPct, 12, 86);
+        }
+      } else if (opts?.clarifierOf) {
         xPct = clamp(opts.clarifierOf.xPct + 7, 12, 88);
         yPct = clamp(opts.clarifierOf.yPct + 6, 14, 84);
         rotDeg = 6;
@@ -338,47 +373,49 @@ export default function TarotFreeTable({
         slotLabel = nextFreeSlot.label;
       } else {
         const idx = cards.length;
-        const cols = isWide ? 5 : 4;
+        const cols = isWide ? 5 : 3;
         const col = idx % cols;
         const row = Math.floor(idx / cols) % 3;
         const layer = Math.floor(idx / (cols * 3));
-        const xStep = cols === 5 ? 17 : 21;
-        const xStart = cols === 5 ? 16 : 18.5;
+        const xStep = cols === 5 ? 17.5 : 29;
+        const xStart = cols === 5 ? 15 : 21;
         xPct = clamp(xStart + col * xStep + layer * 2.2, 12, 88);
-        yPct = clamp(24 + row * 27 + layer * 2.5, 16, 84);
+        yPct = clamp(24 + row * 28 + layer * 2.5, 16, 84);
       }
 
       const uid = `${deck.salt}-${entry.index}-${Date.now()}`;
 
-      // Measure exact flight vector from source (deck stack or specific fan card) to landing point on table
-      const tableEl = tableRef.current;
-      const srcEl = opts?.sourceEl ?? stackRef.current;
-      if (tableEl && srcEl) {
-        const tRect = tableEl.getBoundingClientRect();
-        const sRect = srcEl.getBoundingClientRect();
-        if (tRect.width > 0 && tRect.height > 0 && sRect.width > 0) {
-          const destX = tRect.left + (xPct / 100) * tRect.width;
-          const destY = tRect.top + (yPct / 100) * tRect.height;
-          const srcX = sRect.left + sRect.width / 2;
-          const srcY = sRect.top + sRect.height / 2;
-          const origin: FlyingOrigin = {
-            dx: Math.round(srcX - destX),
-            dy: Math.round(srcY - destY),
-            rot: opts?.sourceRot ?? -9,
-          };
-          setDealOriginByUid((prev) => ({ ...prev, [uid]: origin }));
-          window.setTimeout(() => {
-            setDealOriginByUid((prev) => {
-              if (!prev[uid]) return prev;
-              const copy = { ...prev };
-              delete copy[uid];
-              return copy;
-            });
-          }, 480);
+      // Measure exact flight vector ONLY when auto-dealt (tap), never when user manually dragged card to destination
+      if (!opts?.dropAtPct) {
+        const tableEl = tableRef.current;
+        const srcEl = opts?.sourceEl ?? stackRef.current;
+        if (tableEl && srcEl) {
+          const tRect = tableEl.getBoundingClientRect();
+          const sRect = srcEl.getBoundingClientRect();
+          if (tRect.width > 0 && tRect.height > 0 && sRect.width > 0) {
+            const destX = tRect.left + (xPct / 100) * tRect.width;
+            const destY = tRect.top + (yPct / 100) * tRect.height;
+            const srcX = sRect.left + sRect.width / 2;
+            const srcY = sRect.top + sRect.height / 2;
+            const origin: FlyingOrigin = {
+              dx: Math.round(srcX - destX),
+              dy: Math.round(srcY - destY),
+              rot: opts?.sourceRot ?? -9,
+            };
+            setDealOriginByUid((prev) => ({ ...prev, [uid]: origin }));
+            window.setTimeout(() => {
+              setDealOriginByUid((prev) => {
+                if (!prev[uid]) return prev;
+                const copy = { ...prev };
+                delete copy[uid];
+                return copy;
+              });
+            }, 480);
+          }
         }
       }
 
-      if (!opts?.sourceEl) {
+      if (!opts?.sourceEl && !opts?.dropAtPct) {
         setStackFlick((k) => k + 1);
       }
 
@@ -398,7 +435,7 @@ export default function TarotFreeTable({
         isClarifier: !!opts?.clarifierOf,
       };
 
-      tarotFeedback(nextFreeSlot ? 'snap' : 'pick', sensory);
+      tarotFeedback(slotId ? 'snap' : opts?.dropAtPct ? 'drop' : 'pick', sensory);
       setCards((prev) => [...prev, item]);
       setSlotTip(null);
     },
@@ -948,13 +985,15 @@ export default function TarotFreeTable({
       }}
     >
       <style>{`
-        @keyframes nbFtRiffleL {
-          0%, 100% { transform: translateX(0) rotate(0deg); }
-          45% { transform: translateX(-34px) rotate(-8deg); }
+        @keyframes nbFtScatterShuffle {
+          0% { transform: translate(0px, 0px) rotate(0deg) scale(1); opacity: 0.95; }
+          40% { transform: translate(var(--sx), var(--sy)) rotate(var(--sr)) scale(1.06); opacity: 1; }
+          62% { transform: translate(calc(var(--sx) * -0.45), calc(var(--sy) * 0.55)) rotate(calc(var(--sr) * -0.7)) scale(1.03); opacity: 1; }
+          100% { transform: translate(0px, 0px) rotate(0deg) scale(1); opacity: 0.98; }
         }
-        @keyframes nbFtRiffleR {
-          0%, 100% { transform: translateX(0) rotate(0deg); }
-          45% { transform: translateX(34px) rotate(8deg); }
+        @keyframes nbFtSlotPulse {
+          0%, 100% { box-shadow: 0 0 0 0 rgba(255,226,154,0.18), inset 0 0 12px rgba(255,226,154,0.12); }
+          50% { box-shadow: 0 0 18px 2px rgba(255,226,154,0.42), inset 0 0 16px rgba(255,226,154,0.24); }
         }
         @keyframes nbFtFlyFromDeck {
           0% {
@@ -1089,7 +1128,8 @@ export default function TarotFreeTable({
         </>
       )}
 
-      {/* Top Bar - Clean, Airy, Telegram-grade */}
+      {/* Top Bar - Hidden in Clean Mode */}
+      {!cleanMode && (
       <header
         style={{
           position: 'relative',
@@ -1218,6 +1258,7 @@ export default function TarotFreeTable({
           </svg>
         </button>
       </header>
+      )}
 
       {/* Clean full-width Question Input */}
       {!cleanMode && (
@@ -1246,7 +1287,8 @@ export default function TarotFreeTable({
         </div>
       )}
 
-      {/* Telegram-style Deck Mode Switcher: 3D Stack | Full Curved Fan | Hide */}
+      {/* Telegram-style Deck Mode Switcher: Hidden in Clean Mode */}
+      {!cleanMode && (
       <div style={{ position: 'relative', zIndex: 24, flex: 'none', display: 'flex', justifyContent: 'center', padding: '0 12px 4px' }}>
         <div
           style={{
@@ -1297,6 +1339,7 @@ export default function TarotFreeTable({
           })}
         </div>
       </div>
+      )}
 
       {/* Physical 3D 78-Card Deck Stack OR Lush Unclipped Curved Fan */}
       {deckView === 'stack' && (
@@ -1317,25 +1360,46 @@ export default function TarotFreeTable({
             type="button"
             disabled={remainingEntries.length === 0}
             onPointerDown={(e) => {
-              stackSwipeRef.current = { startX: e.clientX, startY: e.clientY, triggered: false };
+              if (remainingEntries.length === 0) return;
+              try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+              stackSwipeRef.current = { pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, dragging: false };
             }}
             onPointerMove={(e) => {
               const sw = stackSwipeRef.current;
-              if (!sw || sw.triggered) return;
-              if (e.clientY - sw.startY > 18 || Math.abs(e.clientX - sw.startX) > 22) {
-                sw.triggered = true;
-                drawSpecificEntry(0, { sourceEl: stackRef.current, sourceRot: -12 });
+              if (!sw || sw.pointerId !== e.pointerId) return;
+              const dist = Math.hypot(e.clientX - sw.startX, e.clientY - sw.startY);
+              if (!sw.dragging && dist > 9) {
+                sw.dragging = true;
+                tarotFeedback('pick', sensory);
+              }
+              if (sw.dragging) {
+                const tRect = tableRef.current?.getBoundingClientRect();
+                const xPct = tRect && tRect.width > 0 ? clamp(((e.clientX - tRect.left) / tRect.width) * 100, 10, 90) : 50;
+                const yPct = tRect && tRect.height > 0 ? clamp(((e.clientY - tRect.top) / tRect.height) * 100, 12, 86) : 35;
+                setDeckDrag({ x: e.clientX, y: e.clientY, xPct, yPct, active: true });
+                const nearest = findNearestSlot(xPct, yPct, '__deck__');
+                setHoverSlotN(nearest ? nearest.n : null);
               }
             }}
-            onPointerUp={() => {
+            onPointerUp={(e) => {
               const sw = stackSwipeRef.current;
               stackSwipeRef.current = null;
-              if (sw && !sw.triggered) {
+              setHoverSlotN(null);
+              if (!sw) return;
+              if (sw.dragging) {
+                const tRect = tableRef.current?.getBoundingClientRect();
+                const xPct = tRect && tRect.width > 0 ? clamp(((e.clientX - tRect.left) / tRect.width) * 100, 10, 90) : 50;
+                const yPct = tRect && tRect.height > 0 ? clamp(((e.clientY - tRect.top) / tRect.height) * 100, 12, 86) : 35;
+                setDeckDrag(null);
+                drawSpecificEntry(0, { dropAtPct: { xPct, yPct } });
+              } else {
                 drawSpecificEntry(0, { sourceEl: stackRef.current, sourceRot: -10 });
               }
             }}
             onPointerCancel={() => {
               stackSwipeRef.current = null;
+              setDeckDrag(null);
+              setHoverSlotN(null);
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
@@ -1343,7 +1407,7 @@ export default function TarotFreeTable({
                 drawSpecificEntry(0, { sourceEl: stackRef.current, sourceRot: -10 });
               }
             }}
-            aria-label="Снять верхнюю карту из стопки"
+            aria-label="Снять или перетащить верхнюю карту из стопки"
             style={{
               position: 'relative',
               width: isWide ? 82 : 72,
@@ -1351,7 +1415,7 @@ export default function TarotFreeTable({
               padding: 0,
               border: 0,
               background: 'none',
-              cursor: remainingEntries.length ? 'pointer' : 'default',
+              cursor: remainingEntries.length ? 'grab' : 'default',
               flex: 'none',
               touchAction: 'none',
             }}
@@ -1382,12 +1446,12 @@ export default function TarotFreeTable({
             })}
           </button>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 3, maxWidth: 190 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 3, maxWidth: 195 }}>
             <div style={{ fontSize: 14.5, fontWeight: 700, color: cloth.text }}>
               Колода · {remainingEntries.length} из 78
             </div>
             <div style={{ fontSize: 12, lineHeight: 1.35, color: cloth.muted }}>
-              Тап или свайп вниз - снять карту на стол
+              Тап - выложить, зажми - перетащи сам
             </div>
           </div>
         </div>
@@ -1508,36 +1572,64 @@ export default function TarotFreeTable({
           touchAction: 'none',
         }}
       >
-        {/* Live Riffle Shuffle Animation (authentic NEBO feel) */}
+        {/* Dynamic Scatter-and-Gather Hand Shuffle Animation */}
         {shuffling && (
           <div
             style={{
               position: 'absolute',
               left: '50%',
               top: '46%',
-              width: 96,
-              height: 148,
+              width: 82,
+              height: 123,
               transform: 'translate(-50%, -50%)',
               zIndex: 5000,
               pointerEvents: 'none',
             }}
           >
-            {[0, 1, 2, 3].map((idx) => (
-              <span
-                key={idx}
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  borderRadius: 12,
-                  border: `1px solid ${backTheme.border}`,
-                  background: `${backTheme.bg} url(${backTheme.image}) center / 100% 100% no-repeat`,
-                  boxShadow: '0 14px 24px -10px rgba(0,0,20,0.8)',
-                  animation: `${idx % 2 === 0 ? 'nbFtRiffleL' : 'nbFtRiffleR'} 0.52s ${idx * 0.05}s cubic-bezier(.45,0,.55,1) both`,
-                }}
-              />
-            ))}
+            {SCATTER_VECTORS.map(([sx, sy, sr], idx) => {
+              const sStyle: React.CSSProperties & Record<string, string | number> = {
+                position: 'absolute',
+                inset: 0,
+                borderRadius: 10,
+                border: `1px solid ${backTheme.border}`,
+                background: `${backTheme.bg} url(${backTheme.image}) center / 100% 100% no-repeat`,
+                boxShadow: '0 14px 24px -10px rgba(0,0,20,0.82)',
+                '--sx': `${sx}px`,
+                '--sy': `${sy}px`,
+                '--sr': `${sr}deg`,
+                animation: `nbFtScatterShuffle 0.64s ${idx * 0.018}s cubic-bezier(.32,.08,.24,1) both`,
+              };
+              return <span key={idx} style={sStyle} />;
+            })}
           </div>
         )}
+
+        {/* Free-table subtle glowing landing guide while user drags any card */}
+        {activeTemplate.slots.length === 0 && (draggingUid || deckDrag?.active) && (() => {
+          const dragTarget = deckDrag?.active
+            ? { xPct: deckDrag.xPct, yPct: deckDrag.yPct }
+            : cards.find((c) => c.uid === draggingUid);
+          if (!dragTarget) return null;
+          return (
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                left: `${dragTarget.xPct}%`,
+                top: `${dragTarget.yPct}%`,
+                width: cardWidth + 6,
+                height: cardHeight + 6,
+                transform: 'translate(-50%, -50%)',
+                borderRadius: 12,
+                border: '1.5px dashed rgba(255, 226, 154, 0.72)',
+                background: 'rgba(255, 226, 154, 0.08)',
+                animation: 'nbFtSlotPulse 1.4s ease-in-out infinite',
+                pointerEvents: 'none',
+                zIndex: 2,
+              }}
+            />
+          );
+        })()}
 
         {/* Empty Table Prompt (in native NEBO voice) */}
         {!shuffling && cards.length === 0 && activeTemplate.slots.length === 0 && (
@@ -1562,9 +1654,12 @@ export default function TarotFreeTable({
           </div>
         )}
 
-        {/* Magnetic Template Slots (clean dashed outline like native tarotDeck) */}
+        {/* Magnetic Template Slots - gently glow when user drags a card */}
         {activeTemplate.slots.map((slot) => {
           const isHovered = hoverSlotN === slot.n;
+          const isAnyDrag = Boolean(draggingUid || deckDrag?.active);
+          const isOccupied = cards.some((c) => c.slotId === slot.n);
+          const showMicroGlow = isAnyDrag && !isOccupied;
           return (
             <button
               key={slot.n}
@@ -1583,8 +1678,10 @@ export default function TarotFreeTable({
                 height: cardHeight,
                 transform: `translate(-50%, -50%) rotate(${slot.rotDeg ?? 0}deg)`,
                 borderRadius: 11,
-                border: `1.5px dashed ${isHovered ? cloth.accent : cloth.slotBorder}`,
-                background: isHovered ? 'rgba(255, 226, 154, 0.16)' : 'rgba(255, 255, 255, 0.03)',
+                border: `1.5px dashed ${isHovered ? '#FFE29A' : showMicroGlow ? 'rgba(255,226,154,0.72)' : cloth.slotBorder}`,
+                background: isHovered ? 'rgba(255, 226, 154, 0.22)' : showMicroGlow ? 'rgba(255, 226, 154, 0.08)' : 'rgba(255, 255, 255, 0.03)',
+                boxShadow: isHovered ? '0 0 22px 4px rgba(255,226,154,0.48)' : 'none',
+                animation: showMicroGlow && !isHovered ? 'nbFtSlotPulse 1.5s ease-in-out infinite' : 'none',
                 color: cloth.text,
                 display: 'flex',
                 flexDirection: 'column',
@@ -1594,7 +1691,7 @@ export default function TarotFreeTable({
                 padding: 4,
                 cursor: 'pointer',
                 zIndex: 1,
-                transition: 'border-color .16s ease, background .16s ease',
+                transition: 'border-color .16s ease, background .16s ease, box-shadow .16s ease',
               }}
             >
               <span
@@ -2027,7 +2124,86 @@ export default function TarotFreeTable({
         </div>
       )}
 
-      {/* Clean, Perfectly Spaced Bottom Dock (Zero Clipped Words) */}
+      {/* Live Floating Card Attached to Finger while Dragging Directly off the 3D Deck Stack */}
+      {deckDrag?.active && (
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'fixed',
+            left: deckDrag.x,
+            top: deckDrag.y,
+            width: cardWidth,
+            height: cardHeight,
+            transform: 'translate(-50%, -50%) scale(1.07) rotate(-3deg)',
+            borderRadius: 10,
+            border: `1px solid ${backTheme.border}`,
+            background: `${backTheme.bg} url(${backTheme.image}) center / 100% 100% no-repeat`,
+            boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.34), 0 26px 42px -12px rgba(0,0,0,0.78)',
+            pointerEvents: 'none',
+            zIndex: 75,
+          }}
+        />
+      )}
+
+      {/* Clean, Perfectly Spaced Bottom Dock OR Single-Line Collapsed Bar in Clean Mode */}
+      {cleanMode ? (
+        <footer
+          style={{
+            position: 'relative',
+            zIndex: 25,
+            flex: 'none',
+            display: 'flex',
+            justifyContent: 'center',
+            alignItems: 'center',
+            gap: 8,
+            padding: '6px 12px max(12px, env(safe-area-inset-bottom))',
+          }}
+        >
+          <button
+            type="button"
+            className="nb-ft-btn"
+            onClick={() => {
+              tarotFeedback('tap', sensory);
+              setCleanMode(false);
+            }}
+            style={{
+              height: 34,
+              padding: '0 16px',
+              borderRadius: 17,
+              border: `1px solid ${glassBorder}`,
+              background: isLightCloth ? 'rgba(255,250,240,0.88)' : 'rgba(16, 11, 46, 0.78)',
+              backdropFilter: 'blur(12px)',
+              color: cloth.text,
+              font: 'inherit',
+              fontSize: 12.5,
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            Развернуть панель ▴
+          </button>
+          <button
+            type="button"
+            className="nb-ft-btn"
+            onClick={() => void handleExportTableSnapshot()}
+            style={{
+              height: 34,
+              padding: '0 14px',
+              borderRadius: 17,
+              border: `1px solid ${cloth.accent}`,
+              background: 'rgba(255,226,154,0.18)',
+              backdropFilter: 'blur(12px)',
+              color: cloth.accent,
+              font: 'inherit',
+              fontSize: 12.5,
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            Снимок
+          </button>
+        </footer>
+      ) : (
       <footer
         style={{
           position: 'relative',
@@ -2040,7 +2216,7 @@ export default function TarotFreeTable({
         }}
       >
         <div style={{ maxWidth: 520, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {/* Row 1: 4 crisp equal deck actions */}
+          {/* Row 1: 4 crisp equal deck actions (Тасовать highlighted in signature violet accent) */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6 }}>
             <button
               type="button"
@@ -2050,13 +2226,16 @@ export default function TarotFreeTable({
                 height: 34,
                 padding: '0 6px',
                 borderRadius: 17,
-                border: `1px solid ${glassBorder}`,
-                background: glassBg,
+                border: isLightCloth ? '1px solid rgba(139,90,18,0.45)' : '1px solid rgba(196,178,255,0.58)',
+                background: isLightCloth
+                  ? 'linear-gradient(135deg, rgba(139,90,18,0.18), rgba(139,90,18,0.28))'
+                  : 'linear-gradient(135deg, rgba(132,102,255,0.46) 0%, rgba(82,56,214,0.56) 100%)',
+                boxShadow: isLightCloth ? 'none' : '0 6px 16px -8px rgba(124,92,255,0.75)',
                 backdropFilter: 'blur(10px)',
-                color: cloth.text,
+                color: isLightCloth ? '#231A0F' : '#FFFFFF',
                 font: 'inherit',
                 fontSize: 12.5,
-                fontWeight: 600,
+                fontWeight: 700,
                 cursor: 'pointer',
                 whiteSpace: 'nowrap',
               }}
@@ -2257,6 +2436,7 @@ export default function TarotFreeTable({
           </div>
         </div>
       </footer>
+      )}
 
       {/* Modal / Side Drawer Panels (zIndex: 80 -> GUARANTEED above isolated table!) */}
       {panel && (
