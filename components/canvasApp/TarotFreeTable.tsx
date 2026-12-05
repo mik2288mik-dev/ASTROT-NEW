@@ -56,7 +56,7 @@ type AiReadingState = {
 };
 
 const SNAP_RADIUS_PCT = 10.5;
-const FAN_VISIBLE_COUNT = 13;
+const FAN_VISIBLE_COUNT = 27;
 
 const STAR_POINTS: ReadonlyArray<[number, number, number, number]> = [
   [8, 12, 1.4, 0.55], [19, 28, 1.1, 0.4], [31, 9, 1.6, 0.65], [44, 21, 1.0, 0.35],
@@ -98,7 +98,7 @@ export default function TarotFreeTable({
   const [hapticOn, setHapticOn] = useState(true);
   const [soundOn, setSoundOn] = useState(true);
   const [cleanMode, setCleanMode] = useState(false);
-  const [fanOpen, setFanOpen] = useState(true);
+  const [deckView, setDeckView] = useState<'fan' | 'stack' | 'hidden'>('stack');
   const [fanOffset, setFanOffset] = useState(0);
   const [fanHoveredIdx, setFanHoveredIdx] = useState<number | null>(null);
   const [question, setQuestion] = useState(initialQuestion);
@@ -140,7 +140,9 @@ export default function TarotFreeTable({
   useEffect(() => {
     if (!open) return;
     setJournal(loadTarotJournal());
-    if (initialQuestion && !question) setQuestion(initialQuestion);
+    if (initialQuestion && !question && !/менять работу/i.test(initialQuestion)) {
+      setQuestion(initialQuestion);
+    }
   }, [open, initialQuestion, question]);
 
   useEffect(() => {
@@ -158,7 +160,7 @@ export default function TarotFreeTable({
       window.removeEventListener('resize', measure);
       window.clearTimeout(id);
     };
-  }, [open, panel, fanOpen, cleanMode]);
+  }, [open, panel, deckView, cleanMode]);
 
   const activeTemplate = useMemo(
     () => TAROT_TABLE_TEMPLATES.find((t) => t.id === templateId) || TAROT_TABLE_TEMPLATES[0],
@@ -830,8 +832,11 @@ export default function TarotFreeTable({
   const glassBorder = isLightCloth ? 'rgba(35, 26, 15, 0.18)' : 'rgba(255, 255, 255, 0.22)';
   const sheetBg = isLightCloth ? 'rgba(250, 244, 234, 0.98)' : 'rgba(22, 16, 58, 0.96)';
 
-  const fanCardW = isWide ? 82 : 68;
+  const fanCardW = isWide ? 78 : 64;
   const fanCardH = Math.round(fanCardW * 1.56);
+  const stackLayers = Math.max(1, Math.min(8, Math.ceil(remainingEntries.length / 10)));
+  const fanRangeStart = remainingEntries.length > 0 ? safeFanOffset + 1 : 0;
+  const fanRangeEnd = Math.min(remainingEntries.length, safeFanOffset + visibleFanEntries.length);
 
   return (
     <div
@@ -1072,14 +1077,14 @@ export default function TarotFreeTable({
         </button>
       </header>
 
-      {/* Clean full-width Question Input (No noisy SHA-256 banner here) */}
+      {/* Clean full-width Question Input */}
       {!cleanMode && (
-        <div style={{ position: 'relative', zIndex: 25, flex: 'none', padding: '0 12px 4px' }}>
+        <div style={{ position: 'relative', zIndex: 25, flex: 'none', padding: '0 12px 6px' }}>
           <input
             type="text"
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
-            placeholder="Задай вопрос колоде..."
+            placeholder="Напиши свой вопрос (по желанию)..."
             style={{
               width: '100%',
               boxSizing: 'border-box',
@@ -1099,18 +1104,135 @@ export default function TarotFreeTable({
         </div>
       )}
 
-      {/* Native NEBO Curved 78-Card Fan at Top of Table */}
-      <div
-        style={{
-          position: 'relative',
-          zIndex: 20,
-          flex: 'none',
-          height: fanOpen ? (isWide ? 148 : 124) : 32,
-          transition: 'height 0.28s cubic-bezier(.22,1,.36,1)',
-          overflow: 'hidden',
-        }}
-      >
-        {fanOpen ? (
+      {/* Telegram-style Deck Mode Switcher: 3D Stack | Full Curved Fan | Hide */}
+      <div style={{ position: 'relative', zIndex: 24, flex: 'none', display: 'flex', justifyContent: 'center', padding: '0 12px 4px' }}>
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 2,
+            padding: 3,
+            borderRadius: 999,
+            border: `1px solid ${glassBorder}`,
+            background: isLightCloth ? 'rgba(35,26,15,0.08)' : 'rgba(12, 8, 40, 0.56)',
+            backdropFilter: 'blur(12px)',
+          }}
+        >
+          {([
+            ['stack', `Стопка · ${remainingEntries.length}`],
+            ['fan', `Веер · ${remainingEntries.length}`],
+            ['hidden', 'Свернуть'],
+          ] as const).map(([modeKey, label]) => {
+            const active = deckView === modeKey;
+            return (
+              <button
+                key={modeKey}
+                type="button"
+                className="nb-ft-btn"
+                onClick={() => {
+                  tarotFeedback('tap', sensory);
+                  setDeckView(modeKey);
+                }}
+                style={{
+                  height: 26,
+                  padding: '0 11px',
+                  borderRadius: 999,
+                  border: 0,
+                  background: active
+                    ? 'linear-gradient(135deg, #FFE699 0%, #F7C948 60%, #EAB32E 100%)'
+                    : 'transparent',
+                  color: active ? '#2B1D05' : cloth.muted,
+                  font: 'inherit',
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Physical 3D 78-Card Deck Stack OR Lush Unclipped Curved Fan */}
+      {deckView === 'stack' && (
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 20,
+            flex: 'none',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 16,
+            padding: '6px 16px 8px',
+          }}
+        >
+          <button
+            type="button"
+            className="nb-ft-btn"
+            disabled={remainingEntries.length === 0}
+            onClick={() => drawSpecificEntry(0)}
+            aria-label="Снять верхнюю карту из стопки"
+            style={{
+              position: 'relative',
+              width: isWide ? 82 : 72,
+              height: isWide ? 126 : 112,
+              padding: 0,
+              border: 0,
+              background: 'none',
+              cursor: remainingEntries.length ? 'pointer' : 'default',
+              flex: 'none',
+            }}
+          >
+            {/* Visible stacked card layers showing real 78-card deck thickness */}
+            {Array.from({ length: stackLayers }, (_, idx) => {
+              const depth = stackLayers - 1 - idx;
+              const isTop = idx === stackLayers - 1;
+              return (
+                <span
+                  key={idx}
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    borderRadius: 10,
+                    transform: `translate(${depth * 1.4}px, ${depth * 1.5}px)`,
+                    border: `1.5px solid ${isTop ? backTheme.border : 'rgba(255,236,190,0.48)'}`,
+                    background: isTop
+                      ? (backTheme.useArt ? `${backTheme.bg} url(${TAROT_BACK}) center / cover no-repeat` : backTheme.bg)
+                      : '#241B5E',
+                    boxShadow: isTop
+                      ? '0 14px 26px -10px rgba(4,2,20,0.85)'
+                      : '0 2px 4px rgba(0,0,0,0.35)',
+                  }}
+                />
+              );
+            })}
+          </button>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 210 }}>
+            <div style={{ fontSize: 14, fontWeight: 700, color: cloth.text }}>
+              Колода · {remainingEntries.length} из 78
+            </div>
+            <div style={{ fontSize: 12, lineHeight: 1.4, color: cloth.muted }}>
+              Нажми на стопку, чтобы снять верхнюю карту на стол, или переключи на «Веер» сверху.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deckView === 'fan' && (
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 20,
+            flex: 'none',
+            height: isWide ? 176 : 154,
+            overflow: 'visible',
+          }}
+        >
           <div
             onPointerDown={onFanPointerDown}
             onPointerMove={onFanPointerMove}
@@ -1123,27 +1245,27 @@ export default function TarotFreeTable({
               touchAction: 'pan-y',
             }}
           >
-            {/* Left / Right curved fan glide controls */}
             {safeFanOffset > 0 && (
               <button
                 type="button"
                 aria-label="Листать веер влево"
                 onClick={() => {
                   tarotFeedback('tap', sensory);
-                  setFanOffset((o) => clamp(o - 5, 0, maxFanOffset));
+                  setFanOffset((o) => clamp(o - 9, 0, maxFanOffset));
                 }}
                 style={{
                   position: 'absolute',
                   left: 6,
                   top: '44%',
                   transform: 'translateY(-50%)',
-                  zIndex: 30,
-                  width: 28,
-                  height: 28,
+                  zIndex: 45,
+                  width: 30,
+                  height: 30,
                   borderRadius: '50%',
                   border: `1px solid ${glassBorder}`,
-                  background: 'rgba(14,10,44,0.68)',
+                  background: 'rgba(14,10,44,0.82)',
                   color: '#FFFFFF',
+                  fontSize: 18,
                   cursor: 'pointer',
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -1159,20 +1281,21 @@ export default function TarotFreeTable({
                 aria-label="Листать веер вправо"
                 onClick={() => {
                   tarotFeedback('tap', sensory);
-                  setFanOffset((o) => clamp(o + 5, 0, maxFanOffset));
+                  setFanOffset((o) => clamp(o + 9, 0, maxFanOffset));
                 }}
                 style={{
                   position: 'absolute',
                   right: 6,
                   top: '44%',
                   transform: 'translateY(-50%)',
-                  zIndex: 30,
-                  width: 28,
-                  height: 28,
+                  zIndex: 45,
+                  width: 30,
+                  height: 30,
                   borderRadius: '50%',
                   border: `1px solid ${glassBorder}`,
-                  background: 'rgba(14,10,44,0.68)',
+                  background: 'rgba(14,10,44,0.82)',
                   color: '#FFFFFF',
+                  fontSize: 18,
                   cursor: 'pointer',
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -1183,11 +1306,12 @@ export default function TarotFreeTable({
               </button>
             )}
 
-            {/* Authentic NEBO Arc Fan */}
+            {/* Rich Unclipped 27-Card NEBO Arc Fan */}
             {visibleFanEntries.map((entry, i) => {
               const count = visibleFanEntries.length;
               const mid = (count - 1) / 2;
-              const step = count > 1 ? (isWide ? 2.5 : 2.35) : 0;
+              const maxSpan = isWide ? 24 : 18.5;
+              const step = count > 1 ? (maxSpan * 2) / (count - 1) : 0;
               const deg = (i - mid) * step;
               const isHover = fanHoveredIdx === i;
               return (
@@ -1204,18 +1328,18 @@ export default function TarotFreeTable({
                   style={{
                     position: 'absolute',
                     left: '50%',
-                    top: 10,
+                    top: 12,
                     width: fanCardW,
                     height: fanCardH,
                     marginLeft: -fanCardW / 2,
                     padding: 0,
                     border: 0,
                     background: 'none',
-                    transformOrigin: '50% 620px',
-                    transform: `rotate(${deg.toFixed(2)}deg) translateY(${isHover ? -10 : 0}px)`,
-                    transition: 'transform 0.24s cubic-bezier(.22,1,.36,1)',
+                    transformOrigin: '50% 480px',
+                    transform: `rotate(${deg.toFixed(2)}deg) translateY(${isHover ? -12 : 0}px)`,
+                    transition: 'transform 0.22s cubic-bezier(.22,1,.36,1)',
                     cursor: 'pointer',
-                    zIndex: i + 1,
+                    zIndex: isHover ? 40 : i + 1,
                   }}
                 >
                   <span
@@ -1229,69 +1353,38 @@ export default function TarotFreeTable({
                         ? `${backTheme.bg} url(${TAROT_BACK}) center / cover no-repeat`
                         : backTheme.bg,
                       boxShadow: isHover
-                        ? '0 12px 24px -6px rgba(255,226,154,0.45)'
-                        : '0 10px 20px -10px rgba(4,2,20,0.85)',
+                        ? '0 14px 26px -6px rgba(255,226,154,0.52)'
+                        : '0 8px 18px -10px rgba(4,2,20,0.85)',
                     }}
                   />
                 </button>
               );
             })}
 
-            {/* Subtle counter + collapse pill */}
-            <button
-              type="button"
-              onClick={() => {
-                tarotFeedback('tap', sensory);
-                setFanOpen(false);
-              }}
+            {/* Clean scroll range hint below cards (never overlapping cards) */}
+            <div
               style={{
                 position: 'absolute',
                 left: '50%',
                 bottom: 2,
                 transform: 'translateX(-50%)',
-                zIndex: 35,
+                zIndex: 42,
                 padding: '2px 10px',
                 borderRadius: 999,
                 border: `1px solid ${glassBorder}`,
-                background: isLightCloth ? 'rgba(255,250,240,0.88)' : 'rgba(16, 11, 46, 0.78)',
+                background: isLightCloth ? 'rgba(255,250,240,0.9)' : 'rgba(16, 11, 46, 0.84)',
                 color: cloth.muted,
-                font: 'inherit',
                 fontSize: 11,
                 fontWeight: 600,
-                cursor: 'pointer',
                 whiteSpace: 'nowrap',
+                pointerEvents: 'none',
               }}
             >
-              В колоде {remainingEntries.length} из 78 · Свернуть веер ▴
-            </button>
+              Карты {fanRangeStart}-{fanRangeEnd} из {remainingEntries.length} · свайпай веер
+            </div>
           </div>
-        ) : (
-          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
-            <button
-              type="button"
-              className="nb-ft-btn"
-              onClick={() => {
-                tarotFeedback('tap', sensory);
-                setFanOpen(true);
-              }}
-              style={{
-                height: 28,
-                padding: '0 12px',
-                borderRadius: 14,
-                border: `1px solid ${glassBorder}`,
-                background: glassBg,
-                color: cloth.accent,
-                font: 'inherit',
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              Открыть веер · осталось {remainingEntries.length} из 78 ▾
-            </button>
-          </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* ISOLATED Velvet Table Surface - cards can NEVER escape above modals/dock */}
       <div
@@ -1359,10 +1452,10 @@ export default function TarotFreeTable({
             }}
           >
             <div style={{ fontSize: 16, fontWeight: 600, color: cloth.text }}>
-              Нажми на карты в веере сверху
+              Снимай карты со стопки или из веера
             </div>
             <div style={{ marginTop: 6, fontSize: 13, lineHeight: 1.45, color: cloth.muted }}>
-              Вытягивай из всех 78 карт, двигай пальцем по столу, тап - переворот. Схемы раскладов в меню сверху.
+              Двигай карты пальцем по столу, тап - переворот. Схемы раскладов в меню сверху.
             </div>
           </div>
         )}
