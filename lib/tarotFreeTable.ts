@@ -545,14 +545,14 @@ export const TAROT_TABLE_TEMPLATES: readonly TarotTableTemplate[] = [
 export const TAROT_CLOTH_THEMES: readonly TarotClothTheme[] = [
   {
     id: 'night',
-    name: 'Ночное небо',
+    name: 'Звёздный NEBO',
     premium: false,
-    bg: 'radial-gradient(ellipse at 50% 35%, #1E2554 0%, #101432 58%, #070A1C 100%)',
-    accent: '#F7C948',
-    slotBorder: 'rgba(247, 201, 72, 0.45)',
+    bg: 'linear-gradient(170deg, #120D33 0%, #24186A 52%, #43208F 100%)',
+    accent: '#FFE29A',
+    slotBorder: 'rgba(255, 255, 255, 0.34)',
     text: '#FFFFFF',
-    muted: 'rgba(226, 232, 255, 0.72)',
-    swatch: 'linear-gradient(135deg, #252E6E, #0A0E26)',
+    muted: 'rgba(232, 236, 255, 0.78)',
+    swatch: 'linear-gradient(170deg, #120D33, #24186A, #43208F)',
   },
   {
     id: 'emerald',
