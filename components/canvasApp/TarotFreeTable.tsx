@@ -1285,7 +1285,7 @@ export default function TarotFreeTable({
           display: 'flex',
           alignItems: 'center',
           gap: 7,
-          padding: 'max(10px, env(safe-area-inset-top)) 12px 6px',
+          padding: 'max(26px, env(safe-area-inset-top)) 12px 8px',
         }}
       >
         <button

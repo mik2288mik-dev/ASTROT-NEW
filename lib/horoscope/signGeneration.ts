@@ -50,25 +50,36 @@ export type SignHoroscopeBatchGenerationResult = {
 
 const PERIOD_INSTRUCTIONS: Record<SignHoroscopePeriod, { ru: string; en: string }> = {
   day: {
-    ru: 'Напиши прогноз на этот день.',
-    en: 'Write a forecast for this day.',
+    ru: 'Напиши живой прогноз на этот день на «ты»: короткий яркий заголовок (3-6 слов) и 2 коротких абзаца (вместе 350-550 знаков) о настроении дня, отношениях, делах и одном простом практичном совете.',
+    en: 'Write a vivid, warm daily forecast: a short headline (3-6 words) and 2 concise paragraphs about the mood of the day, people, practical matters, and one grounded tip.',
   },
   week: {
-    ru: 'Напиши прогноз на эту неделю.',
-    en: 'Write a forecast for this week.',
+    ru: 'Напиши живой прогноз на эту неделю на «ты»: короткий заголовок (3-6 слов) и 2-3 абзаца (вместе 500-800 знаков) про ритм недели, когда проще действовать, что важнее в любви и работе, и на чём лучше не тратить нервы.',
+    en: 'Write a vivid, warm weekly forecast: a short headline (3-6 words) and 2-3 concise paragraphs covering the rhythm of the week, relationships, work, and what to avoid.',
   },
   month: {
-    ru: 'Напиши прогноз на этот месяц.',
-    en: 'Write a forecast for this month.',
+    ru: 'Напиши содержательный прогноз на этот месяц на «ты»: короткий заголовок (3-6 слов) и 3 абзаца (вместе 650-950 знаков) про главную тему месяца, отношения, деньги и дела, и то, что поможет пройти месяц с удовольствием.',
+    en: 'Write a rich, warm monthly forecast: a short headline (3-6 words) and 3 concise paragraphs covering the main theme of the month, relationships, money and work, and grounded advice.',
   },
 };
 
 function promptSystem(language: Language): string {
   return language === 'en'
-    ? `Write a friendly, meaningful forecast for each requested sign and period using the supplied calculation. Use natural, everyday language, without displaying astrology terms or inventing facts about the reader.
-Return JSON with a readings array; each entry must identify the sign and include headline and text.`
-    : `Напиши для каждого запрошенного знака содержательный и доброжелательный прогноз на указанный период по переданному расчёту. Пиши обычными понятными словами, без астрологических терминов и выдуманных фактов о жизни человека.
-Верни JSON с массивом readings; для каждого прогноза укажи sign, headline и text.`;
+    ? `You are the voice of NEBO, a warm and grounded astrology app. Write a vivid, friendly forecast for each requested sign and period based on the supplied astronomical calculation.
+Style rules:
+- Speak directly and warmly, like a perceptive friend - never stiff, corporate, or robotic.
+- Use plain everyday English: no astrological jargon (no "sector of solitude", "transits", "aspects", "houses"), no mystical fluff, and no invented facts about the reader's private life.
+- Never use em-dashes; use short dashes or commas instead.
+- Return valid JSON with a readings array; each entry must include sign, headline, and text.`
+    : `Ты голос астрологического приложения NEBO. Напиши для каждого запрошенного знака тёплый, живой и понятный прогноз на указанный период по переданному астрономическому расчёту.
+Правила стиля NEBO:
+- Обращайся строго на «ты» (никогда на «вы» или «ваш»).
+- Пиши простым разговорным русским языком, как умный и внимательный друг - без канцелярита, сухих отчётов, пафоса и шаблонных фраз («займитесь делами, не требующими срочности», «сфокусируйтесь на задачах», «гармонизируйте энергию»).
+- Не используй астрологический жаргон («сектор уединения», «аспект», «транзит», «дом гороскопа», «напряжённая конфигурация»): переводи смысл расчёта в обычные человеческие ситуации - настроение, разговоры, отношения, дела, отдых.
+- Не выдумывай конкретные факты из жизни человека и не обещай гарантированных событий.
+- Не используй длинное тире и эмодзи; для пауз ставь запятые, двоеточие или короткий дефис.
+- Для каждого знака в одном ответе делай интонацию и сюжет разными, без повторения одних и тех же формулировок.
+Верни строгий JSON с массивом readings; для каждого прогноза укажи sign, headline и text.`;
 }
 
 function uniqueSigns(signs: readonly ZodiacKey[]): ZodiacKey[] {

@@ -58,6 +58,7 @@ export type CanvasRealData = {
   personCredits?: number;
   posterCredits?: number;
   posterPreview?: string;
+  posterPreviews?: Record<'light' | 'night' | 'gold' | 'graphite', string>;
   notif?: (NativeNotificationSettings & { permission: string }) | null;
   purchases?: string[][];
   friendCode?: string;
@@ -547,6 +548,72 @@ export function buildCanvasPeriod(engine: typeof import('astronomy-engine'), pro
 
 const MONTH_LABEL = (month: number, year: number): string => `${MONTH_NOM[month - 1]} ${year}`;
 
+const YEAR_MONTH_TONES: Record<string, { good: string[]; hard: string[] }> = {
+  Sun: {
+    good: [
+      'Ясный и продуктивный месяц: легче доводить начатое до результата и быть на виду',
+      'Хороший месяц, чтобы заявить о себе и сдвинуть с места давние планы',
+    ],
+    hard: [
+      'Месяц потребует гибкости: свои желания придётся сочетать с обстоятельствами',
+      'Не распыляйся на всё сразу: выбери главное направление и береги силы',
+    ],
+  },
+  Venus: {
+    good: [
+      'Тёплый месяц для встреч, отношений, приятных покупок и заботы о себе',
+      'Хорошее время для любви, красоты и спокойных договорённостей с близкими',
+    ],
+    hard: [
+      'В чувствах и тратах лучше без спешки: не принимай решений на эмоциях',
+      'Месяц проверит личные границы: говори о своих желаниях спокойно и прямо',
+    ],
+  },
+  Mars: {
+    good: [
+      'Энергичный месяц: хватит напора на смелые шаги, спорт и рабочие прорывы',
+      'Хороший период для активных дел и решений, которые давно откладывались',
+    ],
+    hard: [
+      'Темп будет напряжённым: не ввязывайся в лишние споры и оставляй время на отдых',
+      'Энергии много, но легко перегореть - лучше двигаться ровно, без рывков',
+    ],
+  },
+  Jupiter: {
+    good: [
+      'Удачный месяц для роста, новых проектов, переговоров и расширения горизонтов',
+      'Отличное время просить большего, учиться новому и выходить на свежий масштаб',
+    ],
+    hard: [
+      'Следи за обещаниями и нагрузкой: легко взять на себя больше, чем нужно',
+      'Большие планы лучше проверять цифрами, а не полагаться только на азарт',
+    ],
+  },
+  Saturn: {
+    good: [
+      'Надёжный месяц для долгих проектов, порядка в деньгах и серьёзных решений',
+      'Спокойная системная работа сейчас заложит прочный фундамент на будущее',
+    ],
+    hard: [
+      'Часть дел пойдёт медленнее обычного: не дави на события, иди шаг за шагом',
+      'Месяц просит терпения и дисциплины - не бросай начатое на полпути',
+    ],
+  },
+};
+
+function monthlyBodyFromEvent(
+  event: { planet: string; tone: 'good' | 'hard'; body: string } | undefined,
+  monthIndex: number,
+): string | null {
+  if (!event) return null;
+  const variants = YEAR_MONTH_TONES[event.planet]?.[event.tone];
+  if (variants?.length) return variants[monthIndex % variants.length];
+  return event.body
+    .replace(/\bПриятный день\b/g, 'Приятный месяц')
+    .replace(/\bЛёгкий день\b/g, 'Лёгкий месяц')
+    .replace(/\bдень для компромиссов\b/g, 'месяц для спокойных компромиссов');
+}
+
 /** «Год вперёд»: twelve months from the same calendar of transits to this person's chart. */
 export function buildCanvasYear(engine: typeof import('astronomy-engine'), profile: UserProfile, chart: NatalChartData | null): NonNullable<CanvasRealData['year']> {
   const natal = natalPointsFromChart(chart);
@@ -563,9 +630,11 @@ export function buildCanvasYear(engine: typeof import('astronomy-engine'), profi
     const hard = days.filter((day) => day.tone === 'hard').length;
     const lead = personal.find((event) => event.tone === (good >= hard ? 'good' : 'hard')) ?? personal[0];
     const skyLead = sky.find((event) => event.kind !== 'moon') ?? sky[0];
-    const texts = [lead?.body, skyLead && skyLead !== (lead as unknown) ? skyLead.body : null].filter(Boolean);
+    const leadText = monthlyBodyFromEvent(lead, index);
+    const skyText = skyLead && skyLead !== (lead as unknown) ? skyLead.body : null;
+    const texts = [leadText, skyText].filter(Boolean);
     const tone = good > hard + 2 ? 'good' : hard > good + 2 ? 'hard' : good + hard === 0 ? 'calm' : 'mix';
-    rows.push([MONTH_LABEL(month, at.getFullYear()), lead?.headline ?? skyLead?.headline ?? 'Спокойный месяц', texts.map((text) => (/[.!?]$/.test(String(text)) ? text : `${text}.`)).join(' ') || 'Больших событий по твоей карте в этом месяце нет.', tone]);
+    rows.push([MONTH_LABEL(month, at.getFullYear()), lead?.headline ?? skyLead?.headline ?? 'Спокойный месяц', texts.map((text) => (/[.!?]$/.test(String(text)) ? text : `${text}.`)).join(' ') || 'Ровный месяц без резких перемен: хорошо заниматься привычными делами и отдыхать.', tone]);
     const label = MONTH_NOM[month - 1].toLowerCase();
     score.love.push([label, personal.filter((event) => event.planet === 'Venus' && event.tone === 'good').length]);
     score.work.push([label, personal.filter((event) => event.planet === 'Mars' && event.tone === 'good').length]);
