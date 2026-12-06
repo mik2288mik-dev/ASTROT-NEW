@@ -240,10 +240,18 @@ export default function CanvasApp() {
       realData?: CanvasRealData;
     };
     const isPrem = paramAcc === 'plus' || st.account === 'plus';
-    const me = st.realData?.people?.me;
-    const hasChart = Boolean(me && !st.guestBrowse && Array.isArray(me.nat) && me.nat.length > 0);
-    const sunSign = hasChart ? String(me?.nat?.find((r) => r[0] === 'sun')?.[3] || '') : '';
-    const moonSign = hasChart ? String(me?.nat?.find((r) => r[0] === 'moon')?.[3] || '') : '';
+    const meEntry = Array.isArray(st.realData?.people)
+      ? st.realData.people.find((p) => p.key === 'me')
+      : undefined;
+    const me = (meEntry?.who || null) as {
+      name?: string;
+      ascSign?: string;
+      nat?: Array<unknown[]>;
+    } | null;
+    const natRows = Array.isArray(me?.nat) ? me.nat : [];
+    const hasChart = Boolean(me && !st.guestBrowse && natRows.length > 0);
+    const sunSign = hasChart ? String(natRows.find((r) => r[0] === 'sun')?.[3] || '') : '';
+    const moonSign = hasChart ? String(natRows.find((r) => r[0] === 'moon')?.[3] || '') : '';
     const ascSign = hasChart ? String(me?.ascSign || '') : '';
     setFreeTablePremium(isPrem);
     setFreeTableQuota(readTableAiQuota(isPrem));
