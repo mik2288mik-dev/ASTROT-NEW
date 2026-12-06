@@ -15,7 +15,9 @@ import {
   getCardMeta,
   getCutDeckOrder,
   loadTarotJournal,
+  loadTarotReaderMemory,
   saveTarotJournalEntry,
+  saveTarotReaderMemory,
   updateTarotJournalNote,
   type SealedFullTarotDeck,
   type TableCardItem,
@@ -27,11 +29,20 @@ import {
 } from '../../lib/tarotFreeTable';
 import { tarotFeedback } from '../../lib/tarotSensory';
 
+export type TarotFreeTableUserContext = {
+  hasChart: boolean;
+  name?: string;
+  sunSign?: string;
+  moonSign?: string;
+  ascSign?: string;
+};
+
 export type TarotFreeTableProps = {
   open: boolean;
   isPremium: boolean;
   aiReadingsLeft?: number;
   aiReadingsTotal?: number;
+  userContext?: TarotFreeTableUserContext;
   initialQuestion?: string;
   onClose: () => void;
   onOpenPremium: () => void;
@@ -54,7 +65,11 @@ type AiReadingState = {
   items: string[];
   meaning: string;
   advice: string;
+  followUpQuestion?: string;
+  followUpAnswer?: string;
+  personalized?: boolean;
   cardNames: string[];
+  questionAsked?: string;
 };
 
 type DragState = {
@@ -177,6 +192,7 @@ export default function TarotFreeTable({
   isPremium,
   aiReadingsLeft,
   aiReadingsTotal,
+  userContext,
   initialQuestion = '',
   onClose,
   onOpenPremium,
@@ -1001,9 +1017,15 @@ export default function TarotFreeTable({
       meaning: '',
       advice: '',
       cardNames: itemsPayload.map((x) => `${x.slot}: ${x.name}`),
+      questionAsked: cleanQ,
     });
 
     try {
+      const recentMemory = loadTarotReaderMemory().slice(0, 5).map((m) => ({
+        question: m.question,
+        followUp: m.followUp,
+        answer: m.answer,
+      }));
       const resp = await fetch('/api/content/oracle/interpret', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1014,19 +1036,37 @@ export default function TarotFreeTable({
           question: cleanQ,
           items: itemsPayload,
           lang: 'ru',
+          userContext: {
+            hasChart: Boolean(userContext?.hasChart),
+            name: userContext?.name || '',
+            sunSign: userContext?.sunSign || '',
+            moonSign: userContext?.moonSign || '',
+            ascSign: userContext?.ascSign || '',
+            memory: recentMemory,
+          },
         }),
       });
       const data = await resp.json();
       if (!resp.ok || !Array.isArray(data.items)) {
         throw new Error(data.error || 'Астролог-Таролог сейчас занят - попробуй через минуту');
       }
+      const fq = typeof data.followUpQuestion === 'string' ? data.followUpQuestion.trim() : '';
+      saveTarotReaderMemory({
+        id: `m-${Date.now()}`,
+        at: Date.now(),
+        question: cleanQ,
+        followUp: fq || undefined,
+      });
       setAiReading({
         loading: false,
         error: null,
         items: data.items,
         meaning: String(data.meaning || ''),
         advice: String(data.advice || ''),
+        followUpQuestion: fq || undefined,
+        personalized: Boolean(data.personalized),
         cardNames: itemsPayload.map((x) => `${x.slot}: ${x.name}`),
+        questionAsked: cleanQ,
       });
     } catch (err) {
       setAiReading((prev) => ({
@@ -2590,12 +2630,12 @@ export default function TarotFreeTable({
         }}
       >
         <div style={{ maxWidth: 520, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 7 }}>
-          {/* Optional inline expanded row when user taps Ещё (zero popups!) */}
+          {/* Optional inline expanded row when user taps Ещё (zero popups, no duplicate Очистить) */}
           {moreActionsOpen && (
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: cards.length > 0 ? '1fr 1fr 0.8fr' : '1fr 1fr',
+                gridTemplateColumns: '1fr 1fr',
                 gap: 6,
                 animation: 'nbFtIn 160ms ease both',
               }}
@@ -2648,41 +2688,10 @@ export default function TarotFreeTable({
               >
                 {bottomShown ? 'Скрыть дно' : 'Карта со дна'}
               </button>
-              {cards.length > 0 && (
-                <button
-                  type="button"
-                  className="nb-ft-btn"
-                  onClick={() => {
-                    tarotFeedback('tap', sensory);
-                    setCards([]);
-                    setSelectedUid(null);
-                    setBottomShown(false);
-                    setAiReading(null);
-                    setMoreActionsOpen(false);
-                    showToast('Стол очищен');
-                  }}
-                  style={{
-                    height: 32,
-                    padding: '0 8px',
-                    borderRadius: 16,
-                    border: '1px solid rgba(252,165,165,0.34)',
-                    background: 'rgba(239,68,68,0.14)',
-                    backdropFilter: 'blur(10px)',
-                    color: '#FCA5A5',
-                    font: 'inherit',
-                    fontSize: 12,
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  Очистить
-                </button>
-              )}
             </div>
           )}
 
-          {/* Row 1: 3 clear deck actions (Ещё expands inline row above - no modal!) */}
+          {/* Row 1: 3 clear deck actions (Red Тасовать = clear & shuffle, Открыть все, Ещё) */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.15fr 0.85fr', gap: 6 }}>
             <button
               type="button"
@@ -2692,10 +2701,10 @@ export default function TarotFreeTable({
                 height: 34,
                 padding: '0 10px',
                 borderRadius: 17,
-                border: `1px solid ${isLightCloth ? 'rgba(35,26,15,0.2)' : 'rgba(255,255,255,0.26)'}`,
-                background: isLightCloth ? 'rgba(35,26,15,0.1)' : 'rgba(255,255,255,0.16)',
+                border: `1px solid ${isLightCloth ? 'rgba(220,38,38,0.34)' : 'rgba(252,165,165,0.44)'}`,
+                background: isLightCloth ? 'rgba(220,38,38,0.12)' : 'rgba(239,68,68,0.2)',
                 backdropFilter: 'blur(10px)',
-                color: cloth.text,
+                color: isLightCloth ? '#B91C1C' : '#FFD4D4',
                 font: 'inherit',
                 fontSize: 12.5,
                 fontWeight: 700,
@@ -3448,21 +3457,21 @@ export default function TarotFreeTable({
                 ) : (
                   <>
                     {analysis.quint && (
-                      <div style={{ marginTop: 12, display: 'flex', gap: 12, padding: 12, borderRadius: 16, border: `1px solid ${cloth.accent}`, background: 'rgba(255,226,154,0.1)' }}>
+                      <div style={{ marginTop: 12, display: 'flex', gap: 12, padding: 12, borderRadius: 16, border: `1px solid ${glassBorder}`, background: isLightCloth ? 'rgba(35,26,15,0.04)' : 'rgba(255,255,255,0.06)' }}>
                         <img
                           src={getCardFaceUrl(analysis.quint)}
                           alt={analysis.quint.name}
-                          style={{ width: 52, height: 80, borderRadius: 8, objectFit: 'cover', flex: 'none' }}
+                          style={{ width: 48, height: 72, borderRadius: 8, objectFit: 'cover', flex: 'none' }}
                         />
-                        <div>
-                          <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: cloth.accent }}>
-                            Квинтэссенция расклада (сумма {analysis.quintSum})
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: cloth.accent }}>
+                            Общая тема стола · сумма {analysis.quintSum}
                           </div>
-                          <strong style={{ display: 'block', fontSize: 15.5, marginTop: 2, color: cloth.text }}>
+                          <strong style={{ display: 'block', fontSize: 15, marginTop: 2, color: cloth.text }}>
                             {analysis.quint.roman ? `${analysis.quint.roman} · ` : ''}{analysis.quint.name}
                           </strong>
                           <div style={{ fontSize: 12.5, color: cloth.muted, marginTop: 3, lineHeight: 1.4 }}>
-                            {analysis.quint.advice}
+                            {analysis.quint.keyword}
                           </div>
                         </div>
                       </div>
@@ -3508,6 +3517,21 @@ export default function TarotFreeTable({
                           : 'ИИ-разбор стола входит в NEBO Premium (15 разборов в месяц)');
                       return (
                         <div style={{ marginTop: 14 }}>
+                          <div
+                            style={{
+                              padding: '9px 11px',
+                              marginBottom: 10,
+                              borderRadius: 12,
+                              background: isLightCloth ? 'rgba(35,26,15,0.05)' : 'rgba(255,255,255,0.06)',
+                              fontSize: 12,
+                              lineHeight: 1.42,
+                              color: cloth.muted,
+                            }}
+                          >
+                            {userContext?.hasChart
+                              ? `Разбор с учётом твоей натальной карты${userContext.sunSign ? ` (${userContext.sunSign})` : ''} и истории твоих прошлых раскладов.`
+                              : 'Сейчас читаем только по выпавшим картам. Если составить свою натальную карту и возвращаться к раскладам, со временем Астролог-Таролог NEBO запомнит твой контекст и будет разбирать ситуации ещё точнее.'}
+                          </div>
                           <div style={{ fontSize: 12, color: cloth.muted, textAlign: 'center', marginBottom: 8 }}>
                             {quotaLine}
                           </div>
@@ -3567,9 +3591,67 @@ export default function TarotFreeTable({
                                 </div>
                               ))}
                             </div>
-                            <div style={{ marginTop: 10, padding: '9px 11px', borderRadius: 12, background: 'rgba(139,245,190,0.14)', fontSize: 13, lineHeight: 1.45, color: cloth.text }}>
+                            <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 12, background: 'rgba(139,245,190,0.14)', fontSize: 13.5, lineHeight: 1.48, color: cloth.text }}>
                               <strong>Совет: </strong>{aiReading.advice}
                             </div>
+                            {aiReading.followUpQuestion && (
+                              <div
+                                style={{
+                                  marginTop: 12,
+                                  padding: '10px 12px',
+                                  borderRadius: 14,
+                                  border: `1px solid ${glassBorder}`,
+                                  background: isLightCloth ? 'rgba(35,26,15,0.04)' : 'rgba(255,255,255,0.05)',
+                                }}
+                              >
+                                <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: cloth.accent }}>
+                                  Уточнение для будущих разборов
+                                </div>
+                                <div style={{ marginTop: 4, fontSize: 13, lineHeight: 1.45, color: cloth.text }}>
+                                  {aiReading.followUpQuestion}
+                                </div>
+                                {aiReading.followUpAnswer ? (
+                                  <div style={{ marginTop: 8, fontSize: 12, color: cloth.accent, fontWeight: 600 }}>
+                                    Ответ «{aiReading.followUpAnswer}» сохранён - учтём это в следующих раскладах.
+                                  </div>
+                                ) : (
+                                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6, marginTop: 9 }}>
+                                    {(['Да', 'Отчасти', 'Нет'] as const).map((ans) => (
+                                      <button
+                                        key={ans}
+                                        type="button"
+                                        className="nb-ft-btn"
+                                        onClick={() => {
+                                          tarotFeedback('tap', sensory);
+                                          saveTarotReaderMemory({
+                                            id: `m-${Date.now()}`,
+                                            at: Date.now(),
+                                            question: aiReading.questionAsked || question.trim() || activeTemplate.title,
+                                            followUp: aiReading.followUpQuestion,
+                                            answer: ans,
+                                          });
+                                          setAiReading((prev) => (prev ? { ...prev, followUpAnswer: ans } : prev));
+                                          showToast('Запомнили для следующих раскладов');
+                                        }}
+                                        style={{
+                                          height: 32,
+                                          borderRadius: 10,
+                                          border: `1px solid ${glassBorder}`,
+                                          background: isLightCloth ? 'rgba(35,26,15,0.06)' : 'rgba(255,255,255,0.08)',
+                                          color: cloth.text,
+                                          font: 'inherit',
+                                          fontSize: 12.5,
+                                          fontWeight: 600,
+                                          cursor: 'pointer',
+                                        }}
+                                      >
+                                        {ans}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </>
                         )}
                       </div>

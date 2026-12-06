@@ -8,6 +8,21 @@ type OracleItemInput = {
   keyword?: string;
 };
 
+type OracleMemoryInput = {
+  question?: string;
+  followUp?: string;
+  answer?: string;
+};
+
+type OracleUserContext = {
+  hasChart?: boolean;
+  name?: string;
+  sunSign?: string;
+  moonSign?: string;
+  ascSign?: string;
+  memory?: OracleMemoryInput[];
+};
+
 type OracleInterpretBody = {
   kind?: 'tarot' | 'runes';
   spreadId?: string;
@@ -15,6 +30,7 @@ type OracleInterpretBody = {
   question?: string;
   items?: OracleItemInput[];
   lang?: string;
+  userContext?: OracleUserContext;
 };
 
 const RATE_WINDOW_MS = 60_000;
@@ -47,8 +63,9 @@ const ORACLE_SCHEMA: StrictJsonSchema = {
     },
     meaning: { type: 'string' },
     advice: { type: 'string' },
+    followUpQuestion: { type: 'string' },
   },
-  required: ['items', 'meaning', 'advice'],
+  required: ['items', 'meaning', 'advice', 'followUpQuestion'],
   additionalProperties: false,
 };
 
@@ -79,26 +96,69 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: 'items required' });
   }
 
+  const rawCtx = body.userContext && typeof body.userContext === 'object' ? body.userContext : null;
+  const hasChart = Boolean(rawCtx?.hasChart);
+  const userName = typeof rawCtx?.name === 'string' ? rawCtx.name.trim().slice(0, 40) : '';
+  const sunSign = typeof rawCtx?.sunSign === 'string' ? rawCtx.sunSign.trim().slice(0, 30) : '';
+  const moonSign = typeof rawCtx?.moonSign === 'string' ? rawCtx.moonSign.trim().slice(0, 30) : '';
+  const ascSign = typeof rawCtx?.ascSign === 'string' ? rawCtx.ascSign.trim().slice(0, 30) : '';
+  const memoryItems = Array.isArray(rawCtx?.memory)
+    ? rawCtx.memory
+      .filter((m) => m && typeof m.question === 'string' && m.question.trim())
+      .slice(0, 5)
+      .map((m) => ({
+        question: String(m.question || '').trim().slice(0, 120),
+        followUp: typeof m.followUp === 'string' ? m.followUp.trim().slice(0, 120) : '',
+        answer: typeof m.answer === 'string' ? m.answer.trim().slice(0, 40) : '',
+      }))
+    : [];
+
   const isRunes = kind === 'runes';
   const instructions = [
-    'Ты - Астролог-Таролог NEBO. Говоришь на «ты» простым, тёплым, живым русским языком, как внимательный человек в обычном разговоре.',
-    'Представь, что человек впервые открыл Таро или руны и ничего в них не понимает. Сразу объясняй по-человечески, что это значит в его реальной жизни - без заумных терминов, эзотерического тумана, жаргона и пафоса.',
-    'СТРОГО ЗАПРЕЩЕНЫ канцелярит и нейросетевые штампы: «дай себе немного тишины», «внутренний компас», «управление ресурсами», «щедрый достаток», «удержать ситуацию под контролем», «стечение обстоятельств», «поймать волну», «поток», «вселенная», «вибрации», «гармония», «приоритетное направление», «задать вектор», «береги ресурс».',
+    'Ты - живой, тёплый и проницательный Астролог-Таролог NEBO. Говоришь на «ты», простым разговорным русским языком, как настоящий опытный таролог в личной беседе - душевно, точно и по-человечески.',
+    'Представь, что перед тобой человек, который вообще ничего не понимает в Таро или рунах. Объясняй всё сразу простыми словами в живом рассказе, без заумных терминов, без эзотерического тумана, без сухого тона и без жаргона.',
+    'СТРОГО ЗАПРЕЩЕНЫ канцелярит, коучинг-продуктивность и нейросетевые штампы: «выбери одну задачу», «доведи до конца», «план действий», «дай себе немного тишины», «внутренний компас», «управление ресурсами», «щедрый достаток», «удержать ситуацию под контролем», «стечение обстоятельств», «поймать волну», «поток», «вселенная», «вибрации», «гармония», «приоритетное направление», «задать вектор», «береги ресурс».',
     'НЕ используй эмодзи и категорически НЕ используй длинное тире - вместо него ставь только обычный короткий дефис (-).',
     isRunes
-      ? 'Тебе даны реальные руны Старшего Футарка, честно вытянутые пользователем из мешочка (с проверкой SHA-256). Растолкуй каждую руну строго под вопрос пользователя и её позицию.'
-      : 'Тебе даны реальные карты классической колоды Таро Уэйта - Смит, честно вытянутые пользователем (с проверкой SHA-256). Растолкуй каждую карту строго под вопрос пользователя и её позицию.',
-    'Привязывай КАЖДУЮ позицию, общий вывод и совет только к реальному вопросу пользователя. Не выдумывай посторонние темы вроде покупок, трат, работы или ссор, если пользователь о них не спрашивал.',
-    `Массив "items" в ответе ДОЛЖЕН содержать ровно ${items.length} строк - по одной на каждую позицию в том же порядке (по 2 коротких, ясных предложения на позицию, без пересказа названия карты).`,
-    'Поле "meaning" - понятный общий вывод по всему раскладу целиком (2-3 предложения): свяжи выпавшие позиции в одну живую картину и прямо ответь на вопрос пользователя. НЕ повторяй фразы из массива "items".',
-    'Поле "advice" - один простой, жизненный совет прямо по вопросу пользователя: что реально стоит сделать или на что обратить внимание в ближайшие дни (1-2 предложения).',
-  ].join('\n');
+      ? 'Тебе даны реальные руны Старшего Футарка, честно вытянутые пользователем из мешочка (SHA-256). Растолкуй каждую руну строго под вопрос пользователя и её позицию.'
+      : 'Тебе даны реальные карты классической колоды Таро Уэйта - Смит, честно вытянутые пользователем (SHA-256). Растолкуй каждую карту строго под вопрос пользователя и её позицию.',
+    hasChart
+      ? 'У пользователя ЕСТЬ своя натальная карта (данные ниже). Учти его характер и эмоциональный склад мягко и естественно в общем рассказе (без заумных терминов, просто как астролог, который знает этого человека).'
+      : 'Это новый пользователь без натальной карты. Читай честно только по выпавшим картам и вопросу - не выдумывай про него факты и не притворяйся, что знаешь его карту.',
+    memoryItems.length > 0
+      ? 'У тебя есть короткая история прошлых вопросов и ответов этого человека (ниже). Если она перекликается с текущим вопросом, мягко учти этот контекст - так разбор станет ещё глубже.'
+      : '',
+    'Привязывай КАЖДУЮ карту, общий рассказ и совет только к реальному вопросу пользователя. Не выдумывай посторонние темы (деньги, траты, работу, ссоры), если человек о них не спрашивал.',
+    `Массив "items" ДОЛЖЕН содержать ровно ${items.length} строк - по одной на каждую позицию в том же порядке (по 2 коротких живых предложения, без пересказа названия карты).`,
+    'Поле "meaning" - цельный, живой, душевный рассказ по всему раскладу (3-4 предложения), который связывает все выпавшие карты в одну понятную историю и прямо отвечает на вопрос пользователя. НЕ повторяй фразы из "items".',
+    'Поле "advice" - один тёплый, человеческий и по-настоящему жизненный совет прямо по вопросу (1-2 предложения, без фраз про «выбери одну задачу»).',
+    'Поле "followUpQuestion" - один короткий уточняющий вопрос в конце (1 предложение), на который человек может ответить «Да» или «Нет», чтобы ты лучше понял его ситуацию и запомнил контекст для будущих раскладов.',
+  ].filter(Boolean).join('\n');
 
   const lines = items.map((it, idx) => `${idx + 1}. Позиция «${it.slot}»: ${it.name}${it.keyword ? ` (${it.keyword})` : ''}`).join('\n');
+  const ctxLines: string[] = [];
+  if (hasChart) {
+    const parts = [
+      userName ? `Имя: ${userName}` : '',
+      sunSign ? `Солнце: ${sunSign}` : '',
+      moonSign ? `Луна: ${moonSign}` : '',
+      ascSign ? `Асцендент: ${ascSign}` : '',
+    ].filter(Boolean);
+    if (parts.length) ctxLines.push(`Натальный контекст пользователя: ${parts.join(', ')}`);
+  } else {
+    ctxLines.push('Контекст пользователя: новый пользователь без натальной карты.');
+  }
+  if (memoryItems.length > 0) {
+    ctxLines.push('Прошлые заметки из раскладов пользователя:');
+    for (const m of memoryItems) {
+      ctxLines.push(`- Вопрос: «${m.question}»${m.followUp && m.answer ? ` | Уточнение «${m.followUp}» -> ответ: ${m.answer}` : ''}`);
+    }
+  }
   const userPrompt = [
     `Вид гадания: ${isRunes ? 'Руны Старшего Футарка' : 'Таро Уэйта - Смит'}`,
     `Расклад: ${spreadTitle}`,
     `Вопрос пользователя: «${question}»`,
+    ...ctxLines,
     'Выпавшие позиции:',
     lines,
   ].join('\n');
@@ -107,7 +167,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const response = await createLunaStructuredResponse({
       instructions,
       input: userPrompt,
-      maxOutputTokens: Math.min(2800, 460 + items.length * 190),
+      maxOutputTokens: Math.min(3000, 620 + items.length * 190),
       schemaName: isRunes ? 'nebo_runes_reading' : 'nebo_tarot_reading',
       schema: ORACLE_SCHEMA,
       reasoningEffort: 'low',
@@ -116,12 +176,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       items?: unknown[];
       meaning?: unknown;
       advice?: unknown;
+      followUpQuestion?: unknown;
     };
     const outItems = Array.isArray(parsed.items)
       ? parsed.items.map((x) => cleanDash(String(x || '')))
       : [];
     const meaning = cleanDash(String(parsed.meaning || ''));
     const advice = cleanDash(String(parsed.advice || ''));
+    const followUpQuestion = cleanDash(String(parsed.followUpQuestion || ''));
 
     if (outItems.length !== items.length || outItems.some((x) => !x) || !meaning || !advice) {
       return res.status(502).json({ error: 'Incomplete interpretation', fallback: true });
@@ -131,6 +193,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       items: outItems,
       meaning,
       advice,
+      followUpQuestion,
+      personalized: hasChart || memoryItems.length > 0,
       source: 'ai',
     });
   } catch (err) {
