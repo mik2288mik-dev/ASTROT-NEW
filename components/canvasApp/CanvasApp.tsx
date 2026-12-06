@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { AppPromoPopup } from '../AppPromoPopup';
 import { NeboFeedSheet } from '../nebo/NeboFeedBlock';
 import TarotFreeTable from './TarotFreeTable';
+import WinterAtmosphere, { isWinterSeason } from './WinterAtmosphere';
 import { DEMO_PROMO_POPUP, type AppPromoPopup as AppPromoPopupData } from '../../lib/appPromoPopup';
 import { forecastCoverObjectPosition, pickForecastCover } from '../../lib/forecastCovers';
 import { loadAppPromoPopup, markAppPromoPopupSeen, shouldShowAppPromoPopup } from '../../services/appPromoPopupService';
@@ -118,6 +119,9 @@ button:not(:disabled):active{transform:scale(.97);}
 @keyframes nbDrop0{from{transform:translateY(0) scale(1);opacity:1}to{transform:translateY(-34px) scale(.3);opacity:0}}
 .nb-scrolling *{animation-play-state:paused!important;}
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:0.01ms!important;animation-iteration-count:1!important;transition-duration:0.01ms!important;scroll-behavior:auto!important;}button:not(:disabled):active{transform:none!important;}}
+.nb-winter-on .g-card,.nb-winter-on .h28-card,.nb-winter-on .g-forecast,.nb-winter-on .v2-plus-card,.nb-winter-on .ast-feature{position:relative;}
+.nb-winter-on .g-card::after,.nb-winter-on .h28-card::after,.nb-winter-on .g-forecast::after{content:'';position:absolute;left:12px;right:12px;top:-4px;height:9px;pointer-events:none;z-index:3;border-radius:8px 8px 0 0;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 12' preserveAspectRatio='none'%3E%3Cpath d='M0,12 C18,3 34,8 54,4 C74,0 92,7 116,3 C140,0 162,7 186,3 C206,0 224,6 240,12 Z' fill='rgba(235,245,255,0.92)' stroke='rgba(148,197,248,0.62)' stroke-width='1.1'/%3E%3C/svg%3E") center top / 100% 100% no-repeat;}
+.nb-winter-on .g-card,.nb-winter-on .h28-card{box-shadow:inset 10px 10px 22px -16px rgba(147,197,253,.55),inset -10px -10px 22px -16px rgba(147,197,253,.45),0 1px 0 rgba(255,255,255,.8) inset;}
 `;
 
 const DESIGN_WIDTH = 390;
@@ -195,6 +199,19 @@ export default function CanvasApp() {
   const [freeTableOpen, setFreeTableOpen] = useState(false);
   const [freeTableQuestion, setFreeTableQuestion] = useState('');
   const [freeTablePremium, setFreeTablePremium] = useState(false);
+  const [winterMode, setWinterMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return isWinterSeason();
+    const saved = readPref('winter');
+    if (saved === 'off') return false;
+    if (saved === 'on') return true;
+    return isWinterSeason();
+  });
+  const mountRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const m = mountRef.current;
+    if (m) m.classList.toggle('nb-winter-on', winterMode);
+  }, [winterMode]);
 
   const openFreeTarotTable = useCallback((initialQ?: string) => {
     const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
@@ -335,6 +352,14 @@ export default function CanvasApp() {
     initUiLanguage();
     attachTranslatorRoot(shadow);
     const mount = document.createElement('div');
+    mountRef.current = mount;
+    const initialWinter = (() => {
+      const saved = readPref('winter');
+      if (saved === 'off') return false;
+      if (saved === 'on') return true;
+      return isWinterSeason();
+    })();
+    mount.classList.toggle('nb-winter-on', initialWinter);
     shadow.appendChild(mount);
     mount.style.overflow = 'clip';
     mount.style.boxSizing = 'border-box';
@@ -603,6 +628,16 @@ export default function CanvasApp() {
     };
     renderBrowseNoChart = (profile: UserProfile | null) => {
       setCanvasReady(true);
+      if (initialWinter) {
+        try {
+          if (window.localStorage.getItem('nebo_winter_notice_seen_v1') !== '1') {
+            window.localStorage.setItem('nebo_winter_notice_seen_v1', '1');
+            window.setTimeout(() => {
+              if (!cancelled) instance.current?.toast('Зимнее настроение включено · отключить можно в Настройках');
+            }, 1400);
+          }
+        } catch { /* ignore */ }
+      }
       const todayKey = getMoscowTodayKey();
       const cover = pickForecastCover(todayKey);
       const coverObjectPosition = forecastCoverObjectPosition(cover);
@@ -795,9 +830,14 @@ export default function CanvasApp() {
         }
       };
       // Theme and language chosen on the profile stay after a restart.
-      const onPrefs = (prefs: { theme?: string; lang?: string }) => {
+      const onPrefs = (prefs: { theme?: string; lang?: string; winter?: boolean }) => {
         if (prefs.theme) writePref('theme', prefs.theme);
         if (prefs.lang) { writePref('lang', prefs.lang); setUiLanguage(prefs.lang as Parameters<typeof setUiLanguage>[0]); }
+        if (typeof prefs.winter === 'boolean') {
+          writePref('winter', prefs.winter ? 'on' : 'off');
+          setWinterMode(prefs.winter);
+          mount.classList.toggle('nb-winter-on', prefs.winter);
+        }
       };
       // Compatibility of two real charts: calculated on the server, no AI.
       const pairResults = new Map<string, { status: 'loading' | 'ready' | 'error'; preview?: CompatibilityPreview }>();
@@ -1169,6 +1209,7 @@ export default function CanvasApp() {
           pairPreview={real ? pairPreview : undefined}
           theme={readPref('theme') ?? (loaded?.profile.theme === 'dark' ? 'dark' : undefined)}
           lang={readPref('lang') ?? (loaded?.profile.language === 'en' ? 'en' : undefined)}
+          winter={readPref('winter') ? readPref('winter') === 'on' : isWinterSeason()}
           onPrefs={onPrefs}
           explainPoint={real ? explainPoint : undefined}
           openFreeTarotTable={openFreeTarotTable}
@@ -1182,6 +1223,16 @@ export default function CanvasApp() {
         setFreeTableOpen(true);
       }
       setCanvasReady(true);
+      if (initialWinter) {
+        try {
+          if (window.localStorage.getItem('nebo_winter_notice_seen_v1') !== '1') {
+            window.localStorage.setItem('nebo_winter_notice_seen_v1', '1');
+            window.setTimeout(() => {
+              if (!cancelled) instance.current?.toast('Зимнее настроение включено · отключить можно в Настройках');
+            }, 1400);
+          }
+        } catch { /* ignore */ }
+      }
       let people: NonNullable<CanvasRealData['people']> = [];
       let reading: NatalUnifiedReading | null = null;
       const defaultTodayCover = (seed: string) => {
@@ -1315,6 +1366,7 @@ export default function CanvasApp() {
   return (
     <>
       <div ref={host} />
+      <WinterAtmosphere active={winterMode} />
       <NeboFeedSheet
         open={feedOpen}
         posts={feedPosts}
