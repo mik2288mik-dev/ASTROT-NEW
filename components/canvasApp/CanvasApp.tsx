@@ -119,13 +119,8 @@ button:not(:disabled):active{transform:scale(.97);}
 @keyframes nbDrop0{from{transform:translateY(0) scale(1);opacity:1}to{transform:translateY(-34px) scale(.3);opacity:0}}
 .nb-scrolling *{animation-play-state:paused!important;}
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:0.01ms!important;animation-iteration-count:1!important;transition-duration:0.01ms!important;scroll-behavior:auto!important;}button:not(:disabled):active{transform:none!important;}}
-.nb-winter-on .n31-periods,.nb-winter-on .zodiac-link,.nb-winter-on .n35-storm,.nb-winter-on .year-route,.nb-winter-on .h34-mercury,.nb-winter-on .v2-plus-card,.nb-winter-on .ast-study-card{position:relative!important;}
-.nb-winter-on .n31-periods::before,.nb-winter-on .zodiac-link::before,.nb-winter-on .n35-storm::before,.nb-winter-on .year-route::before,.nb-winter-on .h34-mercury::before,.nb-winter-on .v2-plus-card::before,.nb-winter-on .ast-study-card::before{content:'';position:absolute;left:16px;right:16px;top:-8px;height:12px;pointer-events:none;z-index:4;filter:drop-shadow(0 1.5px 2px rgba(105,165,232,.22));background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 18' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='s' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23FFFFFF'/%3E%3Cstop offset='100%25' stop-color='%23E5F2FF'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M8,18 C28,9 52,13 78,7 C106,2 132,11 164,6 C196,1 224,10 258,5 C290,1 322,9 352,18 Z' fill='%23C6E1FE' fill-opacity='.74'/%3E%3Cpath d='M0,18 C20,12 42,7 68,11 C94,14 118,5 150,8 C182,11 208,4 242,7 C276,10 304,5 334,10 C346,12 354,14 360,18 Z' fill='url(%23s)' stroke='%2393C4F7' stroke-opacity='.72' stroke-width='1.05'/%3E%3C/svg%3E") center bottom / 100% 100% no-repeat;}
-.nb-winter-on .daily-cover{position:relative!important;}
-.nb-winter-on .daily-cover::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:4;background:radial-gradient(76px 56px at 0% 0%,rgba(220,240,255,.52),transparent 72%),radial-gradient(76px 56px at 100% 0%,rgba(220,240,255,.52),transparent 72%),radial-gradient(64px 44px at 0% 100%,rgba(195,226,255,.28),transparent 72%),radial-gradient(64px 44px at 100% 100%,rgba(195,226,255,.28),transparent 72%);}
-.nb-winter-on .g-card::after,.nb-winter-on .today-moon::after,.nb-winter-on .today-tarot::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:4;background:radial-gradient(68px 52px at 0% 0%,rgba(166,210,252,.34),transparent 72%),radial-gradient(68px 52px at 100% 0%,rgba(166,210,252,.34),transparent 72%),radial-gradient(56px 40px at 0% 100%,rgba(166,210,252,.22),transparent 72%),radial-gradient(56px 40px at 100% 100%,rgba(166,210,252,.22),transparent 72%),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 280 14' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23FFFFFF' stop-opacity='.96'/%3E%3Cstop offset='100%25' stop-color='%23DDF0FF' stop-opacity='.72'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0,0 L280,0 L280,4 C252,11 226,3 196,9 C166,13 136,4 104,9 C72,13 42,4 14,8 C6,9 2,6 0,4 Z' fill='url(%23g)'/%3E%3Cpath d='M0,4 C2,6 6,9 14,8 C42,4 72,13 104,9 C136,4 166,13 196,9 C226,3 252,11 280,4' fill='none' stroke='%2399C8F7' stroke-opacity='.55' stroke-width='1'/%3E%3C/svg%3E") center top / 100% 11px no-repeat;}
-.nb-winter-on nav:not(.daily-cover-days):not(.n35-routes)::before{content:'';position:absolute;left:22px;right:22px;top:-10px;height:14px;pointer-events:none;z-index:6;filter:drop-shadow(0 2px 3px rgba(96,158,230,.26));background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 18' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='n' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23FFFFFF'/%3E%3Cstop offset='100%25' stop-color='%23E3F1FF'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M8,18 C24,9 42,13 64,7 C86,2 108,11 134,6 C160,1 184,10 212,5 C238,1 262,10 288,6 C312,2 332,10 352,18 Z' fill='%23C0DEFE' fill-opacity='.82'/%3E%3Cpath d='M0,18 C18,12 34,7 54,11 C74,14 90,5 116,8 C142,11 162,4 188,7 C214,10 236,3 262,7 C288,11 308,5 332,9 C346,12 354,14 360,18 Z' fill='url(%23n)' stroke='%238DC0F6' stroke-opacity='.78' stroke-width='1.1'/%3E%3C/svg%3E") center bottom / 100% 100% no-repeat;}
-.nb-winter-on nav:not(.daily-cover-days):not(.n35-routes)::after{content:'';position:absolute;inset:0;border-radius:32px;pointer-events:none;z-index:5;background:radial-gradient(72px 58px at 0% 100%,rgba(154,202,250,.44),transparent 74%),radial-gradient(72px 58px at 100% 100%,rgba(154,202,250,.44),transparent 74%),radial-gradient(56px 40px at 100% 0%,rgba(168,212,252,.34),transparent 72%),radial-gradient(56px 40px at 0% 0%,rgba(168,212,252,.34),transparent 72%);}
+.nb-winter-on nav:not(.daily-cover-days):not(.n35-routes)::before{content:'';position:absolute;left:18px;right:18px;top:-26px;height:30px;pointer-events:none;z-index:6;filter:drop-shadow(0 2px 3px rgba(84,132,196,.24));background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 322 36' preserveAspectRatio='xMidYMax meet'%3E%3Cdefs%3E%3ClinearGradient id='n' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23FFFFFF'/%3E%3Cstop offset='100%25' stop-color='%23E3F1FF'/%3E%3C/linearGradient%3E%3ClinearGradient id='t' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%232D9B66'/%3E%3Cstop offset='100%25' stop-color='%23166541'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cg transform='translate(28,3)'%3E%3Crect x='9.5' y='21' width='3' height='5' rx='1' fill='%237A4B2A'/%3E%3Cpath d='M11,4 L2,17 L20,17 Z' fill='url(%23t)'/%3E%3Cpath d='M11,8 L1,22 L21,22 Z' fill='url(%23t)'/%3E%3Cpath d='M11,2 L4,12 L18,12 Z' fill='%2333AA70'/%3E%3Cpath d='M7.2,8.5 Q11,10.5 14.8,8.5' fill='none' stroke='%23FFFFFF' stroke-width='1.5' stroke-linecap='round' opacity='.92'/%3E%3Cpath d='M4.8,14.5 Q11,17 17.2,14.5' fill='none' stroke='%23EBF6FF' stroke-width='1.6' stroke-linecap='round' opacity='.9'/%3E%3Ccircle cx='11' cy='1.8' r='2' fill='%23FFD85A'/%3E%3Ccircle cx='8.5' cy='12.5' r='1.1' fill='%23FF6B6B'/%3E%3Ccircle cx='13.8' cy='16.8' r='1.1' fill='%23FFD85A'/%3E%3Ccircle cx='7.2' cy='18.6' r='1.1' fill='%2374C0FC'/%3E%3C/g%3E%3Cg transform='translate(274,6)'%3E%3Ccircle cx='11' cy='18.5' r='6.5' fill='%23FFFFFF' stroke='%239CC6F4' stroke-width='.9'/%3E%3Ccircle cx='11' cy='9.5' r='4.6' fill='%23FFFFFF' stroke='%239CC6F4' stroke-width='.9'/%3E%3Crect x='7.2' y='2.2' width='7.6' height='3.4' rx='1' fill='%23232A45'/%3E%3Crect x='5.8' y='4.8' width='10.4' height='1.6' rx='.8' fill='%23232A45'/%3E%3Crect x='7.6' y='4.1' width='6.8' height='1' fill='%23E84C53'/%3E%3Ccircle cx='9.4' cy='8.8' r='.75' fill='%231E243B'/%3E%3Ccircle cx='12.6' cy='8.8' r='.75' fill='%231E243B'/%3E%3Cpath d='M11,9.7 L15,10.6 L11,11.1 Z' fill='%23FF8A2B'/%3E%3Cpath d='M6.8,13.2 Q11,15 15.2,13.2' fill='none' stroke='%23E84C53' stroke-width='2.1' stroke-linecap='round'/%3E%3Cpath d='M13.6,13.6 L15.2,17.2' stroke='%23E84C53' stroke-width='1.8' stroke-linecap='round'/%3E%3Ccircle cx='11' cy='17.6' r='.75' fill='%23232A45'/%3E%3Ccircle cx='11' cy='20.2' r='.75' fill='%23232A45'/%3E%3C/g%3E%3Cpath d='M10,36 C26,27 46,31 68,26 C92,21 114,29 140,25 C166,21 190,29 216,25 C242,21 268,29 294,26 C306,25 314,30 318,36 Z' fill='%23C2DFFE' fill-opacity='.82'/%3E%3Cpath d='M2,36 C20,30 38,25 58,29 C78,32 98,24 124,27 C150,30 172,23 198,26 C224,29 246,23 272,27 C294,30 308,28 320,36 Z' fill='url(%23n)' stroke='%238DC0F6' stroke-opacity='.78' stroke-width='1'/%3E%3C/svg%3E") center bottom / 100% 100% no-repeat;}
+.nb-winter-on nav:not(.daily-cover-days):not(.n35-routes)::after{content:'';position:absolute;inset:0;border-radius:32px;pointer-events:none;z-index:5;background:radial-gradient(66px 54px at 0% 100%,rgba(154,202,250,.38),transparent 74%),radial-gradient(66px 54px at 100% 100%,rgba(154,202,250,.38),transparent 74%),radial-gradient(50px 36px at 100% 0%,rgba(168,212,252,.28),transparent 72%),radial-gradient(50px 36px at 0% 0%,rgba(168,212,252,.28),transparent 72%);}
 `;
 
 const DESIGN_WIDTH = 390;
@@ -203,6 +198,7 @@ export default function CanvasApp() {
   const [freeTableOpen, setFreeTableOpen] = useState(false);
   const [freeTableQuestion, setFreeTableQuestion] = useState('');
   const [freeTablePremium, setFreeTablePremium] = useState(false);
+  const [freeTableQuota, setFreeTableQuota] = useState<{ left: number; total: number }>({ left: 0, total: 0 });
   const [winterMode, setWinterMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return isWinterSeason();
     const saved = readPref('winter');
@@ -217,15 +213,32 @@ export default function CanvasApp() {
     if (m) m.classList.toggle('nb-winter-on', winterMode);
   }, [winterMode]);
 
+  const readTableAiQuota = useCallback((isPremOverride?: boolean): { left: number; total: number } => {
+    const app = instanceRef.current as (CanvasInstance & {
+      premiumOracleUsed?: () => number;
+    }) | null;
+    const st = (app?.state || {}) as { account?: string; spreadBalance?: number; esotericUntil?: number };
+    const isPlus = isPremOverride ?? (st.account === 'plus' || freeTablePremium);
+    const extra = Math.max(0, Number(st.spreadBalance || 0));
+    if (isPlus) {
+      const used = typeof app?.premiumOracleUsed === 'function' ? app.premiumOracleUsed() : 0;
+      const premRem = Math.max(0, 15 - used);
+      return { left: premRem + extra, total: 15 };
+    }
+    const hasPass = (st.esotericUntil || 0) > Date.now();
+    return { left: extra + (hasPass ? 1 : 0), total: 0 };
+  }, [freeTablePremium]);
+
   const openFreeTarotTable = useCallback((initialQ?: string) => {
     const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const paramAcc = params?.get('account');
     const instAcc = (instanceRef.current?.state as { account?: string } | undefined)?.account;
     const isPrem = paramAcc === 'plus' || instAcc === 'plus';
     setFreeTablePremium(isPrem);
+    setFreeTableQuota(readTableAiQuota(isPrem));
     setFreeTableQuestion(typeof initialQ === 'string' ? initialQ : '');
     setFreeTableOpen(true);
-  }, []);
+  }, [readTableAiQuota]);
 
   const closeFreeTarotTable = useCallback(() => {
     setFreeTableOpen(false);
@@ -248,16 +261,22 @@ export default function CanvasApp() {
       const used = typeof app.premiumOracleUsed === 'function' ? app.premiumOracleUsed() : 0;
       if (used < 15) {
         app.bumpPremiumOracle?.();
+        setFreeTableQuota(readTableAiQuota(true));
         return true;
       }
     }
-    if ((st.esotericUntil || 0) > Date.now()) return true;
-    if ((st.spreadBalance || 0) > 0) {
-      app.setState({ spreadBalance: Math.max(0, (st.spreadBalance || 1) - 1) });
+    if ((st.esotericUntil || 0) > Date.now()) {
+      setFreeTableQuota(readTableAiQuota(isPlus));
       return true;
     }
+    if ((st.spreadBalance || 0) > 0) {
+      app.setState({ spreadBalance: Math.max(0, (st.spreadBalance || 1) - 1) });
+      setFreeTableQuota(readTableAiQuota(isPlus));
+      return true;
+    }
+    setFreeTableQuota(readTableAiQuota(isPlus));
     return false;
-  }, [freeTablePremium]);
+  }, [freeTablePremium, readTableAiQuota]);
 
   const openFeed = useCallback(() => {
     setFeedSnapshotUnread(feedUnreadCount);
@@ -1383,6 +1402,8 @@ export default function CanvasApp() {
       <TarotFreeTable
         open={freeTableOpen}
         isPremium={freeTablePremium}
+        aiReadingsLeft={freeTableQuota.left}
+        aiReadingsTotal={freeTableQuota.total}
         initialQuestion={freeTableQuestion}
         onClose={closeFreeTarotTable}
         onOpenPremium={openPremiumFromTable}
