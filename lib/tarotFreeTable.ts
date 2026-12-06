@@ -733,6 +733,39 @@ export function deleteTarotJournalEntry(id: string): TarotJournalEntry[] {
   return list;
 }
 
+export type TarotReaderMemoryItem = {
+  id: string;
+  at: number;
+  question: string;
+  followUp?: string;
+  answer?: string;
+};
+
+const READER_MEMORY_KEY = 'nebo.tarot.readerMemory.v1';
+
+export function loadTarotReaderMemory(): TarotReaderMemoryItem[] {
+  if (typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem(READER_MEMORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, 12) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveTarotReaderMemory(item: TarotReaderMemoryItem): TarotReaderMemoryItem[] {
+  const list = loadTarotReaderMemory();
+  const next = [item, ...list.filter((m) => m.id !== item.id)].slice(0, 12);
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(READER_MEMORY_KEY, JSON.stringify(next));
+    }
+  } catch { /* ignore */ }
+  return next;
+}
+
 export function getCardFaceUrl(card: TarotCard): string {
   return cardImage(card) || '/assets/tarot/sun.webp';
 }

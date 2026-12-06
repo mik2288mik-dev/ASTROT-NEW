@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { AppPromoPopup } from '../AppPromoPopup';
 import { NeboFeedSheet } from '../nebo/NeboFeedBlock';
-import TarotFreeTable from './TarotFreeTable';
+import TarotFreeTable, { type TarotFreeTableUserContext } from './TarotFreeTable';
 import WinterAtmosphere, { isWinterSeason } from './WinterAtmosphere';
 import { DEMO_PROMO_POPUP, type AppPromoPopup as AppPromoPopupData } from '../../lib/appPromoPopup';
 import { forecastCoverObjectPosition, pickForecastCover } from '../../lib/forecastCovers';
@@ -199,6 +199,7 @@ export default function CanvasApp() {
   const [freeTableQuestion, setFreeTableQuestion] = useState('');
   const [freeTablePremium, setFreeTablePremium] = useState(false);
   const [freeTableQuota, setFreeTableQuota] = useState<{ left: number; total: number }>({ left: 0, total: 0 });
+  const [freeTableUserCtx, setFreeTableUserCtx] = useState<TarotFreeTableUserContext>({ hasChart: false });
   const [winterMode, setWinterMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return isWinterSeason();
     const saved = readPref('winter');
@@ -232,10 +233,27 @@ export default function CanvasApp() {
   const openFreeTarotTable = useCallback((initialQ?: string) => {
     const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const paramAcc = params?.get('account');
-    const instAcc = (instanceRef.current?.state as { account?: string } | undefined)?.account;
-    const isPrem = paramAcc === 'plus' || instAcc === 'plus';
+    const st = (instanceRef.current?.state || {}) as {
+      account?: string;
+      uname?: string;
+      guestBrowse?: boolean;
+      realData?: CanvasRealData;
+    };
+    const isPrem = paramAcc === 'plus' || st.account === 'plus';
+    const me = st.realData?.people?.me;
+    const hasChart = Boolean(me && !st.guestBrowse && Array.isArray(me.nat) && me.nat.length > 0);
+    const sunSign = hasChart ? String(me?.nat?.find((r) => r[0] === 'sun')?.[3] || '') : '';
+    const moonSign = hasChart ? String(me?.nat?.find((r) => r[0] === 'moon')?.[3] || '') : '';
+    const ascSign = hasChart ? String(me?.ascSign || '') : '';
     setFreeTablePremium(isPrem);
     setFreeTableQuota(readTableAiQuota(isPrem));
+    setFreeTableUserCtx({
+      hasChart,
+      name: hasChart ? String(st.uname || me?.name || '') : '',
+      sunSign,
+      moonSign,
+      ascSign,
+    });
     setFreeTableQuestion(typeof initialQ === 'string' ? initialQ : '');
     setFreeTableOpen(true);
   }, [readTableAiQuota]);
@@ -1404,6 +1422,7 @@ export default function CanvasApp() {
         isPremium={freeTablePremium}
         aiReadingsLeft={freeTableQuota.left}
         aiReadingsTotal={freeTableQuota.total}
+        userContext={freeTableUserCtx}
         initialQuestion={freeTableQuestion}
         onClose={closeFreeTarotTable}
         onOpenPremium={openPremiumFromTable}
