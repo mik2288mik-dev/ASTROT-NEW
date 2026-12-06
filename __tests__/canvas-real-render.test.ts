@@ -637,14 +637,26 @@ describe('CanvasApp real-account render smoke', () => {
     for (const idx of [0, 3, 5, 9, 12]) {
       inst.renderVals().tarot.fan[idx].pick();
     }
+    // Opening without a question is blocked and highlights the required input
+    inst.renderVals().tarot.open();
+    const blockedTarot = inst.renderVals();
+    expect(blockedTarot.show.tarotDeck).toBe(true);
+    expect(blockedTarot.tarot.qNeed).toBe(true);
+    // Setting a real question lets the spread open cleanly
+    inst.setState({ tarotQ: 'Что ждёт нас в ближайший месяц?' });
     inst.renderVals().tarot.open();
     const postTarot = inst.renderVals();
     expect(postTarot.show.tarotRead).toBe(true);
+    expect(postTarot.tarot.hasQ).toBe(true);
     expect(postTarot.tarot.cards).toHaveLength(5);
     expect(postTarot.tarot.hasProof).toBe(true);
     expect(postTarot.tarot.proof.verified).toBe(true);
     expect(postTarot.tarot.proof.hash).toBe(preTarot.tarot.preProof.hash);
     expect(postTarot.tarot.proof.cards.filter((c0: { chosen: boolean }) => c0.chosen)).toHaveLength(5);
+    // Meaning never verbatim-duplicates any card's slot text
+    for (const row of postTarot.tarot.reading as Array<{ text: string }>) {
+      expect(postTarot.tarot.meaning).not.toContain(row.text);
+    }
 
     // Rune of the Day overlay flow
     inst.renderVals().dayRune.open();
@@ -674,9 +686,17 @@ describe('CanvasApp real-account render smoke', () => {
     expect(postRuneBag.runes.proof.hash).toBe(preRuneBag.runes.preProof.hash);
     expect(postRuneBag.runes.proof.stones.filter((r0: { chosen: boolean }) => r0.chosen)).toHaveLength(3);
 
-    // Zero em-dashes in runes.ts and updated canvas files
-    for (const rel of ['lib/runes.ts', 'lib/tarot.ts', 'lib/canvasApp/canvasLogic.js', 'lib/canvasApp/template.json', 'lib/canvasApp/canvasStyles.ts']) {
+    // Zero em-dashes in runes/tarot and updated canvas files
+    for (const rel of ['lib/runes.ts', 'lib/tarot.ts', 'lib/tarotMinorArcana.ts', 'lib/canvasApp/canvasLogic.js', 'lib/canvasApp/template.json', 'lib/canvasApp/canvasStyles.ts', 'pages/api/content/oracle/interpret.ts']) {
       expect(fs.readFileSync(path.join(process.cwd(), rel), 'utf8')).not.toContain('\u2014');
+    }
+    // No green leaf icon in advice blocks and no stiff AI cliches in the 78-card deck
+    const tplRaw = fs.readFileSync(path.join(process.cwd(), 'lib/canvasApp/template.json'), 'utf8');
+    expect(tplRaw).not.toContain('997f3dcd68993bd89fa44bf3d4251de1');
+    const deckText = fs.readFileSync(path.join(process.cwd(), 'lib/tarot.ts'), 'utf8')
+      + fs.readFileSync(path.join(process.cwd(), 'lib/tarotMinorArcana.ts'), 'utf8');
+    for (const banned of ['дай себе немного тишины', 'внутренний компас', 'управление ресурсами', 'щедрый достаток', 'удержать ситуацию под контролем', 'стечение обстоятельств', 'поймать волну', 'приоритетное направление']) {
+      expect(deckText.toLowerCase()).not.toContain(banned);
     }
     clearTimeout(inst.deckT);
     clearTimeout(inst.runeT);
