@@ -100,7 +100,7 @@ const TRANSIT_COPY: Record<TransitPlanet, { good: string; hard: string }> = {
   Venus: { good: 'Приятный день для встреч, покупок и подарков себе', hard: 'Не трать на эмоциях и не выясняй отношения сгоряча' },
   Mars: { good: 'Много энергии, хорошо для спорта и решительных дел', hard: 'Легко вспылить. Не спорь и не гони' },
   Jupiter: { good: 'Удачное время просить, договариваться и расширяться', hard: 'Не обещай лишнего, легко переоценить силы' },
-  Saturn: { good: 'Хорошо для долгих дел и наведения порядка', hard: 'Дела тормозятся. Не дави, разбей задачу на шаги' },
+  Saturn: { good: 'Хорошо для долгих дел и наведения порядка', hard: 'Дела идут медленнее обычного. Не дави и двигайся по одному шагу за раз' },
 };
 
 const CONJUNCTION_TONE: Record<TransitPlanet, Exclude<DayTone, null>> = {
@@ -235,7 +235,7 @@ export function buildFutureMonth(
         })()
       : days[index - 1].mercuryRetrograde;
     if (day.mercuryRetrograde && !previous) pushSky({ dayKey: day.dayKey, kind: 'mercury-start', headline: 'Меркурий разворачивается назад', body: 'Перепроверяй договорённости, билеты и сообщения перед отправкой' });
-    if (!day.mercuryRetrograde && previous) pushSky({ dayKey: day.dayKey, kind: 'mercury-end', headline: 'Меркурий снова идёт прямо', body: 'Можно возвращаться к отложенным подписаниям и покупкам' });
+    if (!day.mercuryRetrograde && previous) pushSky({ dayKey: day.dayKey, kind: 'mercury-end', headline: 'Меркурий снова идёт прямо', body: 'Можно спокойно возвращаться к важным договорам и крупным покупкам' });
   });
 
   const personalEvents: PersonalEvent[] = [];

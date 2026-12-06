@@ -27,6 +27,7 @@ import {
   recordOpenAILunaTokens,
   selectOpenAILunaModel,
 } from '../lib/openaiLunaBudget';
+import { CHINESE_ELEMENT_DETAIL, CHINESE_PROFILES } from '../lib/chineseHoroscope';
 
 function loadCanvasComponent() {
   const file = path.join(process.cwd(), 'lib', 'canvasApp', 'canvasLogic.js');
@@ -47,6 +48,7 @@ function loadCanvasComponent() {
     'DCLogic', 'TAROT_DECK_LABEL', 'TAROT_DECK_DETAILS', 'TAROT_EXAMPLE',
     'TAROT_SPREAD_DEFS', 'buildDayCardProof', 'dealTarotFan', 'getTarotSpreadDef', 'resolveTarotSpread', 'sha256Hex',
     'RUNE_BAG_LABEL', 'RUNE_BAG_DETAILS', 'RUNE_SPREAD_DEFS', 'buildDayRuneProof', 'dayRuneTrio', 'dealRuneBag', 'getRuneSpreadDef', 'resolveRuneSpread',
+    'CHINESE_PROFILES', 'CHINESE_ELEMENT_DETAIL',
     'window', 'document', 'localStorage', 'navigator',
     code,
   )(
@@ -68,6 +70,8 @@ function loadCanvasComponent() {
     dealRuneBag,
     getRuneSpreadDef,
     resolveRuneSpread,
+    CHINESE_PROFILES,
+    CHINESE_ELEMENT_DETAIL,
     { innerWidth: 390, innerHeight: 844, addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false }), location: { href: 'https://localhost/', search: '', pathname: '/' } },
     { createElement() { return { style: {} }; } },
     { getItem() { return null; }, setItem() {} },
@@ -797,5 +801,56 @@ describe('CanvasApp real-account render smoke', () => {
     expect(freePlusVals.plusFree).toBe(true);
     expect(freePlusVals.plusIntro).toBe(true);
     expect(freePlusVals.plusCtaLabel).toBe('Попробовать за 1 ₽');
+  });
+
+  it('verifies all 5 audit blocks: liquid-glass header, live numerology, Лудомания, 4-style Poster NEBO, Chinese Horoscope, and «ты» signs prompt', () => {
+    const Component = loadCanvasComponent();
+    const tplRaw = fs.readFileSync(path.join(process.cwd(), 'lib', 'canvasApp', 'template.json'), 'utf8');
+    const signGenRaw = fs.readFileSync(path.join(process.cwd(), 'lib', 'horoscope', 'signGeneration.ts'), 'utf8');
+
+    // Block 1: liquid-glass top header + Android safe offset
+    expect(tplRaw).toContain('height: calc(var(--nb-top-safe, 26px) + 56px)');
+    expect(tplRaw).toContain('padding-top: calc(var(--nb-top-safe, 26px) + 60px)');
+    expect(tplRaw).toContain('backdrop-filter: {{ bar.barBlur }}');
+
+    // Block 2: live Numerology matches Home, Year range dynamic, Good Dates renamed, no 999 RUB esoteric banner
+    const inst = new Component({ account: 'plus' });
+    const homeVals = inst.renderVals();
+    expect(homeVals.bar.barBg).toContain('rgba(');
+    expect(homeVals.numx.dayN).toBe(homeVals.dayNum.n);
+    expect(homeVals.numx.monthOver).not.toContain('октябрь');
+    expect(homeVals.year.range).not.toContain('Ноябрь 2026 - октябрь 2027');
+    expect(tplRaw).not.toContain('Вся эзотерика на 12 месяцев');
+    expect(tplRaw).not.toContain('Что лежало рядом и проверить честность');
+    expect(tplRaw).toContain('Проверить честность · SHA-256');
+    const allTopicNames = homeVals.topicGroups.flatMap((g: { items: Array<{ name: string }> }) => g.items.map((x) => x.name));
+    expect(allTopicNames).toContain('Лудомания');
+    expect(allTopicNames).toContain('Признаться в чувствах');
+    expect(allTopicNames).not.toContain('Игра на деньги');
+
+    // Block 3: Poster NEBO has 4 styles, wall toggle, clean Закрыть button, single watermark
+    inst.setState({ popup: 'poster', posterTheme: 'gold', posterWallMode: true });
+    const posterVals = inst.renderVals();
+    expect(posterVals.pop.hasPoster).toBe(true);
+    expect(posterVals.pop.posterThemes.map((x: { label: string }) => x.label)).toEqual(['Светлый', 'Ночь', 'Золото', 'Графит']);
+    expect(posterVals.pop.posterViews.map((x: { label: string }) => x.label)).toEqual(['Постер', 'На стене']);
+    expect(posterVals.pop.posterWallOn).toBe(true);
+    expect(posterVals.pop.buttons.some((b: { label: string; price?: string }) => b.label === 'Закрыть' && !b.price)).toBe(true);
+
+    // Block 4: Chinese Horoscope has rich gender-neutral character, strengths, love, work, and 2026 forecast
+    inst.setState({ popup: null, screen: 'signs', signsMode: 'cn' });
+    const cnVals = inst.renderVals();
+    expect(cnVals.cn.character.length).toBeGreaterThan(80);
+    expect(cnVals.cn.strengths.length).toBeGreaterThan(30);
+    expect(cnVals.cn.love.length).toBeGreaterThan(50);
+    expect(cnVals.cn.work.length).toBeGreaterThan(50);
+    expect(cnVals.cn.year.length).toBeGreaterThan(80);
+    expect(cnVals.cn.character).not.toMatch(/^Мудрая/);
+
+    // Block 5: DeepSeek Zodiac Signs prompt uses warm NEBO «ты» voice for day, week, and month
+    expect(signGenRaw).toContain('Обращайся строго на «ты»');
+    expect(signGenRaw).toContain('на этот день на «ты»');
+    expect(signGenRaw).toContain('на эту неделю на «ты»');
+    expect(signGenRaw).toContain('на этот месяц на «ты»');
   });
 });

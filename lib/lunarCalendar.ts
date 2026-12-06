@@ -46,7 +46,7 @@ export function buildLunarDays(engine: AstronomyEngine, from: Date, count: numbe
     if (solar.peak.date < end) eclipseKeys.add(dayKeyOf(solar.peak.date));
   } catch { /* the eclipse search is optional */ }
 
-  return Array.from({ length: count }, (_, index) => {
+  const rawDays = Array.from({ length: count }, (_, index) => {
     const noon = new Date(start.getTime() + index * 86_400_000);
     const moon = eclipticLongitude(engine, 'Moon', noon);
     const sun = eclipticLongitude(engine, 'Sun', noon);
@@ -56,8 +56,10 @@ export function buildLunarDays(engine: AstronomyEngine, from: Date, count: numbe
     const venusNow = eclipticLongitude(engine, 'Venus', noon);
     const venusLater = eclipticLongitude(engine, 'Venus', new Date(noon.getTime() + 3_600_000));
     const key = dayKeyOf(noon);
-    const nearNew = Math.min(phase, 360 - phase) < 6.1;
-    const nearFull = Math.abs(phase - 180) < 6.1;
+    const distNew = Math.min(phase, 360 - phase);
+    const distFull = Math.abs(phase - 180);
+    const nearNew = distNew < 6.1;
+    const nearFull = distFull < 6.1;
     const near = (offset: number) => eclipseKeys.has(dayKeyOf(new Date(noon.getTime() + offset * 86_400_000)));
     return {
       dayKey: key,
@@ -67,12 +69,25 @@ export function buildLunarDays(engine: AstronomyEngine, from: Date, count: numbe
       sign: Math.floor(moon / 30),
       phase,
       waxing: phase < 180,
-      exact: nearNew ? { q: 0 } : nearFull ? { q: 2 } : null,
+      exact: nearNew ? ({ q: 0 } as const) : nearFull ? ({ q: 2 } as const) : null,
       eclipse: near(-1) || near(0) || near(1),
       mercuryRetrograde: signedDistance(mercuryLater, mercuryNow) < 0,
       venusRetrograde: signedDistance(venusLater, venusNow) < 0,
     };
   });
+  // Ensure each New Moon / Full Moon marks only the single closest calendar day (never two adjacent days).
+  for (let i = 1; i < rawDays.length; i += 1) {
+    const prev = rawDays[i - 1];
+    const curr = rawDays[i];
+    if (prev.exact && curr.exact && prev.exact.q === curr.exact.q) {
+      const target = curr.exact.q === 0 ? 0 : 180;
+      const dPrev = target === 0 ? Math.min(prev.phase, 360 - prev.phase) : Math.abs(prev.phase - 180);
+      const dCurr = target === 0 ? Math.min(curr.phase, 360 - curr.phase) : Math.abs(curr.phase - 180);
+      if (dCurr < dPrev) prev.exact = null;
+      else curr.exact = null;
+    }
+  }
+  return rawDays;
 }
 
 export function phaseName(phase: number): string {

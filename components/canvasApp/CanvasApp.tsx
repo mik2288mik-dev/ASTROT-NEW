@@ -15,7 +15,7 @@ import { CANVAS_CSS, CANVAS_FONTS } from '../../lib/canvasApp/canvasStyles';
 import { buildCanvasChapters, buildCanvasDayCard, buildCanvasDayRune, buildCanvasMood, buildCanvasOracle, buildCanvasPeriod, buildCanvasPeople, buildCanvasYear, buildCanvasPurchases, buildCanvasRealData, buildCanvasToday, canvasDateLine, canvasSignKey, fallbackDayDosDonts, type CanvasRealData } from '../../lib/canvasApp/realData';
 import { calculateExtendedSynastry, getCachedDailySignHoroscope, getCachedWeeklySignHoroscope, getCompatibilityPreview, type CompatibilityPreviewPerson } from '../../services/astrologyService';
 import { apiFetch, apiUrl } from '../../services/apiClient';
-import { drawPoster, savePoster } from '../../lib/canvasApp/poster';
+import { drawPoster, POSTER_STYLES, savePoster, type PosterStyle } from '../../lib/canvasApp/poster';
 import { isCanonicalNatalChart } from '../../lib/natalCalculationProof';
 import type { NatalChartDataV2 } from '../../lib/natalChartV2Types';
 import { RELATIONSHIP_CONTEXT_OPTIONS } from '../../lib/synastry/relationshipContext';
@@ -104,6 +104,7 @@ class CanvasErrorBoundary extends React.Component<{ children: React.ReactNode },
 
 /** App-wide touches: no tap flash, no text selection, moving stars on the night buttons, silky-smooth mobile scrolling & 160ms tap feedback. */
 const APP_CSS = `
+:host{--nb-top-safe:max(env(safe-area-inset-top,0px),26px);}
 .nbs,.h28-scroll,.nebo-chat-log{overflow-x:hidden!important;overscroll-behavior-x:none;overscroll-behavior-y:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;}
 .h28-post,.h28-card,.ast-card,.n29-card,.g-card{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}
 *{-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}
@@ -1047,19 +1048,30 @@ export default function CanvasApp() {
         const snapshot = await refreshPurchases(String(loaded.profile.id));
         esoAccess = hasEsoAccess(snapshot);
         natalOwned = Boolean(snapshot.natalFull);
-        productState = { natalFull: natalOwned, yearAhead: Boolean(snapshot.yearAhead), questionCredits: snapshot.questionCredits ?? 0, personCredits: snapshot.personCredits ?? 0, posterCredits: snapshot.posterCredits ?? 0, posterPreview: posterSample() };
+        productState = { natalFull: natalOwned, yearAhead: Boolean(snapshot.yearAhead), questionCredits: snapshot.questionCredits ?? 0, personCredits: snapshot.personCredits ?? 0, posterCredits: snapshot.posterCredits ?? 0, posterPreview: posterSample(), posterPreviews: posterSamples() };
         purchases = buildCanvasPurchases(loaded.profile, snapshot);
         if (!cancelled) renderNow();
       };
       const canonicalChart = () => (loaded?.chart && isCanonicalNatalChart(loaded.chart) ? (loaded.chart as unknown as NatalChartDataV2) : null);
       const posterLines = () => ({ name: loaded?.profile.name || '', birth: String(loaded?.real.me.sub ?? '') });
-      let posterCache: string | undefined;
-      const posterSample = (): string | undefined => {
+      let posterCache: Record<PosterStyle, string> | undefined;
+      const posterSamples = (): Record<PosterStyle, string> | undefined => {
         const chart = canonicalChart();
         if (!chart) return undefined;
-        if (!posterCache) { try { posterCache = drawPoster(chart, posterLines(), 700, true).toDataURL('image/jpeg', 0.8); } catch { posterCache = undefined; } }
+        if (!posterCache) {
+          try {
+            const out = {} as Record<PosterStyle, string>;
+            for (const st of POSTER_STYLES) {
+              out[st.id] = drawPoster(chart, posterLines(), 640, true, st.id).toDataURL('image/jpeg', 0.82);
+            }
+            posterCache = out;
+          } catch {
+            posterCache = undefined;
+          }
+        }
         return posterCache;
       };
+      const posterSample = (): string | undefined => posterSamples()?.light;
       afterPurchase = async (product) => {
         await reloadPurchases().catch(() => undefined);
         if (product === 'natal_full') {
@@ -1069,7 +1081,9 @@ export default function CanvasApp() {
         if (product === 'poster_sky') {
           const chart = canonicalChart();
           if (!chart) throw new Error('POSTER_CHART_MISSING');
-          await savePoster(drawPoster(chart, posterLines(), 2480, false), 'nebo-poster.png');
+          const rawTheme = (instance.current?.state as { posterTheme?: string } | undefined)?.posterTheme;
+          const style: PosterStyle = (rawTheme === 'night' || rawTheme === 'gold' || rawTheme === 'graphite') ? rawTheme : 'light';
+          await savePoster(drawPoster(chart, posterLines(), 2480, false, style), `nebo-poster-${style}.png`);
           await apiFetch('/api/me/purchases', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'use_poster' }) }).catch(() => undefined);
           await reloadPurchases().catch(() => undefined);
         }
