@@ -190,6 +190,8 @@ export default function TarotFreeTable({
   const [deckView, setDeckView] = useState<'fan' | 'stack' | 'hidden'>('stack');
   const [fanHoveredIdx, setFanHoveredIdx] = useState<number | null>(null);
   const [question, setQuestion] = useState(initialQuestion);
+  const [questionNeed, setQuestionNeed] = useState(false);
+  const questionInputRef = useRef<HTMLInputElement | null>(null);
   const [shuffling, setShuffling] = useState(false);
   const [panel, setPanel] = useState<ActivePanel>(null);
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
@@ -903,6 +905,16 @@ export default function TarotFreeTable({
   }, [activeTemplate.title, analysis.quint, backTheme.image, cards, cloth.accent, clothId, deck.dateKey, deck.shortHash, question, sensory, showToast]);
 
   const handleAiInterpret = useCallback(async () => {
+    const cleanQ = question.trim();
+    if (!cleanQ) {
+      setQuestionNeed(true);
+      setCleanMode(false);
+      setPanel(null);
+      tarotFeedback('tap', sensory);
+      showToast('Сначала напиши свой вопрос сверху - так Астролог-Таролог даст точный разбор');
+      setTimeout(() => questionInputRef.current?.focus(), 60);
+      return;
+    }
     const opened = cards.filter((c) => c.faceUp);
     if (opened.length === 0) {
       showToast('Сначала переверни хотя бы 1 карту');
@@ -945,7 +957,7 @@ export default function TarotFreeTable({
           kind: 'tarot',
           spreadId: templateId,
           spreadTitle: activeTemplate.title,
-          question: question.trim() || `Разбор расклада «${activeTemplate.title}»`,
+          question: cleanQ,
           items: itemsPayload,
           lang: 'ru',
         }),
@@ -1305,18 +1317,26 @@ export default function TarotFreeTable({
       {!cleanMode && (
         <div style={{ position: 'relative', zIndex: 25, flex: 'none', padding: '0 12px 6px' }}>
           <input
+            ref={questionInputRef}
             type="text"
             value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            placeholder="Напиши свой вопрос (по желанию)..."
+            onChange={(e) => {
+              setQuestion(e.target.value);
+              if (questionNeed) setQuestionNeed(false);
+            }}
+            placeholder="Напиши свой вопрос (обязательно для разбора)..."
             style={{
               width: '100%',
               boxSizing: 'border-box',
               height: 34,
               padding: '0 14px',
               borderRadius: 17,
-              border: `1px solid ${glassBorder}`,
-              background: isLightCloth ? 'rgba(255,255,255,0.62)' : 'rgba(12, 8, 38, 0.34)',
+              border: questionNeed ? '1.5px solid #FF9A8B' : `1px solid ${glassBorder}`,
+              background: questionNeed
+                ? 'rgba(255, 112, 96, 0.16)'
+                : isLightCloth
+                  ? 'rgba(255,255,255,0.62)'
+                  : 'rgba(12, 8, 38, 0.34)',
               color: cloth.text,
               font: 'inherit',
               fontSize: 13.5,
@@ -1646,33 +1666,6 @@ export default function TarotFreeTable({
             ))}
           </div>
         )}
-
-        {/* Free-table subtle glowing landing guide while user drags any card */}
-        {activeTemplate.slots.length === 0 && (draggingUid || deckDrag?.active) && (() => {
-          const dragTarget = deckDrag?.active
-            ? { xPct: deckDrag.xPct, yPct: deckDrag.yPct }
-            : cards.find((c) => c.uid === draggingUid);
-          if (!dragTarget) return null;
-          return (
-            <div
-              aria-hidden="true"
-              style={{
-                position: 'absolute',
-                left: `${dragTarget.xPct}%`,
-                top: `${dragTarget.yPct}%`,
-                width: cardWidth + 6,
-                height: cardHeight + 6,
-                transform: 'translate(-50%, -50%)',
-                borderRadius: 12,
-                border: '1.5px dashed rgba(255, 226, 154, 0.72)',
-                background: 'rgba(255, 226, 154, 0.08)',
-                animation: 'nbFtSlotPulse 1.4s ease-in-out infinite',
-                pointerEvents: 'none',
-                zIndex: 2,
-              }}
-            />
-          );
-        })()}
 
         {/* Empty Table Prompt (in native NEBO voice) */}
         {!shuffling && cards.length === 0 && activeTemplate.slots.length === 0 && (
