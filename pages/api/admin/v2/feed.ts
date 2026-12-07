@@ -50,11 +50,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         pushHighlight: Boolean(body.pushHighlight),
       });
       await recordAdminAction({
-        actorUserId: ctx.userId,
+        req,
+        actor: ctx,
         action: body.hidden ? 'content_reverted' : 'content_published',
-        targetType: 'nebo_feed',
-        targetId: saved.id,
-        after: { dateKey: saved.dateKey, title: saved.title, hidden: Boolean(body.hidden) },
+        entityType: 'nebo_feed',
+        entityId: saved.id,
+        details: { dateKey: saved.dateKey, title: saved.title, hidden: Boolean(body.hidden) },
       }).catch(() => undefined);
       return res.status(200).json({ ok: true, post: saved });
     }
@@ -66,13 +67,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const cid = Number(commentIdRaw);
         if (!Number.isInteger(cid) || cid <= 0) throw new AdminAuthError(400, 'BAD_COMMENT_ID', 'Неверный ID комментария');
         await deleteAdminFeedComment(cid);
-        await recordAdminAction({ actorUserId: ctx.userId, action: 'content_reverted', targetType: 'nebo_feed_comment', targetId: String(cid) }).catch(() => undefined);
+        await recordAdminAction({ req, actor: ctx, action: 'content_reverted', entityType: 'nebo_feed_comment', entityId: String(cid) }).catch(() => undefined);
         return res.status(200).json({ ok: true });
       }
       const postId = String(Array.isArray(req.query.postId) ? req.query.postId[0] : (req.query.postId || '')).trim();
       if (!postId) throw new AdminAuthError(400, 'BAD_POST_ID', 'Укажи postId');
       await deleteAdminFeedPost(postId);
-      await recordAdminAction({ actorUserId: ctx.userId, action: 'content_reverted', targetType: 'nebo_feed', targetId: postId }).catch(() => undefined);
+      await recordAdminAction({ req, actor: ctx, action: 'content_reverted', entityType: 'nebo_feed', entityId: postId }).catch(() => undefined);
       return res.status(200).json({ ok: true });
     }
 
