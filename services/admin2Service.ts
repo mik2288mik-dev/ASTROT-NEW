@@ -426,6 +426,16 @@ const query = (params: Record<string, unknown>) => {
   return search.toString() ? `?${search}` : '';
 };
 
+export function adminFetch<T = unknown>(
+  url: string,
+  options?: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; headers?: Record<string, string>; body?: string | Record<string, unknown> },
+): Promise<T> {
+  const parsedBody = typeof options?.body === 'string'
+    ? (() => { try { return JSON.parse(options.body); } catch { return options.body; } })()
+    : options?.body;
+  return req<T>(url, options?.method || parsedBody !== undefined ? { method: options?.method, body: parsedBody } : undefined);
+}
+
 export const admin2 = {
   feedViews: () => req<{ posts: Array<{postId: string; views: number; title?: string}> }>('/api/admin/feed-views'),
   clearDevAuth: admin2Auth.clearDevAuth,

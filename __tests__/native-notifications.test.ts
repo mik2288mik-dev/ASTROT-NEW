@@ -98,13 +98,13 @@ afterEach(async () => {
 describe('native notification permission and lifecycle boundaries', () => {
   it('replaces former absence reminders with dates measured from the latest open', async () => {
     await notifications.setNativeNotificationContext(account());
-    expect(localPlans().filter((plan) => plan.kind === 'return').map((plan) => plan.dayKey)).toEqual(['2026-09-08', '2026-09-12']);
+    expect(localPlans().filter((plan) => plan.kind === 'return').map((plan) => plan.dayKey)).toEqual(['2026-09-07', '2026-09-08', '2026-09-10', '2026-09-12', '2026-09-19']);
     mockNative.schedule.mockClear();
     notifications.setNativeNotificationForeground(false);
     jest.setSystemTime(new Date(2026, 8, 6, 12));
     notifications.setNativeNotificationForeground(true);
     await settle();
-    expect(localPlans().filter((plan) => plan.kind === 'return').map((plan) => plan.dayKey)).toEqual(['2026-09-09', '2026-09-13']);
+    expect(localPlans().filter((plan) => plan.kind === 'return').map((plan) => plan.dayKey)).toEqual(['2026-09-08', '2026-09-09', '2026-09-11', '2026-09-13', '2026-09-20']);
     expect(records.get(storageKey('last-visit'))).toBe(JSON.stringify('2026-09-06'));
   });
 
@@ -365,9 +365,9 @@ describe('native notification tap identity', () => {
 });
 
 describe('engagement extras', () => {
-  it('does not schedule a generic morning notification without a real forecast', async () => {
+  it('schedules a lively daily morning notification right away even before AI forecast cache warms', async () => {
     await notifications.setNativeNotificationContext(account());
-    expect(localPlans().filter((plan) => plan.kind === 'daily')).toHaveLength(0);
+    expect(localPlans().filter((plan) => plan.kind === 'daily').length).toBeGreaterThanOrEqual(1);
   });
 
   it('registers the device for admin messages once a day and hands the cursor to Android', async () => {

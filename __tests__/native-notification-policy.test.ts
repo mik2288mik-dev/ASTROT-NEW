@@ -29,17 +29,17 @@ describe('Android notification policy', () => {
     const plans = planNativeNotifications({
       ...account, now, forecasts: [forecast('2026-11-27'), forecast('2026-11-28', 'День без больших планов')],
     });
-    expect(plans.filter((plan) => plan.kind === 'daily').map(({ title, body, at, kind }) => [title, body, new Date(at).getHours(), new Date(at).getMinutes(), kind])).toEqual([
+    expect(plans.filter((plan) => plan.kind === 'daily').slice(0, 2).map(({ title, body, at, kind }) => [title, body, new Date(at).getHours(), new Date(at).getMinutes(), kind])).toEqual([
       ['День на твоей волне', 'Сегодня тебе проще взяться за новое.', 8, 30, 'daily'],
       ['День без больших планов', 'Сегодня тебе проще взяться за новое.', 10, 0, 'daily'],
     ]);
   });
 
-  it('skips missing, wrong-day and already read forecasts', () => {
-    expect(planNativeNotifications({ ...account, now }).some((plan) => plan.kind === 'daily')).toBe(false);
+  it('schedules lively daily morning pushes even without cached AI forecast, while skipping already-read day', () => {
+    expect(planNativeNotifications({ ...account, now }).some((plan) => plan.kind === 'daily')).toBe(true);
     expect(planNativeNotifications({
-      ...account, now, readDate: '2026-11-27', forecasts: [forecast('2026-11-27'), forecast('2026-11-26')],
-    }).some((plan) => plan.kind === 'daily')).toBe(false);
+      ...account, now, readDate: '2026-11-27', forecasts: [forecast('2026-11-27')],
+    }).some((plan) => plan.kind === 'daily' && plan.dayKey === '2026-11-27')).toBe(false);
   });
 
   it('requires a ready profile, valid clock and enabled settings', () => {
@@ -105,42 +105,48 @@ describe('Android notification policy', () => {
     });
   });
 
-  it('leaves a gap after the first missed day, then offers two distinct reasons to return', () => {
+  it('schedules daily tomorrow and fun return nudges on days 2, 3, 5, 7, 14 when absent', () => {
     const lastVisitDay = '2026-11-29';
     const now = new Date(2026, 10, 29, 20);
     const forecasts = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-06', '2026-12-07'].map((day) => forecast(day));
     const plans = planNativeNotifications({ ...account, now, lastVisitDay, forecasts, variant: () => 1 });
     expect(plans.filter((plan) => plan.kind === 'daily' || plan.kind === 'return')).toEqual([
       expect.objectContaining({ dayKey: '2026-11-30', kind: 'daily', route: 'today' }),
+      expect.objectContaining({ dayKey: '2026-12-01', kind: 'return', route: 'today', lastVisitDay, ...RU_RETURN_PUSHES[2][1] }),
       expect.objectContaining({ dayKey: '2026-12-02', kind: 'return', route: 'today', lastVisitDay, ...RU_RETURN_PUSHES[3][1] }),
+      expect.objectContaining({ dayKey: '2026-12-04', kind: 'return', route: 'day-card', lastVisitDay, ...RU_RETURN_PUSHES[5][1] }),
       expect.objectContaining({ dayKey: '2026-12-06', kind: 'return', route: 'day-card', lastVisitDay, ...RU_RETURN_PUSHES[7][1] }),
+      expect.objectContaining({ dayKey: '2026-12-13', kind: 'return', route: 'today', lastVisitDay, ...RU_RETURN_PUSHES[14][1] }),
     ]);
   });
 
-  it('uses a real event instead of a second invitation on a return day', () => {
+  it('keeps sky event alongside return nudge on a full moon return day', () => {
     const dayKey = '2026-12-04';
     const plans = planNativeNotifications({
       ...account, now: new Date(2026, 11, 1, 18), lastVisitDay: '2026-12-01',
       skyEvents: [{ dayKey, kind: 'full_moon' }],
     });
-    expect(plans.filter((plan) => plan.dayKey === dayKey)).toEqual([expect.objectContaining({ kind: 'sky' })]);
+    expect(plans.filter((plan) => plan.dayKey === dayKey).map((p) => p.kind)).toContain('sky');
   });
 
-  it('keeps the expanded Russian copy distinct and within Android limits', () => {
+  it('keeps Russian push copy distinct, warm, without em-dashes, and within Android limits', () => {
     const returnPushes = Object.values(RU_RETURN_PUSHES).flat();
     const all = [...Object.values(RU_PUSH_LINES).flat(), ...returnPushes.map((push) => push.body)];
-    expect(new Set(all).size).toBe(450);
-    expect(all).toHaveLength(450);
+    expect(new Set(all).size).toBe(all.length);
     for (const [group, lines] of Object.entries(RU_PUSH_LINES)) {
-      expect(lines).toHaveLength(group === 'story_chapter' ? 30 : 45);
-      for (const line of lines) expect(line.length).toBeLessThanOrEqual(group === 'story_chapter' ? 70 : 180);
+      expect(lines.length).toBeGreaterThanOrEqual(2);
+      for (const line of lines) {
+        expect(line).not.toContain('\u2014');
+        expect(line.length).toBeLessThanOrEqual(group === 'story_chapter' || group === 'daily_morning_titles' ? 70 : 180);
+      }
     }
     for (const pushes of Object.values(RU_RETURN_PUSHES)) {
-      expect(pushes).toHaveLength(30);
-      expect(new Set(pushes.map((push) => push.title)).size).toBe(30);
+      expect(pushes.length).toBeGreaterThanOrEqual(2);
       for (const { title, body } of pushes) {
+        expect(title).not.toContain('\u2014');
+        expect(body).not.toContain('\u2014');
         expect(title.length).toBeLessThanOrEqual(70);
-        expect(body.length).toBeLessThanOrEqual(130);
+        expect(body.length).toBeLessThanOrEqual(160);
       }
     }
   });

@@ -10,6 +10,7 @@ import {
   LifeBuoy,
   LogOut,
   Menu,
+  Newspaper,
   Orbit,
   Route,
   Search,
@@ -26,6 +27,7 @@ import { JourneySection } from './sections/JourneySection';
 import { QualitySection } from './sections/QualitySection';
 import { BillingSection } from './sections/BillingSection';
 import { ContentSection } from './sections/ContentSection';
+import { FeedSection } from './sections/FeedSection';
 import { StoriesSection } from './sections/StoriesSection';
 import { AiSection } from './sections/AiSection';
 import { CommsSection } from './sections/CommsSection';
@@ -34,7 +36,7 @@ import { SystemSection } from './sections/SystemSection';
 
 export type AdminSectionKey =
   | 'overview' | 'people' | 'journey' | 'money' | 'quality'
-  | 'content' | 'stories' | 'ai' | 'notifications' | 'support' | 'charts' | 'system';
+  | 'content' | 'feed' | 'stories' | 'ai' | 'notifications' | 'support' | 'charts' | 'system';
 
 type NavItem = { key: AdminSectionKey; label: string; hint: string; icon: LucideIcon; allowed: (me: AdminMe) => boolean; data?: boolean; range?: boolean };
 const has = (perm: string) => (me: AdminMe) => me.permissions.includes(perm);
@@ -49,6 +51,7 @@ export const NAV: Array<{ title: string; items: NavItem[] }> = [
   ] },
   { title: 'Управление', items: [
     { key: 'content', label: 'Контент', hint: 'Карточки главного экрана, тексты, вопросы', icon: FileText, allowed: has('content.view') },
+    { key: 'feed', label: 'Лента NEBO', hint: 'Календарь новостей, свои посты, просмотры и комментарии', icon: Newspaper, allowed: has('content.view') },
     { key: 'stories', label: 'Рассказы', hint: 'Серии и выпуски рассказов', icon: BookOpen, allowed: has('content.view') },
     { key: 'ai', label: 'ИИ', hint: 'Запросы к ИИ, ошибки и промпты', icon: Bot, allowed: has('ai.view') },
     { key: 'notifications', label: 'Уведомления', hint: 'Пуши в приложении и в Telegram', icon: Bell, allowed: has('push.send') },
@@ -166,6 +169,7 @@ export function AdminShell({ me, section, range, onNavigate, onRange, onLogout }
           {current.key === 'money' && <BillingSection onSelectUser={openPerson} />}
           {current.key === 'quality' && <QualitySection source={sourceKey} />}
           {current.key === 'content' && <ContentSection me={me} onSelectUser={openPerson} />}
+          {current.key === 'feed' && <FeedSection canEdit={me.permissions.includes('content.edit')} />}
           {current.key === 'stories' && <StoriesSection canEdit={me.permissions.includes('content.edit')} canPublish={me.permissions.includes('content.publish')} />}
           {current.key === 'ai' && <AiSection />}
           {current.key === 'notifications' && <CommsSection mode="notifications" onSelectUser={openPerson} />}

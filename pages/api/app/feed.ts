@@ -3,6 +3,7 @@ import { requireAppUser } from '../../../lib/auth/appAuth';
 import { getRecentAutoFeed, type NeboFeedPost } from '../../../lib/neboFeed';
 
 import { getRecentNeboEditorPosts } from '../../../lib/neboFeedEditor';
+import { applyAdminFeedOverrides } from '../../../lib/neboFeedAdmin';
 
 export interface NeboFeedApiResponse {
   posts: NeboFeedPost[];
@@ -27,8 +28,11 @@ export default async function handler(
     : 14;
 
   const now = new Date();
-  const editorial = await getRecentNeboEditorPosts(days, now).catch(() => []);
-  const posts = [...getRecentAutoFeed(days, now), ...editorial]
+  const [editorial, autoMerged] = await Promise.all([
+    getRecentNeboEditorPosts(days, now).catch(() => []),
+    applyAdminFeedOverrides(getRecentAutoFeed(days, now), days, now).catch(() => getRecentAutoFeed(days, now)),
+  ]);
+  const posts = [...autoMerged, ...editorial]
     .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
   res.setHeader('Cache-Control', 'private, max-age=60');
   return res.status(200).json({

@@ -131,15 +131,29 @@ export function storyCopy(lang: Lang, seriesTitle: string, episodeTitle: string,
   };
 }
 
-export function returnCopy(lang: Lang, day: 3 | 7, ordinal: number): PushCopy {
-  const route = day === 3 ? 'today' : 'day-card';
+export function dailyMorningCopy(lang: Lang, name: string | undefined, ordinal: number): PushCopy {
+  if (lang === 'en') {
+    return {
+      title: 'Your day is ready',
+      body: 'Take 30 seconds to check your personal forecast and card of the day.',
+      route: 'today',
+    };
+  }
+  const firstName = String(name || '').trim().split(/\s+/)[0]?.slice(0, 24);
+  const rawTitle = line('daily_morning_titles', ordinal);
+  const title = firstName && ordinal % 3 === 0 ? `${firstName}, ${rawTitle.charAt(0).toLowerCase()}${rawTitle.slice(1)}` : rawTitle;
+  return { title, body: line('daily_morning', ordinal), route: 'today' };
+}
+
+export function returnCopy(lang: Lang, day: 2 | 3 | 5 | 7 | 14, ordinal: number): PushCopy {
+  const route: PushRoute = day === 7 || day === 5 ? 'day-card' : 'today';
   if (lang === 'ru') {
-    const variants: readonly Pick<PushCopy, 'title' | 'body'>[] = RU_RETURN_PUSHES[day];
+    const variants: readonly Pick<PushCopy, 'title' | 'body'>[] = RU_RETURN_PUSHES[day] ?? RU_RETURN_PUSHES[3];
     return { ...rotated(variants, ordinal), route };
   }
-  return day === 3
-    ? { title: 'Got five minutes?', body: 'Your horoscope takes about one. The other four are yours.', route }
-    : { title: 'Your card of the day', body: 'Even if it’s cloudy out, you might still draw the Sun.', route };
+  return day <= 3
+    ? { title: 'Got a minute?', body: 'Your personal forecast and daily card are waiting in NEBO.', route }
+    : { title: 'Your card of the day', body: 'Even if it is cloudy out, you might still draw the Sun.', route };
 }
 
 export function readyCopy(lang: Lang, route: 'today' | 'natal' | 'answer'): PushCopy | null {
