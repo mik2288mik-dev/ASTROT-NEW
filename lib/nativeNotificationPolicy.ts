@@ -1,5 +1,5 @@
 import {
-  birthdayCopy, forecastCopy, holidayCopy, moodCopy, readyCopy, returnCopy, seasonCopy, skyEventCopy, storyCopy,
+  birthdayCopy, dailyMorningCopy, forecastCopy, holidayCopy, moodCopy, readyCopy, returnCopy, seasonCopy, skyEventCopy, storyCopy,
   type PushCopy, type PushRoute, type SkyEventKind,
 } from './nativePushCopy';
 import { APPROXIMATE_SUN_SIGN_DATES, ZODIAC_SIGNS, type ZodiacSign } from './zodiac-utils';
@@ -140,15 +140,16 @@ export function planNativeNotifications(input: {
       if (copy) candidates.push({ kind: 'story', copy, minute: NATIVE_PUSH_HOURS.evening });
     }
     const forecast = input.forecasts?.find((item) => item.dayKey === dayKey);
-    if (forecast && dayKey !== input.readDate && daysAway <= 1) {
-      const copy = forecastCopy(forecast.title, forecast.text);
+    const isReturnDay = Boolean(lastVisitDay && (daysAway === 2 || daysAway === 3 || daysAway === 5 || daysAway === 7 || daysAway === 14));
+    if (isReturnDay && (daysAway === 2 || daysAway === 3 || daysAway === 5 || daysAway === 7 || daysAway === 14)) {
+      candidates.unshift({ kind: 'return', copy: returnCopy(lang, daysAway, seed(`return-${daysAway}`)), minute: daysAway <= 3 ? morning : midday, lastVisitDay });
+    } else if (dayKey !== input.readDate && daysAway <= 1) {
+      const copy = (forecast && forecastCopy(forecast.title, forecast.text))
+        || dailyMorningCopy(lang, input.profile?.name, seed('daily-morning'));
       if (copy) candidates.unshift({ kind: 'daily', copy, minute: morning });
     }
     const moodTime = moodWeekTime(input.moodWeek, dayKey);
     if (moodTime !== null) candidates.push({ kind: 'mood', copy: moodCopy(lang, seed('mood-morning')), minute: moodTime });
-    if (lastVisitDay && !candidates.length && (daysAway === 3 || daysAway === 7)) {
-      candidates.push({ kind: 'return', copy: returnCopy(lang, daysAway, seed(`return-${daysAway}`)), minute: midday, lastVisitDay });
-    }
 
     const slots: number[] = [];
     for (const candidate of candidates) {

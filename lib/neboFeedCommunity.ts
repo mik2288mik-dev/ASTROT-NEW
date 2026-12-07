@@ -4,6 +4,7 @@ import { AdminAuthError, getConfiguredOwnerId } from './adminAuth';
 import type { AdminContext } from './admin/rbac';
 import { getPrimaryPool } from './db';
 import { getRecentAutoFeed } from './neboFeed';
+import { isAdminCustomFeedPost } from './neboFeedAdmin';
 import { NEBO_FEED_COMMUNITY_SCHEMA_SQL } from './neboFeedCommunitySchema';
 
 let feedCommunitySchemaReady: Promise<void> | null = null;
@@ -42,6 +43,7 @@ export function parseFeedPostId(input: unknown): string {
 
 export async function assertPublishedFeedPost(postId: string): Promise<void> {
   if (LEGACY_ARTICLES.has(postId)) return;
+  if (await isAdminCustomFeedPost(postId)) return;
   if (EDITOR_POST_ID.test(postId)) {
     if (process.env.NEBO_FEED_EDITOR_ENABLED === '1') {
       const row = await getPrimaryPool().query(
