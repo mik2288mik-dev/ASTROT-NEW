@@ -48,10 +48,13 @@ afterAll(() => {
 });
 
 it('serves shared public comments without an account or exposing the author identity or views', async () => {
-  mockQuery.mockResolvedValueOnce({ rows: [
-    { id: '18', name: 'Sasha', text: 'Yes', created_at: createdAt, total: '106', author_id: '9918' },
-    { id: '17', name: 'Alex', text: 'Hello', created_at: createdAt, total: '106' },
-  ] });
+  mockQuery.mockImplementation(async (sql: string) => {
+    if (sql === NEBO_FEED_COMMUNITY_SCHEMA_SQL) return { rows: [] };
+    return { rows: [
+      { id: '18', name: 'Sasha', text: 'Yes', created_at: createdAt, total: '106', author_id: '9918' },
+      { id: '17', name: 'Alex', text: 'Hello', created_at: createdAt, total: '106' },
+    ] };
+  });
   const [res, out] = result();
   await comments(req('GET'), res);
   expect(out.status).toHaveBeenCalledWith(200);

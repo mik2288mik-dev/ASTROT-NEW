@@ -4,6 +4,25 @@ import { AdminAuthError, getConfiguredOwnerId } from './adminAuth';
 import type { AdminContext } from './admin/rbac';
 import { getPrimaryPool } from './db';
 import { getRecentAutoFeed } from './neboFeed';
+import { NEBO_FEED_COMMUNITY_SCHEMA_SQL } from './neboFeedCommunitySchema';
+
+let feedCommunitySchemaReady: Promise<void> | null = null;
+async function ensureFeedCommunitySchema(): Promise<void> {
+  if (!feedCommunitySchemaReady) {
+    feedCommunitySchemaReady = getPrimaryPool()
+      .query(NEBO_FEED_COMMUNITY_SCHEMA_SQL)
+      .then(() => undefined)
+      .catch((error) => {
+        feedCommunitySchemaReady = null;
+        throw error;
+      });
+  }
+  await feedCommunitySchemaReady;
+}
+
+export function __resetFeedCommunitySchemaCacheForTest(): void {
+  feedCommunitySchemaReady = null;
+}
 
 export type FeedComment = { id: string; name: string; text: string; createdAt: string };
 export type AdminFeedView = { postId: string; views: number; title?: string };
@@ -50,6 +69,7 @@ export function feedCommunityError(res: NextApiResponse, error: unknown) {
       error: error.code === 'AUTH_RATE_LIMITED' ? 'COMMENT_RATE_LIMITED' : error.code,
     });
   }
+  console.error('[neboFeedCommunity] 503 error:', error instanceof Error ? error.message : String(error));
   return res.status(503).json({ error: 'FEED_COMMUNITY_UNAVAILABLE' });
 }
 
@@ -87,6 +107,7 @@ function commentFromRow(row: FeedCommentRow): FeedComment {
 }
 
 export async function listFeedComments(postId: string): Promise<{ comments: FeedComment[]; total: number }> {
+  await ensureFeedCommunitySchema();
   const result = await getPrimaryPool().query<FeedCommentRow>(
     `SELECT id, author_name AS name, body AS text, created_at, COUNT(*) OVER () AS total
        FROM nebo_feed_comments WHERE post_id = $1 ORDER BY id DESC LIMIT $2`,
@@ -96,6 +117,7 @@ export async function listFeedComments(postId: string): Promise<{ comments: Feed
 }
 
 export async function createFeedComment(postId: string, userId: string, body: string): Promise<FeedComment> {
+  await ensureFeedCommunitySchema();
   const pool = getPrimaryPool();
   const author = await pool.query<{ name: string | null }>(
     'SELECT name FROM users WHERE id = $1 AND is_guest IS NOT TRUE AND is_blocked IS NOT TRUE',
@@ -113,9 +135,15 @@ export async function createFeedComment(postId: string, userId: string, body: st
 const VIEW_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 let lastCleanupAt = 0;
 export async function recordFeedView(postId: string, userId: string, now = new Date()): Promise<void> {
+  await ensureFeedCommunitySchema();
   const day = now.toISOString().slice(0, 10);
-  const configuredSecret = String(process.env.APP_SESSION_SECRET || '').trim();
-  if (process.env.NODE_ENV === 'production' && Buffer.byteLength(configuredSecret) < 32) {
+  const configuredSecret = [
+    process.env.APP_SESSION_SECRET,
+    process.env.AUTH_SESSION_SECRET,
+    process.env.SESSION_SECRET,
+    process.env.TELEGRAM_BOT_TOKEN,
+  ].map((v) => String(v || '').trim()).find((v) => Buffer.byteLength(v) >= 32) || '';
+  if (process.env.NODE_ENV === 'production' && !configuredSecret) {
     throw new AdminAuthError(503, 'FEED_COMMUNITY_UNAVAILABLE', 'Feed view key not configured');
   }
   const viewerHash = crypto.createHmac('sha256', configuredSecret || 'local-feed-views-only')
@@ -159,6 +187,7 @@ export async function assertFeedViewsOwner(context: AdminContext): Promise<void>
 }
 
 export async function listAdminFeedViews(): Promise<AdminFeedView[]> {
+  await ensureFeedCommunitySchema();
   const pool = getPrimaryPool();
   const result = await pool.query<{ post_id: string; view_count: string }>(
     'SELECT post_id, view_count FROM nebo_feed_view_totals ORDER BY last_view_at DESC, post_id LIMIT 300',

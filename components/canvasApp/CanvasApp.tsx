@@ -577,7 +577,11 @@ export default function CanvasApp() {
         guest: () => {
           setAuthSessionMode('guest');
           writeBrowseNoChart(true);
-          guestProfilePromise = startGuestAccount().catch(() => null);
+          if (profile?.isGuest && profile.id) {
+            guestProfilePromise = Promise.resolve(profile);
+          } else {
+            guestProfilePromise = startGuestAccount().catch(() => null);
+          }
           renderBrowseNoChart(profile);
         },
         skip: () => {
@@ -631,9 +635,9 @@ export default function CanvasApp() {
           if (!form.consent) { app.toast('Отметь согласие, без него мы не можем посчитать карту'); return; }
           app.setState({ screen: 'calc', calcStep: 0 });
           const steps = window.setInterval(() => app.setState({ calcStep: Math.min(4, Number((app.state as { calcStep?: number }).calcStep ?? 0) + 1) }), 900);
-          const ensureAccount = profile
-            ? Promise.resolve(profile)
-            : (guestProfilePromise ? guestProfilePromise.then((acc) => acc ?? startGuestAccount()) : startGuestAccount());
+          const ensureAccount = guestProfilePromise
+            ? guestProfilePromise.then((acc) => acc ?? profile ?? startGuestAccount())
+            : (profile ? Promise.resolve(profile) : startGuestAccount());
           void ensureAccount.then((account) => completeEntry(account, {
             name: form.name.trim(), gender: form.gender,
             birthDate: `${form.y}-${String(form.m).padStart(2, '0')}-${String(form.d).padStart(2, '0')}`,
@@ -697,7 +701,7 @@ export default function CanvasApp() {
       let browseMoonDays: unknown[][] | undefined;
       let browseMoonSummary: { moonPhase: string; moonSign: string; moonIllum: string; condition: string } | undefined;
       let activeProfile: UserProfile | null = profile;
-      if (!activeProfile && guestProfilePromise) {
+      if (guestProfilePromise) {
         void guestProfilePromise.then((resolved) => {
           if (resolved) activeProfile = resolved;
         }).catch(() => undefined);
@@ -783,6 +787,8 @@ export default function CanvasApp() {
             forecastCover={params.get('forecastCover') ?? 'photo'}
             natalStyle={params.get('natalStyle') ?? 'b'}
             layout={params.get('layout') ?? 'f'}
+            feedStyle={params.get('feedStyle') ?? 'default'}
+            heroStyle={params.get('heroStyle') ?? 'default'}
             nextPage={params.get('nextPage') ?? 'home'}
             start="today"
             account="guest"
@@ -794,6 +800,17 @@ export default function CanvasApp() {
             feedCommunity={feedCommunity}
             canCommentOnFeed={Boolean(profile?.id && !profile.isGuest)}
             signText={browseSignText}
+            ambient={{
+              play: (sound: string) => {
+                const groups: Record<string, SoundGroup> = { sea: 'sea', rain: 'rain', forest: 'forest', stream: 'stream' };
+                const track = tracksOfGroup(groups[sound] ?? 'sea')[0];
+                if (track) playSoundscape(track.id);
+              },
+              pause: pauseAmbient,
+              resume: resumeAmbient,
+              stop: stopAmbient,
+              timer: (minutes: number | null) => setAmbientTimer(minutes),
+            }}
             oracle={browseOracle}
             theme={readPref('theme') ?? undefined}
             lang={readPref('lang') ?? undefined}
@@ -823,8 +840,28 @@ export default function CanvasApp() {
       const isDev = process.env.NODE_ENV !== 'production';
       const demo = isDev && window.location.pathname === '/canvas';
       if (!demo && !loaded?.profile.isSetup) {
-        if (hasTelegramMiniAppContext() || accountLoadBroken) {
+        if (hasTelegramMiniAppContext()) {
           window.location.replace('/?classic=auth');
+          return;
+        }
+        if (accountLoadBroken) {
+          root?.render(
+            <div style={{ width: '390px', minHeight: '100vh', padding: '48px 24px', background: '#FFFFFF', color: '#0B0D12', fontFamily: 'Onest, sans-serif', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', textAlign: 'center', gap: '14px' }}>
+              <img src="/canvas-assets/7645b5dbb1ba45e62382209bfcab9dc2.webp" alt="NEBO" style={{ width: '64px', height: '64px', borderRadius: '18px', boxShadow: '0 8px 24px rgba(15,23,42,.12)' }} />
+              <h2 style={{ margin: 0, fontSize: '22px', fontWeight: 800, letterSpacing: '-0.02em' }}>Нет связи с NEBO</h2>
+              <p style={{ margin: 0, fontSize: '14.5px', color: '#5C6170', lineHeight: 1.48, maxWidth: '300px' }}>Проверь интернет (если включён VPN, попробуй на минуту выключить) и нажми кнопку ниже.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  accountLoadBroken = false;
+                  window.location.reload();
+                }}
+                style={{ width: '100%', maxWidth: '280px', height: '48px', marginTop: '6px', border: 0, borderRadius: '999px', background: '#151E44', color: '#FFFFFF', fontSize: '15px', fontWeight: 700, cursor: 'pointer' }}
+              >
+                Попробовать снова
+              </button>
+            </div>,
+          );
           return;
         }
         if (readBrowseNoChart()) {
@@ -1177,7 +1214,6 @@ export default function CanvasApp() {
       const toastAction = (text: string, app: CanvasInstance): boolean => {
         if (text === 'Откроем подписки в RuStore') { void openRuStoreSubscriptionManagement().catch(() => app.toast('Подписками можно управлять в приложении RuStore.')); return true; }
         if (text === 'Откроем чат поддержки' || text === 'Спасибо, прочитаем') { handoff('settings'); return true; }
-        if (text.startsWith('Напомним')) return true;
         if (text === 'Спасибо! Отчёт ушёл разработчикам') reportClientError('canvas_error_screen', new Error('reported by user'));
         return false;
       };
@@ -1238,6 +1274,8 @@ export default function CanvasApp() {
           forecastCover={params.get('forecastCover') ?? 'photo'}
           natalStyle={params.get('natalStyle') ?? 'b'}
           layout={params.get('layout') ?? 'f'}
+          feedStyle={params.get('feedStyle') ?? 'default'}
+          heroStyle={params.get('heroStyle') ?? 'default'}
           nextPage={params.get('nextPage') ?? 'home'}
           start={params.get('start') ?? (real?.me.chartMissing ? 'error' : 'today')}
           popup={params.get('popup') ?? undefined}

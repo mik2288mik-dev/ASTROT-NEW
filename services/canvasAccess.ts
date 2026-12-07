@@ -2,7 +2,7 @@ import type { UserProfile } from '../types';
 import { apiFetch } from './apiClient';
 import { getMobileBuildIdentity } from './mobileBuildIdentity';
 import { getOrCalculateChart } from './chartService';
-import { saveProfile } from './storageService';
+import { getProfile, saveProfile, startGuestAccount } from './storageService';
 import { clearNatalUnifiedReadingCache } from './natalUnifiedReadingService';
 import { writeLocalNatalChart } from '../lib/localNatalChartCache';
 
@@ -66,13 +66,27 @@ export type EntryDraft = {
   city: BirthCity | null;
 };
 
+function isUserIdMismatchError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error || '');
+  return /USER_ID_MISMATCH|403/i.test(message);
+}
+
 /** Saves the birth data, calculates the chart, and marks the account as set up. */
 export async function completeEntry(profile: UserProfile, draft: EntryDraft): Promise<void> {
-  await acceptRequiredDocuments(profile.language || 'ru');
-  const pending: UserProfile = {
-    ...profile,
-    name: draft.name || profile.name,
-    gender: draft.gender ?? profile.gender,
+  // Always align with the server's active authenticated session for guests so
+  // a freshly minted native/web guest token never collides with a stale profile.id.
+  let activeProfile: UserProfile = profile;
+  if (profile.isGuest) {
+    const serverProfile = await getProfile({ maxAttempts: 1 }).catch(() => null);
+    if (serverProfile && serverProfile.id) {
+      activeProfile = serverProfile;
+    }
+  }
+  await acceptRequiredDocuments(activeProfile.language || 'ru');
+  const buildPending = (base: UserProfile): UserProfile => ({
+    ...base,
+    name: draft.name || base.name,
+    gender: draft.gender ?? base.gender,
     birthDate: draft.birthDate,
     birthTime: draft.birthTime,
     birthTimeMode: draft.birthTime ? 'exact' : 'unknown',
@@ -84,8 +98,18 @@ export async function completeEntry(profile: UserProfile, draft: EntryDraft): Pr
     birthLongitude: draft.city?.lon ?? null,
     birthTimezone: draft.city?.timezone ?? null,
     isSetup: false,
-  };
-  await saveProfile(pending);
+  });
+  let pending = buildPending(activeProfile);
+  try {
+    await saveProfile(pending);
+  } catch (error) {
+    if (!isUserIdMismatchError(error)) throw error;
+    const recovered = await getProfile({ maxAttempts: 1 }).catch(() => null)
+      ?? await startGuestAccount();
+    await acceptRequiredDocuments(recovered.language || 'ru');
+    pending = buildPending(recovered);
+    await saveProfile(pending);
+  }
   const chart = await getOrCalculateChart(pending);
   const birth = chart.birth;
   const latitude = birth?.latitude ?? chart.latitude;

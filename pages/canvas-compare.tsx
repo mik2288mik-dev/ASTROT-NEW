@@ -6,6 +6,22 @@ const PHONE_H = 873;
 
 type LiveTab = 'home' | 'astro' | 'people' | 'more';
 type ViewMode = 'preview' | 'real' | 'offer';
+type FeedVariant = 'default' | 'v1' | 'v2' | 'v3';
+type HeroVariant = 'default' | 'h1' | 'h2' | 'h3';
+
+const FEED_VARIANTS: Array<{ id: FeedVariant; label: string }> = [
+  { id: 'default', label: 'Текущая' },
+  { id: 'v1', label: '1 · На всю ширину' },
+  { id: 'v2', label: '2 · Журнал' },
+  { id: 'v3', label: '3 · Без рамок' },
+];
+
+const HERO_VARIANTS: Array<{ id: HeroVariant; label: string }> = [
+  { id: 'default', label: 'Текущий' },
+  { id: 'h1', label: '1 · Сияющая карта' },
+  { id: 'h2', label: '2 · Послание' },
+  { id: 'h3', label: '3 · Окно неба' },
+];
 
 const LIVE_TABS: Array<{ id: LiveTab; label: string }> = [
   { id: 'home', label: 'Главная' },
@@ -18,6 +34,8 @@ export default function XiaomiDevicePreviewPage() {
   const [mode, setMode] = useState<ViewMode>('preview');
   const [liveTab, setLiveTab] = useState<LiveTab>('home');
   const [previewAcc, setPreviewAcc] = useState<'free' | 'plus'>('free');
+  const [feedStyle, setFeedStyle] = useState<FeedVariant>('default');
+  const [heroStyle, setHeroStyle] = useState<HeroVariant>('default');
   const [scale, setScale] = useState(0.86);
   const [autoScale, setAutoScale] = useState(true);
 
@@ -34,11 +52,15 @@ export default function XiaomiDevicePreviewPage() {
     return () => window.removeEventListener('resize', compute);
   }, [autoScale]);
 
+  const realQuery = [
+    feedStyle !== 'default' ? `feedStyle=${feedStyle}` : '',
+    heroStyle !== 'default' ? `heroStyle=${heroStyle}` : '',
+  ].filter(Boolean).join('&');
   const liveUrl = mode === 'real'
-    ? '/'
+    ? (realQuery ? `/?${realQuery}` : '/')
     : mode === 'offer'
       ? '/canvas?vr=navN4&homeNov=true&forecastCover=photo&natalStyle=b&layout=f&account=free&nextPage=home&popup=premiumOffer'
-      : `/canvas?vr=navN4&homeNov=true&forecastCover=photo&natalStyle=b&layout=f&account=${previewAcc}&nextPage=${liveTab}`;
+      : `/canvas?vr=navN4&homeNov=true&forecastCover=photo&natalStyle=b&layout=f&account=${previewAcc}&nextPage=${liveTab}&feedStyle=${feedStyle}&heroStyle=${heroStyle}`;
 
   return (
     <>
@@ -179,6 +201,78 @@ export default function XiaomiDevicePreviewPage() {
               >
                 {previewAcc === 'free' ? 'Free (1 ₽)' : 'Premium'}
               </button>
+            </div>
+          )}
+
+          {mode !== 'offer' && (
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              padding: 4,
+              borderRadius: 999,
+              background: '#FFFFFF',
+              boxShadow: '0 2px 10px rgba(15,23,42,.06)',
+            }}>
+              <span style={{ fontSize: 11.5, fontWeight: 700, color: '#646A7A', padding: '0 8px' }}>
+                Лента:
+              </span>
+              {FEED_VARIANTS.map((fv) => (
+                <button
+                  key={fv.id}
+                  type="button"
+                  onClick={() => { setFeedStyle(fv.id); if (mode === 'preview') setLiveTab('home'); }}
+                  style={{
+                    border: 0,
+                    borderRadius: 999,
+                    padding: '5px 10px',
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    fontFamily: 'inherit',
+                    background: feedStyle === fv.id ? '#5B4FE0' : 'transparent',
+                    color: feedStyle === fv.id ? '#FFFFFF' : '#4B5162',
+                  }}
+                >
+                  {fv.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {mode !== 'offer' && (
+            <div style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              padding: 4,
+              borderRadius: 999,
+              background: '#FFFFFF',
+              boxShadow: '0 2px 10px rgba(15,23,42,.06)',
+            }}>
+              <span style={{ fontSize: 11.5, fontWeight: 700, color: '#646A7A', padding: '0 8px' }}>
+                Гороскоп:
+              </span>
+              {HERO_VARIANTS.map((hv) => (
+                <button
+                  key={hv.id}
+                  type="button"
+                  onClick={() => { setHeroStyle(hv.id); if (mode === 'preview') setLiveTab('home'); }}
+                  style={{
+                    border: 0,
+                    borderRadius: 999,
+                    padding: '5px 10px',
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    fontFamily: 'inherit',
+                    background: heroStyle === hv.id ? '#151E44' : 'transparent',
+                    color: heroStyle === hv.id ? '#FFFFFF' : '#4B5162',
+                  }}
+                >
+                  {hv.label}
+                </button>
+              ))}
             </div>
           )}
 

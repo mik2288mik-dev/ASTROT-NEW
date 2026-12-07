@@ -186,6 +186,11 @@ function dayRetryFeedback(reason: string | undefined, language: 'ru' | 'en'): st
       ? 'Предыдущий текст показал астрологические термины. Напиши приятный прогноз обычными словами, не называя планеты, аспекты, транзиты или натальную карту.'
       : 'The previous reading exposed astrology terminology. Rewrite it in ordinary language without planets, aspects, transits or birth charts.';
   }
+  if (reason.includes(':TONE:COACHING_OR_FILLER')) {
+    return language === 'ru'
+      ? 'Предыдущий текст содержал пустую воду или коучинговые штампы про продуктивность. Напиши тёплый, живой и конкретный прогноз обычными словами, без общих фраз и советов про зависшие дела, хвосты, таймеры или шаги.'
+      : 'The previous draft used empty filler or productivity coaching cliches. Write a warm, vivid, concrete reading in everyday language without productivity tasks or generic filler.';
+  }
   if (reason.includes(':TONE:')) {
     return language === 'ru'
       ? 'Предыдущий текст получился тревожным, проблемным или повторил недавний сюжет. Напиши новый приятный и спокойный прогноз на другую подходящую тему, без предупреждений и обязательных советов.'
@@ -365,14 +370,20 @@ export async function generatePersonalForecastPackage(
       title, forecast: text, closing: closingText } };
   const error = getPersonalForecastPackageValidationError(result);
   if (error) throw new Error(`PERSONAL_FORECAST_GENERATION_INVALID:${error}`);
-  // Improve an explicitly problem-led day once, without losing a readable forecast.
-  if (input.period === 'day' && !input.toneRewriteAttempted && dayVisibleToneCodes(result).length) {
+  // Improve an explicitly problem-led, astro-jargon, or coaching/filler day once, without losing a readable forecast.
+  const toneCodes = input.period === 'day' && !input.toneRewriteAttempted ? dayVisibleToneCodes(result) : [];
+  if (toneCodes.length) {
+    const retryReason = toneCodes.some((code) => code === 'ASTROLOGY_JARGON' || code === 'ASTROLOGY_TERMS')
+      ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:ASTROLOGY_JARGON'
+      : toneCodes.some((code) => code === 'COACHING_CLICHE' || code === 'FILLER_WATER')
+        ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:COACHING_OR_FILLER'
+        : 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:NEGATIVE';
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const rewritten = await Promise.race([
         generatePersonalForecastPackage({
           ...input,
-          retryReason: 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:NEGATIVE',
+          retryReason,
           toneRewriteAttempted: true,
         }),
         new Promise<never>((_, reject) => {
