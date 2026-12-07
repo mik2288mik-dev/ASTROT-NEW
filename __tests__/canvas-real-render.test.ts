@@ -1161,8 +1161,8 @@ describe('CanvasApp real-account render smoke', () => {
     expect(logicRaw).not.toContain('support@tvoi-goroskop.ru');
     expect(tplRaw).not.toContain('support@tvoi-goroskop.ru');
 
-    // 9. 3 Feed variants (v1, v2, v3) and 3 Magic Horoscope hero variants (h1, h2, h3) passed through n.feedStyle and n.heroStyle
-    expect(baseVals.n.feedStyle).toBe('default');
+    // 9. Frameless v3 is now the default feed style; v1/v2/v3 and h1/h2/h3 variants still work on canvas-compare
+    expect(baseVals.n.feedStyle).toBe('v3');
     expect(baseVals.n.heroStyle).toBe('default');
     for (const feedStyle of ['v1', 'v2', 'v3'] as const) {
       const fInst = new Component({ account: 'free', vr: 'navN4', homeNov: 'true', nextPage: 'home', feedStyle });
