@@ -234,7 +234,7 @@ export function buildFutureMonth(
           return signedDistance(longitude(engine, 'Mercury', new Date(noon.getTime() + 3_600_000)), longitude(engine, 'Mercury', noon)) < 0;
         })()
       : days[index - 1].mercuryRetrograde;
-    if (day.mercuryRetrograde && !previous) pushSky({ dayKey: day.dayKey, kind: 'mercury-start', headline: 'Меркурий разворачивается назад', body: 'Перепроверяй договорённости, билеты и сообщения перед отправкой' });
+    if (day.mercuryRetrograde && !previous) pushSky({ dayKey: day.dayKey, kind: 'mercury-start', headline: 'Начинается ретроградный Меркурий', body: 'Перепроверяй договорённости, билеты и сообщения перед отправкой' });
     if (!day.mercuryRetrograde && previous) pushSky({ dayKey: day.dayKey, kind: 'mercury-end', headline: 'Меркурий снова идёт прямо', body: 'Можно спокойно возвращаться к важным договорам и крупным покупкам' });
   });
 
@@ -288,10 +288,11 @@ export function buildFutureMonth(
         : natal && hardDays > goodDays + 1
           ? 'Напряжённый месяц'
           : 'Ровный месяц';
+  const plDays = (n: number) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'день' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'дня' : 'дней')}`;
   const parts: string[] = [];
-  if (natal) parts.push(`Лёгких дней для тебя, ${goodDays}, напряжённых, ${hardDays}.`);
-  if (retrogradeDays) parts.push(`Меркурий идёт назад ${retrogradeDays} ${retrogradeDays === 1 ? 'день' : retrogradeDays < 5 ? 'дня' : 'дней'}: не подписывай важное наспех.`);
-  if (eclipse) parts.push('В месяце есть затмение, время, когда что-то заканчивается и начинается новое.');
+  if (natal) parts.push(`Лёгких дней для тебя: ${goodDays}, напряжённых: ${hardDays}.`);
+  if (retrogradeDays) parts.push(`Ретроградный Меркурий идёт ${plDays(retrogradeDays)}: не подписывай важное наспех.`);
+  if (eclipse) parts.push('В месяце есть затмение: старые истории легче закрыть, чтобы освободить место для нового.');
 
   return {
     year,
@@ -376,7 +377,7 @@ export function pickDays(month: FutureMonth, goal: DayGoal, fromKey: string): Ar
       const event = good(day, ['Venus', 'Jupiter']);
       if (event && !outweighed(day) && !day.mercuryRetrograde) picks.push({ dayKey: day.dayKey, reason: event.headline });
     } else if (!day.personal.length && !day.moonQuarter && !day.eclipse) {
-      picks.push({ dayKey: day.dayKey, reason: `Спокойный день, Луна в ${day.moonSignIn}` });
+      picks.push({ dayKey: day.dayKey, reason: `Спокойный день, Луна ${day.moonSignIn === 'Льве' ? 'во Льве' : `в ${day.moonSignIn}`}` });
     }
   }
   return goal === 'rest' ? picks.slice(0, 6) : picks;

@@ -170,9 +170,16 @@ function historicalReading(value: unknown): PersonalForecastRecentReading | null
   const hasClosing = last?.id === 'semantic:closing' || lastBlock?.atomId === 'closing'
     || (Boolean(historyText(oldSignature?.closing, 220))
       && (lastBlock?.role === 'action' || historyText(last?.text, 220) === historyText(oldSignature?.closing, 220)));
-  const closing = hasClosing ? historyText(last?.text, 220) : '';
-  const body = [overview, ...(hasClosing ? sections.slice(0, -1) : sections)]
-    .map((section) => historyText(section?.text, 3_000)).filter(Boolean).join('\n\n').slice(0, 3_000);
+  const rawOverviewText = historyText(overview?.text, 3_000);
+  const overviewParas = rawOverviewText ? rawOverviewText.split(/\n\s*\n/u).map((p) => p.trim()).filter(Boolean) : [];
+  const inferredClosing = !hasClosing && sections.length === 0 && overviewParas.length > 1
+    ? historyText(overviewParas[overviewParas.length - 1], 220)
+    : '';
+  const closing = hasClosing ? historyText(last?.text, 220) : inferredClosing;
+  const body = (inferredClosing
+    ? overviewParas.slice(0, -1).join('\n\n')
+    : [overview, ...(hasClosing ? sections.slice(0, -1) : sections)]
+      .map((section) => historyText(section?.text, 3_000)).filter(Boolean).join('\n\n')).slice(0, 3_000);
   if (!body) return null;
   const fragments: PersonalForecastRecentReading['fragments'] = [
     ...(title ? [{ kind: 'title' as const, text: title, semanticFingerprint: null }] : []),
