@@ -1176,5 +1176,18 @@ describe('CanvasApp real-account render smoke', () => {
     }
     expect(tplRaw).toContain('n.feedStyle');
     expect(tplRaw).toContain('n.heroStyle');
+
+    // 10. 3-tab period switcher thumb uses /3 width (not stale /4), and calDay popup has crisp dark text & clean Russian without jargon or fake reminders
+    expect(cssRaw).toContain('.home-periods.n31-periods i {left:4px;top:4px;bottom:4px;width:calc((100% - 8px)/3)');
+    expect(cssRaw).not.toContain('.home-periods.n31-periods i {left:4px;top:4px;bottom:4px;width:calc((100% - 8px)/4)');
+    baseInst.setState({ popup: 'calDay', calPick: [3, 12] });
+    const calVals = baseInst.renderVals();
+    const calPop = calVals.pop;
+    expect(calPop.on).toBe(true);
+    expect(calPop.textFg).toBe(calVals.c.label);
+    expect(calPop.hasTip).toBe(true);
+    expect(calPop.buttons.map((b: { label: string }) => b.label)).toEqual(['Понятно']);
+    const calDump = JSON.stringify({ title: calPop.title, text: calPop.text, tip: calPop.tipText, rows: calPop.rows });
+    expect(calDump).not.toMatch(/идёт прямо|колюче|ровное|привычных дел|Напомнить/i);
   });
 });
