@@ -17,6 +17,9 @@ export type OneTimeProductId =
   | 'spread_one'
   | 'spread_3'
   | 'tips_149'
+  | 'tips_199'
+  | 'tips_597'
+  | 'tips_995'
   | 'gift_plus_1m'
   | 'gift_plus_3m'
   | 'gift_plus_12m';
@@ -99,6 +102,21 @@ export const ONE_TIME_PRODUCTS: Record<OneTimeProductId, OneTimeProduct> = {
   tips_149: {
     id: 'tips_149', consumable: true, priceRub: 49, originalPriceRub: 149,
     title: 'Поддержать NEBO', text: 'Угостить команду кофе. Ничего не открывает, просто спасибо',
+    image: '/assets/shop/tips.webp', grant: { kind: 'thanks' },
+  },
+  tips_199: {
+    id: 'tips_199', consumable: true, priceRub: 199,
+    title: 'Поддержать NEBO · 1 чашка кофе', text: 'Угостить команду одной чашкой кофе. Все функции и так с тобой',
+    image: '/assets/shop/tips.webp', grant: { kind: 'thanks' },
+  },
+  tips_597: {
+    id: 'tips_597', consumable: true, priceRub: 597,
+    title: 'Поддержать NEBO · 3 чашки кофе', text: 'Угостить всю команду тремя чашками кофе. Спасибо за поддержку',
+    image: '/assets/shop/tips.webp', grant: { kind: 'thanks' },
+  },
+  tips_995: {
+    id: 'tips_995', consumable: true, priceRub: 995,
+    title: 'Поддержать NEBO · 5 чашек кофе', text: 'Большой кофейный запас для команды NEBO. Огромное спасибо',
     image: '/assets/shop/tips.webp', grant: { kind: 'thanks' },
   },
   gift_plus_1m: {

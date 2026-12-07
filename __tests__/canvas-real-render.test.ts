@@ -28,6 +28,9 @@ import {
   selectOpenAILunaModel,
 } from '../lib/openaiLunaBudget';
 import { CHINESE_ELEMENT_DETAIL, CHINESE_PROFILES } from '../lib/chineseHoroscope';
+import { getPythCellReading, NUM_BDAY_RICH, NUM_DAY_RICH, NUM_PERS_RICH, NUM_SOUL_RICH } from '../lib/numerologyRich';
+import { computeNameCompatibility } from '../lib/nameCompatibility';
+import { ONE_TIME_PRODUCTS } from '../lib/oneTimeProducts';
 
 function loadCanvasComponent() {
   const file = path.join(process.cwd(), 'lib', 'canvasApp', 'canvasLogic.js');
@@ -49,6 +52,8 @@ function loadCanvasComponent() {
     'TAROT_SPREAD_DEFS', 'buildDayCardProof', 'dealTarotFan', 'getTarotSpreadDef', 'resolveTarotSpread', 'sha256Hex',
     'RUNE_BAG_LABEL', 'RUNE_BAG_DETAILS', 'RUNE_SPREAD_DEFS', 'buildDayRuneProof', 'dayRuneTrio', 'dealRuneBag', 'getRuneSpreadDef', 'resolveRuneSpread',
     'CHINESE_PROFILES', 'CHINESE_ELEMENT_DETAIL',
+    'getPythCellReading', 'NUM_BDAY_RICH', 'NUM_DAY_RICH', 'NUM_PERS_RICH', 'NUM_SOUL_RICH',
+    'computeNameCompatibility', 'shareNeboCard',
     'window', 'document', 'localStorage', 'navigator',
     code,
   )(
@@ -72,6 +77,13 @@ function loadCanvasComponent() {
     resolveRuneSpread,
     CHINESE_PROFILES,
     CHINESE_ELEMENT_DETAIL,
+    getPythCellReading,
+    NUM_BDAY_RICH,
+    NUM_DAY_RICH,
+    NUM_PERS_RICH,
+    NUM_SOUL_RICH,
+    computeNameCompatibility,
+    async () => 'shared',
     { innerWidth: 390, innerHeight: 844, addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false }), location: { href: 'https://localhost/', search: '', pathname: '/' } },
     { createElement() { return { style: {} }; } },
     { getItem() { return null; }, setItem() {} },
@@ -852,5 +864,116 @@ describe('CanvasApp real-account render smoke', () => {
     expect(signGenRaw).toContain('на этот день на «ты»');
     expect(signGenRaw).toContain('на эту неделю на «ты»');
     expect(signGenRaw).toContain('на этот месяц на «ты»');
+  });
+
+  it('verifies Wave 2 fixes: distinct natal chapters, Good Dates, clickable Pythagorean square, По именам compatibility, real share card, and 199₽ coffee tips', () => {
+    const Component = loadCanvasComponent();
+    const tplRaw = fs.readFileSync(path.join(process.cwd(), 'lib', 'canvasApp', 'template.json'), 'utf8');
+    const localSignRaw = fs.readFileSync(path.join(process.cwd(), 'lib', 'synastry', 'localSignText.ts'), 'utf8');
+    const numRichRaw = fs.readFileSync(path.join(process.cwd(), 'lib', 'numerologyRich.ts'), 'utf8');
+    const nameCompRaw = fs.readFileSync(path.join(process.cwd(), 'lib', 'nameCompatibility.ts'), 'utf8');
+    const shareCardRaw = fs.readFileSync(path.join(process.cwd(), 'lib', 'canvasApp', 'shareCard.ts'), 'utf8');
+
+    // Zero em-dashes in our new modules
+    expect(numRichRaw).not.toContain('\u2014');
+    expect(nameCompRaw).not.toContain('\u2014');
+    expect(shareCardRaw).not.toContain('\u2014');
+
+    // 1. Distinct Natal Chapters (Story & Topics)
+    const inst = new Component({ account: 'plus' });
+    inst.setState({ screen: 'mine', seg: 'natal', story: 'story' });
+    const natalVals = inst.renderVals();
+    expect(natalVals.chapters[0].title).toBe('Главное о тебе');
+    natalVals.chapters[0].open();
+    const ch0 = inst.renderVals().chapterPage;
+    inst.setState({ screen: 'mine', seg: 'natal', story: 'story' });
+    inst.renderVals().chapters[1].open();
+    const ch1 = inst.renderVals().chapterPage;
+    expect(ch0.title).not.toBe(ch1.title);
+    expect(ch0.paras[0].text).not.toBe(ch1.paras[0].text);
+    expect(ch0.over).not.toContain('Глава 1 из 12 · 4 минуты');
+
+    inst.setState({ screen: 'mine', seg: 'natal', story: 'topics' });
+    const topicVals = inst.renderVals();
+    topicVals.chapters[0].open();
+    const tp0 = inst.renderVals().chapterPage;
+    inst.setState({ screen: 'mine', seg: 'natal', story: 'topics' });
+    inst.renderVals().chapters[1].open();
+    const tp1 = inst.renderVals().chapterPage;
+    expect(tp0.title).not.toBe(tp1.title);
+    expect(tp0.paras[0].text).not.toBe(tp1.paras[0].text);
+
+    // 2. Good Dates: no 'по этой школе', Визит к врачу & Лудомания work, no half-month red waning bug
+    inst.setState({ screen: 'today', period: 'dates', topic: 'doctor' });
+    const docVals = inst.renderVals();
+    expect(JSON.stringify(docVals.topic)).not.toContain('по этой школе');
+    expect(docVals.topic.whyGood || '').not.toContain('по этой школе');
+    expect(tplRaw).toContain('лучше перенести');
+    expect(tplRaw).not.toContain('лучше не стоит');
+
+    // 3. Numerology: clickable 9 Pythagorean cells, clean Personal Day labels, accurate 2-digit birthday
+    inst.setState({ screen: 'mine', seg: 'numbers', chartOf: 'olya', popup: null });
+    const numVals = inst.renderVals();
+    expect(numVals.pyth.length).toBe(9);
+    numVals.pyth[0].open();
+    const pyPop0 = inst.renderVals().pop;
+    expect(pyPop0.on).toBe(true);
+    expect(pyPop0.over).toContain('Квадрат Пифагора');
+    expect(pyPop0.steps.length).toBe(2);
+    numVals.pyth[6].open();
+    const pyPop6 = inst.renderVals().pop;
+    expect(pyPop6.title).not.toBe(pyPop0.title);
+    expect(numVals.numx.dayTitle).not.toBe('День начать');
+    expect(numVals.numx.dayTitle).not.toBe('День итогов');
+    const bdayItem = numVals.nmr.items.find((x: { k: string }) => x.k === 'bday');
+    expect(bdayItem.n).toBe('5'); // Olya born 14.10.1994 -> 1+4 = 5 (previously bugged to 1!)
+    expect(bdayItem.how).toContain('14');
+
+    // 4. Compatibility: 3 modes including «По именам», zero {вами|ними}, updated paywall prices, Virgo gender-neutral
+    inst.setState({ screen: 'pair', pairMode: 'names', pairNameA: 'Михаил', pairNameB: 'Дария', popup: null });
+    const pairScreenVals = inst.renderVals();
+    expect(pairScreenVals.pairModes.map((m: { label: string }) => m.label)).toEqual(['По дате', 'По знакам', 'По именам']);
+    expect(pairScreenVals.pairInfo.isNames).toBe(true);
+    pairScreenVals.pairInfo.go();
+    const nameResVals = inst.renderVals();
+    expect(nameResVals.show.pairResult).toBe(true);
+    expect(nameResVals.cres.namesMode).toBe(true);
+    expect(nameResVals.cres.names).toBe('Михаил и Дария');
+    expect(nameResVals.cres.nameRes.attract.length).toBeGreaterThan(30);
+    expect(nameResVals.cres.nameRes.advice.length).toBeGreaterThan(20);
+
+    // Sign mode fire-fire must never render raw {вами|ними}
+    inst.setState({ screen: 'pairResult', pairMode: 'sign', pairSignA: 0, pairSignB: 4 });
+    const fireSignVals = inst.renderVals();
+    expect(fireSignVals.cres.signStrong).not.toContain('{');
+    expect(fireSignVals.cres.signAdvice.length).toBeGreaterThan(20);
+    expect(tplRaw).not.toContain('Или только эта пара за 99 ₽');
+    expect(tplRaw).toContain('Или только эта пара за 49 ₽');
+    expect(tplRaw).not.toContain('заказать пиццу');
+    expect(localSignRaw).not.toContain('принимай её замечания');
+
+    // 5. Day Card Share opens real share popup (not Friends) & Tips 199/597/995 RUB
+    inst.setState({ screen: 'today', period: 'day', card: 2, cardFromChat: false, popup: null });
+    inst.renderVals().dayCardAction();
+    const sharePopVals = inst.renderVals();
+    expect(sharePopVals.pop.on).toBe(true);
+    expect(sharePopVals.pop.hasShare).toBe(true);
+    expect(sharePopVals.pop.buttons[0].label).toBe('Отправить картинку');
+    expect(sharePopVals.pop.buttons[1].label).toBe('Сохранить картинку');
+
+    inst.setState({ popup: 'tips', tipSel: 't3' });
+    const tipsVals = inst.renderVals();
+    expect(tipsVals.pop.hasOptions).toBe(true);
+    expect(tipsVals.pop.options.map((o: { label: string }) => o.label)).toEqual(['1 чашка кофе', '3 чашки кофе', '5 чашек кофе']);
+    expect(tipsVals.pop.options.map((o: { price: string }) => o.price)).toEqual(['199 ₽', '597 ₽', '995 ₽']);
+    expect(tipsVals.pop.options[1].ring).toContain('inset 0 0 0 2px');
+    expect(tipsVals.pop.options[1].radio).toContain('7px solid');
+    expect(tipsVals.pop.buttons[0].label).toBe('Подарить 3 чашки кофе');
+    expect(tipsVals.pop.buttons[0].price).toBe('597 ₽');
+    inst.setState({ popup: 'tips', tipSel: 't1' });
+    expect(inst.renderVals().pop.buttons[0].label).toBe('Подарить 1 чашку кофе');
+    expect(ONE_TIME_PRODUCTS.tips_199.priceRub).toBe(199);
+    expect(ONE_TIME_PRODUCTS.tips_597.priceRub).toBe(597);
+    expect(ONE_TIME_PRODUCTS.tips_995.priceRub).toBe(995);
   });
 });

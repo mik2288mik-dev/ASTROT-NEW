@@ -181,20 +181,54 @@ export function buildCanvasRealData(profile: UserProfile, chart: NatalChartData 
 
 type CanvasChapter = { title: string; sub: string; locked: boolean; paras: string[] };
 
-const partsLabel = (count: number): string => `${count} ${count === 1 ? 'часть' : count < 5 ? 'части' : 'частей'}`;
+const readingTimeLabel = (paras: string[]): string => {
+  const words = paras.join(' ').trim().split(/\s+/u).filter(Boolean).length;
+  const mins = Math.max(1, Math.round(words / 135));
+  return `${mins} мин`;
+};
+
+const STORY_CHAPTER_TITLES = [
+  'Главное о тебе',
+  'Твой характер и ритм',
+  'Чувства и близость',
+  'Как ты общаешься',
+  'Дела, работа и деньги',
+  'Куда ты растёшь',
+];
 
 /** The story list of the natal screen from the saved reading; closed topics stay visible with a lock. */
 export function buildCanvasChapters(chart: NatalChartData | null, reading: NatalUnifiedReading | null, isPremium: boolean): { story: CanvasChapter[]; topics: CanvasChapter[] } | null {
   const canonical = chart && isCanonicalNatalChart(chart) ? (chart as unknown as NatalChartDataV2) : null;
   if (!canonical) return null;
   const locked: CanvasChapter[] = buildNatalInterpretation(canonical, 'ru')?.topics.map((topic) => ({ title: topic.title, sub: '', locked: true, paras: [] })) ?? [];
-  const story: CanvasChapter = reading?.story.length
-    ? { title: 'Какой ты на самом деле', sub: partsLabel(reading.story.length), locked: false, paras: reading.story.map((block) => block.text) }
-    : { title: 'Рассказ о тебе', sub: 'Скоро будет готов', locked: false, paras: ['Рассказ ещё пишется. Загляни сюда чуть позже.'] };
+  const storyChapters: CanvasChapter[] = (() => {
+    const blocks = reading?.story ?? [];
+    if (!blocks.length) {
+      return [{ title: 'Главное о тебе', sub: 'Скоро будет готово', locked: false, paras: ['Твой личный разбор ещё пишется. Загляни сюда чуть позже.'] }];
+    }
+    if (blocks.length <= 2) {
+      const paras = blocks.map((b) => b.text).filter(Boolean);
+      return [{ title: 'Главное о тебе', sub: readingTimeLabel(paras), locked: false, paras }];
+    }
+    const perChapter = Math.max(1, Math.ceil(blocks.length / Math.min(6, blocks.length)));
+    const out: CanvasChapter[] = [];
+    for (let i = 0; i < blocks.length; i += perChapter) {
+      const chunk = blocks.slice(i, i + perChapter);
+      const paras = chunk.map((b) => b.text).filter(Boolean);
+      const idx = out.length;
+      const firstBlock = chunk[0] as { title?: string } | undefined;
+      const title = (firstBlock?.title && firstBlock.title.trim()) || STORY_CHAPTER_TITLES[idx] || `Глава ${idx + 1}`;
+      out.push({ title, sub: readingTimeLabel(paras), locked: !isPremium && idx >= 1, paras });
+    }
+    return out;
+  })();
   const topics: CanvasChapter[] = isPremium && reading?.topics.length
-    ? reading.topics.map((topic) => ({ title: topic.title, sub: partsLabel(topic.blocks.length), locked: false, paras: topic.blocks.map((block) => block.text) }))
+    ? reading.topics.map((topic) => {
+        const paras = topic.blocks.map((block) => block.text).filter(Boolean);
+        return { title: topic.title, sub: readingTimeLabel(paras), locked: false, paras };
+      })
     : locked;
-  return { story: isPremium ? [story] : [story, ...locked], topics };
+  return { story: isPremium ? storyChapters : [storyChapters[0], ...locked], topics };
 }
 
 const firstSentence = (text: string): string => text.split(/(?<=[.!?])\s/)[0]?.replace(/[.!]$/, '').trim() ?? '';
@@ -514,7 +548,7 @@ export function buildCanvasPeriod(engine: typeof import('astronomy-engine'), pro
     dayMap[day.dayKey] = {
       date: longDate(day.dayKey),
       title: face.title,
-      text: details.join(' ') || `Луна ${day.moonSignIn ? `в ${day.moonSignIn}` : ''}. Особых событий на этот день нет.`,
+      text: details.join(' ') || `Луна ${day.moonSignIn ? (day.moonSignIn === 'Льве' ? 'во Льве' : `в ${day.moonSignIn}`) : ''}. Ровный день без резких событий.`,
     };
   });
   const events: string[][] = [];
@@ -538,7 +572,7 @@ export function buildCanvasPeriod(engine: typeof import('astronomy-engine'), pro
       weekTitle: teaser[0] ?? 'Твоя неделя',
       weekText: teaser.slice(1).join(' '),
       monthTitle: firstMonth === lastMonth ? MONTH_NOM[firstMonth] : `${MONTH_NOM[firstMonth]} - ${MONTH_NOM[lastMonth].toLowerCase()}`,
-      weekLock: 'дальше в Plus',
+      weekLock: 'дальше в Premium',
       remind: `Напомнить ${longDate(todayKey)}`,
       weekMood: 'Настроение посчитано по транзитам к твоей карте и Луне.',
       monthMood: 'Видно, какие дни легче, а какие труднее.',
@@ -548,71 +582,153 @@ export function buildCanvasPeriod(engine: typeof import('astronomy-engine'), pro
 
 const MONTH_LABEL = (month: number, year: number): string => `${MONTH_NOM[month - 1]} ${year}`;
 
-const YEAR_MONTH_TONES: Record<string, { good: string[]; hard: string[] }> = {
+const MONTH_GEN_RU = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+
+const YEAR_MONTH_DEEP: Record<string, { good: Array<{ title: string; body: string; advice: string }>; hard: Array<{ title: string; body: string; advice: string }> }> = {
   Sun: {
     good: [
-      'Ясный и продуктивный месяц: легче доводить начатое до результата и быть на виду',
-      'Хороший месяц, чтобы заявить о себе и сдвинуть с места давние планы',
+      {
+        title: 'Месяц ясности и сильных решений',
+        body: 'Солнце поддерживает твою карту: проще заявить о себе, закрыть зависшие вопросы и получить ответ, которого давно ждал. Люди слышат тебя быстрее обычного, особенно в личных встречах.',
+        advice: 'Совет: не откладывай главный разговор или шаг, который давно крутится в голове - сейчас на твоей стороне уверенность и темп.',
+      },
+      {
+        title: 'Время выйти из тени и сдвинуть планы',
+        body: 'Хороший, собранный месяц, когда усилия быстро превращаются в понятный результат. В делах и деньгах проще договориться на выгодных условиях, а в отношениях больше тепла и прямоты.',
+        advice: 'Совет: покажи то, над чем работал, и не скромничай, когда речь зайдёт о твоих условиях.',
+      },
     ],
     hard: [
-      'Месяц потребует гибкости: свои желания придётся сочетать с обстоятельствами',
-      'Не распыляйся на всё сразу: выбери главное направление и береги силы',
+      {
+        title: 'Проверка на выдержку и приоритеты',
+        body: 'В этом месяце свои желания придётся аккуратно стыковать с обстоятельствами и чужим графиком. Если пытаться продавить всё силой, уйдёт много нервов, а спокойная гибкость принесёт больше пользы.',
+        advice: 'Совет: выбери 1-2 главных дела на месяц, остальное без чувства вины перенеси.',
+      },
+      {
+        title: 'Не распыляйся на чужую суету',
+        body: 'Месяц может подкинуть лишние обязательства и просьбы, которые сбивают с собственного курса. Зато это отличный момент честно понять, куда уходит твоё время и что давно пора упростить.',
+        advice: 'Совет: береги личные границы и оставляй в неделе хотя бы один свободный вечер только для себя.',
+      },
     ],
   },
   Venus: {
     good: [
-      'Тёплый месяц для встреч, отношений, приятных покупок и заботы о себе',
-      'Хорошее время для любви, красоты и спокойных договорённостей с близкими',
+      {
+        title: 'Тёплый месяц для любви, встреч и радости',
+        body: 'Венера делает твой фон мягче и притягательнее: легче знакомиться, мириться, договариваться и радовать себя приятными покупками. В паре проще услышать друг друга без обид и недомолвок.',
+        advice: 'Совет: чаще выбирайся к людям, планируй свидания и не экономь на том, что правда поднимает настроение.',
+      },
+      {
+        title: 'Гармония в отношениях и удачные траты',
+        body: 'Удачный период для близких связей, эстетики, обновления гардероба или уюта дома. Деньги приходят мягче через приятные контакты и сотрудничество, где обе стороны выигрывают.',
+        advice: 'Совет: говори близким о своих чувствах прямо - сейчас тебя понимают с полуслова.',
+      },
     ],
     hard: [
-      'В чувствах и тратах лучше без спешки: не принимай решений на эмоциях',
-      'Месяц проверит личные границы: говори о своих желаниях спокойно и прямо',
+      {
+        title: 'Без спешки в чувствах и тратах',
+        body: 'В этом месяце эмоции и ожидания в паре могут обостряться на ровном месте, а спонтанные покупки рискуют быстро разочаровать. Хорошее время спокойно проверить, чего ты на самом деле хочешь.',
+        advice: 'Совет: перед крупной тратой или острым разговором бери паузу на сутки - сразу станет яснее.',
+      },
+      {
+        title: 'Честный разговор о личных границах',
+        body: 'Отношения и финансы просят честности без попыток всем угодить. Если где-то накопилось раздражение, лучше обсудить его спокойно, а не ждать, пока прорвёт.',
+        advice: 'Совет: не покупай чужое одобрение и сначала позаботься о собственном комфорте.',
+      },
     ],
   },
   Mars: {
     good: [
-      'Энергичный месяц: хватит напора на смелые шаги, спорт и рабочие прорывы',
-      'Хороший период для активных дел и решений, которые давно откладывались',
+      {
+        title: 'Сильный разгон в делах и проектах',
+        body: 'Энергии и решимости заметно больше обычного: отлично идут смелые рабочие шаги, спорт, переезд, ремонт и любые дела, где нужен напор. То, что стояло на месте, сдвигается с первой попытки.',
+        advice: 'Совет: бери самую трудную цель на первую половину месяца, пока запал на пике.',
+      },
+      {
+        title: 'Время действовать, а не сомневаться',
+        body: 'Смелость сейчас окупается быстрее долгих раздумий. В работе тебя замечают за инициативу, а в личной жизни появляется живой драйв и желание обновлять привычный уклад.',
+        advice: 'Совет: направляй энергию в конкретные дела и движение, а не в пустые споры.',
+      },
     ],
     hard: [
-      'Темп будет напряжённым: не ввязывайся в лишние споры и оставляй время на отдых',
-      'Энергии много, но легко перегореть - лучше двигаться ровно, без рывков',
+      {
+        title: 'Высокий темп: береги нервы и силы',
+        body: 'Месяц заряженный и немного вспыльчивый: легко завестись с полоборота, переутомиться или наломать дров в спешке. Побеждает не тот, кто быстрее, а тот, кто держит холодную голову.',
+        advice: 'Совет: сбрасывай напряжение через спорт и прогулки и не отправляй резких сообщений на эмоциях.',
+      },
+      {
+        title: 'Ровный шаг вместо рывков',
+        body: 'Планы могут буксовать из-за чужих задержек или несостыковок. Не пытайся пробить стену лбом - спокойный обходной путь сэкономит и время, и здоровье.',
+        advice: 'Совет: проверяй сроки с запасом и вовремя выключай рабочий режим вечером.',
+      },
     ],
   },
   Jupiter: {
     good: [
-      'Удачный месяц для роста, новых проектов, переговоров и расширения горизонтов',
-      'Отличное время просить большего, учиться новому и выходить на свежий масштаб',
+      {
+        title: 'Удачный месяц для роста и денег',
+        body: 'Юпитер открывает редкое окно возможностей: проще договариваться о повышении, запускать новый проект, учиться и выходить на более крупный масштаб. Полезные люди и предложения приходят вовремя.',
+        advice: 'Совет: проси большего, смело откликайся на новые предложения и расширяй круг контактов.',
+      },
+      {
+        title: 'Попутный ветер в карьере и планах',
+        body: 'Один из самых сильных месяцев года для амбициозных целей, поездок и финансовых шагов. Если давно хотел шагнуть на ступеньку выше - сейчас идеальный момент.',
+        advice: 'Совет: зафиксируй главную цель месяца в цифрах и сделай по ней конкретный шаг уже в первые дни.',
+      },
     ],
     hard: [
-      'Следи за обещаниями и нагрузкой: легко взять на себя больше, чем нужно',
-      'Большие планы лучше проверять цифрами, а не полагаться только на азарт',
+      {
+        title: 'Проверяй масштаб и обещания цифрами',
+        body: 'Хочется охватить сразу всё, но легко переоценить силы или повестись на слишком красивые обещания. Деньги и проекты сейчас любят трезвый расчёт вместо азарта.',
+        advice: 'Совет: читай условия до конца и не бери на себя лишних обязательств на эмоциях.',
+      },
+      {
+        title: 'Качество важнее громких планов',
+        body: 'Желание ускориться может привести к лишним расходам или разбросу внимания. Укрепи то, что уже приносит доход и радость, прежде чем открывать три новых фронта.',
+        advice: 'Совет: перед новым вложением проверь реальный срок окупаемости и запас прочности.',
+      },
     ],
   },
   Saturn: {
     good: [
-      'Надёжный месяц для долгих проектов, порядка в деньгах и серьёзных решений',
-      'Спокойная системная работа сейчас заложит прочный фундамент на будущее',
+      {
+        title: 'Надёжный фундамент надолго',
+        body: 'Спокойный, взрослый месяц для системной работы, порядка в финансах, документов и долгосрочных договорённостей. Всё, что выстроишь сейчас без спешки, прослужит тебе годы.',
+        advice: 'Совет: наведи порядок в расходах, договорах и планах - ясность сразу прибавит уверенности.',
+      },
+      {
+        title: 'Результат за терпение и системность',
+        body: 'Твои прошлые усилия начинают приносить осязаемую отдачу. В делах и отношениях ценится надёжность, верность слову и спокойный зрелый подход.',
+        advice: 'Совет: закрепи достигнутое и переведи удачные привычки в постоянный ритм.',
+      },
     ],
     hard: [
-      'Часть дел пойдёт медленнее обычного: не дави на события, иди шаг за шагом',
-      'Месяц просит терпения и дисциплины - не бросай начатое на полпути',
+      {
+        title: 'Медленный темп - время доделывать',
+        body: 'Часть дел может тянуться дольше обычного, а требования со стороны работы или близких вырастут. Не воспринимай паузы как провал: сейчас важно довести начатое до качества.',
+        advice: 'Совет: двигайся шаг за шагом, закрывай старые хвосты и не кори себя за неспешный ритм.',
+      },
+      {
+        title: 'Проверка на прочность и дисциплину',
+        body: 'Месяц подсвечивает слабые места в графике, здоровье или бюджете, чтобы ты спокойно их починил. Если не сдаваться на полпути, к концу месяца почувствуешь крепкую опору.',
+        advice: 'Совет: держи простой режим сна и дел и не откладывай обязательные вопросы на последний день.',
+      },
     ],
   },
 };
 
-function monthlyBodyFromEvent(
-  event: { planet: string; tone: 'good' | 'hard'; body: string } | undefined,
-  monthIndex: number,
-): string | null {
-  if (!event) return null;
-  const variants = YEAR_MONTH_TONES[event.planet]?.[event.tone];
-  if (variants?.length) return variants[monthIndex % variants.length];
-  return event.body
-    .replace(/\bПриятный день\b/g, 'Приятный месяц')
-    .replace(/\bЛёгкий день\b/g, 'Лёгкий месяц')
-    .replace(/\bдень для компромиссов\b/g, 'месяц для спокойных компромиссов');
-}
+const CALM_MONTH_FALLBACKS: ReadonlyArray<{ title: string; body: string; advice: string }> = [
+  {
+    title: 'Спокойный месяц для себя и своих дел',
+    body: 'Без резких встрясок и чужого давления: можно спокойно выдохнуть, подтянуть здоровье, побыть с близкими и в своём темпе разобрать то, на что раньше не хватало рук.',
+    advice: 'Совет: используй это тихое окно, чтобы восстановить силы и подготовить почву к следующим активным месяцам.',
+  },
+  {
+    title: 'Ровный ритм без лишней суеты',
+    body: 'Внешний фон мягкий и предсказуемый - отлично для привычных дел, уюта дома, учёбы и спокойных накоплений. Хорошее время навести порядок в мыслях и планах.',
+    advice: 'Совет: не придумывай себе искусственную гонку, просто делай то, что приносит спокойное удовольствие.',
+  },
+];
 
 /** «Год вперёд»: twelve months from the same calendar of transits to this person's chart. */
 export function buildCanvasYear(engine: typeof import('astronomy-engine'), profile: UserProfile, chart: NatalChartData | null): NonNullable<CanvasRealData['year']> {
@@ -629,12 +745,22 @@ export function buildCanvasYear(engine: typeof import('astronomy-engine'), profi
     const good = days.filter((day) => day.tone === 'good').length;
     const hard = days.filter((day) => day.tone === 'hard').length;
     const lead = personal.find((event) => event.tone === (good >= hard ? 'good' : 'hard')) ?? personal[0];
-    const skyLead = sky.find((event) => event.kind !== 'moon') ?? sky[0];
-    const leadText = monthlyBodyFromEvent(lead, index);
-    const skyText = skyLead && skyLead !== (lead as unknown) ? skyLead.body : null;
-    const texts = [leadText, skyText].filter(Boolean);
+    const skyLead = sky.find((event) => event.kind === 'eclipse' || event.kind === 'mercury-start' || event.kind === 'mercury-end') ?? sky.find((event) => event.kind !== 'moon');
+    const variants = lead ? YEAR_MONTH_DEEP[lead.planet]?.[lead.tone] : undefined;
+    const deep = variants?.length ? variants[index % variants.length] : CALM_MONTH_FALLBACKS[index % CALM_MONTH_FALLBACKS.length];
+    const keyNums = Array.from(new Set([
+      ...days.filter((d) => d.personal.some((e) => e.tone === 'good')).slice(0, 3).map((d) => Number(d.dayKey.slice(8, 10))),
+      ...days.filter((d) => d.eclipse).slice(0, 1).map((d) => Number(d.dayKey.slice(8, 10))),
+    ])).sort((a, b) => a - b).slice(0, 3);
+    const keyDatesLine = keyNums.length
+      ? `Опорные дни месяца: ${keyNums.join(', ')} ${MONTH_GEN_RU[month - 1]}.`
+      : '';
+    const skyNote = skyLead
+      ? `${Number(skyLead.dayKey.slice(8, 10))} ${MONTH_GEN_RU[month - 1]}: ${skyLead.headline.toLowerCase()} - ${skyLead.body.charAt(0).toLowerCase()}${skyLead.body.slice(1).replace(/\.$/, '')}.`
+      : '';
+    const fullBody = [deep.body, skyNote, keyDatesLine, deep.advice].filter(Boolean).join(' ');
     const tone = good > hard + 2 ? 'good' : hard > good + 2 ? 'hard' : good + hard === 0 ? 'calm' : 'mix';
-    rows.push([MONTH_LABEL(month, at.getFullYear()), lead?.headline ?? skyLead?.headline ?? 'Спокойный месяц', texts.map((text) => (/[.!?]$/.test(String(text)) ? text : `${text}.`)).join(' ') || 'Ровный месяц без резких перемен: хорошо заниматься привычными делами и отдыхать.', tone]);
+    rows.push([MONTH_LABEL(month, at.getFullYear()), deep.title, fullBody, tone]);
     const label = MONTH_NOM[month - 1].toLowerCase();
     score.love.push([label, personal.filter((event) => event.planet === 'Venus' && event.tone === 'good').length]);
     score.work.push([label, personal.filter((event) => event.planet === 'Mars' && event.tone === 'good').length]);
