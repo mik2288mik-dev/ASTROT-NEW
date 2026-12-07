@@ -15,12 +15,14 @@ jest.mock('../components/nebo/PeriodViews', () => ({
 }));
 
 import {
+  TAROT_CARDS,
   TAROT_SPREAD_DEFS,
   buildDayCardProof,
   dealTarotFan,
   getTarotSpreadDef,
   resolveTarotSpread,
   sha256Hex,
+  tarotCardLabel,
 } from '../lib/tarot';
 import {
   RUNE_BAG_DETAILS,
@@ -62,8 +64,8 @@ function loadCanvasComponent() {
     toast() {}
   }
   return new Function(
-    'DCLogic', 'TAROT_DECK_LABEL', 'TAROT_DECK_DETAILS', 'TAROT_EXAMPLE',
-    'TAROT_SPREAD_DEFS', 'buildDayCardProof', 'dealTarotFan', 'getTarotSpreadDef', 'resolveTarotSpread', 'sha256Hex',
+    'DCLogic', 'TAROT_CARDS', 'TAROT_DECK_LABEL', 'TAROT_DECK_DETAILS', 'TAROT_EXAMPLE',
+    'TAROT_SPREAD_DEFS', 'buildDayCardProof', 'dealTarotFan', 'getTarotSpreadDef', 'resolveTarotSpread', 'sha256Hex', 'tarotCardLabel',
     'RUNE_BAG_LABEL', 'RUNE_BAG_DETAILS', 'RUNE_SPREAD_DEFS', 'buildDayRuneProof', 'dayRuneTrio', 'dealRuneBag', 'getRuneSpreadDef', 'resolveRuneSpread',
     'CHINESE_PROFILES', 'CHINESE_ELEMENT_DETAIL',
     'getPythCellReading', 'NUM_BDAY_RICH', 'NUM_DAY_RICH', 'NUM_PERS_RICH', 'NUM_SOUL_RICH',
@@ -72,6 +74,7 @@ function loadCanvasComponent() {
     code,
   )(
     DCLogic,
+    TAROT_CARDS,
     'Колода Уэйта - Смит',
     '78 карт',
     { question: 'Q', texts: ['a', 'b', 'c'], meaning: 'm', advice: 'adv' },
@@ -81,6 +84,7 @@ function loadCanvasComponent() {
     getTarotSpreadDef,
     resolveTarotSpread,
     sha256Hex,
+    tarotCardLabel,
     RUNE_BAG_LABEL,
     RUNE_BAG_DETAILS,
     RUNE_SPREAD_DEFS,

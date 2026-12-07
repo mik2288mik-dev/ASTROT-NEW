@@ -11,8 +11,10 @@ import {
   getTarotSpreadDef,
   resolveTarotSpread,
   sha256Hex,
+  tarotCardLabel,
 } from '../lib/tarot';
 import {
+  RUNES,
   RUNE_BAG_DETAILS,
   RUNE_BAG_LABEL,
   RUNE_SPREAD_DEFS,
@@ -48,8 +50,8 @@ function loadCanvasComponent() {
     toast() {}
   }
   return new Function(
-    'DCLogic', 'TAROT_DECK_LABEL', 'TAROT_DECK_DETAILS', 'TAROT_EXAMPLE',
-    'TAROT_SPREAD_DEFS', 'buildDayCardProof', 'dealTarotFan', 'getTarotSpreadDef', 'resolveTarotSpread', 'sha256Hex',
+    'DCLogic', 'TAROT_CARDS', 'TAROT_DECK_LABEL', 'TAROT_DECK_DETAILS', 'TAROT_EXAMPLE',
+    'TAROT_SPREAD_DEFS', 'buildDayCardProof', 'dealTarotFan', 'getTarotSpreadDef', 'resolveTarotSpread', 'sha256Hex', 'tarotCardLabel',
     'RUNE_BAG_LABEL', 'RUNE_BAG_DETAILS', 'RUNE_SPREAD_DEFS', 'buildDayRuneProof', 'dayRuneTrio', 'dealRuneBag', 'getRuneSpreadDef', 'resolveRuneSpread',
     'CHINESE_PROFILES', 'CHINESE_ELEMENT_DETAIL',
     'getPythCellReading', 'NUM_BDAY_RICH', 'NUM_DAY_RICH', 'NUM_PERS_RICH', 'NUM_SOUL_RICH',
@@ -58,6 +60,7 @@ function loadCanvasComponent() {
     code,
   )(
     DCLogic,
+    TAROT_CARDS,
     'Колода Уэйта - Смит',
     '78 карт',
     { question: 'Q', texts: ['a', 'b', 'c'], meaning: 'm', advice: 'adv' },
@@ -67,6 +70,7 @@ function loadCanvasComponent() {
     getTarotSpreadDef,
     resolveTarotSpread,
     sha256Hex,
+    tarotCardLabel,
     RUNE_BAG_LABEL,
     RUNE_BAG_DETAILS,
     RUNE_SPREAD_DEFS,
@@ -323,11 +327,19 @@ describe('CanvasApp real-account render smoke', () => {
       slugs.add(card.slug);
       expect(fs.existsSync(path.join(tarotDir, `${card.slug}.webp`))).toBe(true);
       expect(card.name.trim().length).toBeGreaterThanOrEqual(3);
+      const bannedCliches = /зависш|хвост|задач|20 минут|15 минут|полчаса|хотя бы час|без телефон|сбавить темп|замедлить|\u2014/i;
       for (const field of [card.keyword, card.day, card.past, card.now, card.next, card.advice]) {
         expect(typeof field).toBe('string');
         expect(field.trim().length).toBeGreaterThan(8);
+        expect(field).not.toMatch(bannedCliches);
       }
       expect(card.day).not.toMatch(/На карте человек|На \S+ (жезлов|кубков|мечей|пентаклей)/i);
+    }
+    for (const rune of RUNES) {
+      const bannedRuneCliches = /зависш|хвост|задач|20 минут|15 минут|полчаса|хотя бы час|без телефон|сбавить темп|замедлить|\u2014/i;
+      for (const field of [rune.keyword, rune.day, rune.past, rune.now, rune.next, rune.advice]) {
+        expect(field).not.toMatch(bannedRuneCliches);
+      }
     }
     expect(fs.existsSync(path.join(tarotDir, 'back.webp'))).toBe(true);
 
