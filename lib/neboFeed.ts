@@ -17,6 +17,9 @@ export interface NeboFeedPost {
   emoji: string | null;
   kind: 'event' | 'editorial' | 'short';
   ctaScreen?: string;
+  pushHighlight?: boolean;
+  pushTitle?: string;
+  pushBody?: string;
 }
 
 interface RawFeedImage {
@@ -35,6 +38,9 @@ interface RawFeedPost {
   body: string;
   kind?: string | null;
   image?: RawFeedImage | string | null;
+  pushHighlight?: boolean;
+  pushTitle?: string;
+  pushBody?: string;
 }
 
 interface RawFeedShort {
@@ -46,6 +52,9 @@ interface RawFeedShort {
   body: string;
   image?: RawFeedImage | string | null;
   ctaScreen?: NeboFeedCtaScreen | string | null;
+  pushHighlight?: boolean;
+  pushTitle?: string;
+  pushBody?: string;
 }
 
 export const NEBO_FEED_START_DATE = '2026-12-01';
@@ -268,6 +277,7 @@ function toNeboFeedPostFromRaw(
     emoji,
     kind,
     ...(ctaScreen ? { ctaScreen } : {}),
+    ...(raw.pushHighlight ? { pushHighlight: true, pushTitle: raw.pushTitle || raw.title, pushBody: raw.pushBody || raw.body.slice(0, 140) } : {}),
   };
 }
 
@@ -295,6 +305,7 @@ function toNeboFeedPostFromShort(
     emoji,
     kind: 'short',
     ...(ctaScreen ? { ctaScreen } : {}),
+    ...(short.pushHighlight ? { pushHighlight: true, pushTitle: short.pushTitle || short.title, pushBody: short.pushBody || short.body.slice(0, 140) } : {}),
   };
 }
 
