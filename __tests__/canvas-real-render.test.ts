@@ -825,10 +825,13 @@ describe('CanvasApp real-account render smoke', () => {
     expect(tplRaw).toContain('padding-top: calc(var(--nb-top-safe, 26px) + 60px)');
     expect(tplRaw).toContain('backdrop-filter: {{ bar.barBlur }}');
 
-    // Block 2: live Numerology matches Home, Year range dynamic, Good Dates renamed, no 999 RUB esoteric banner
+    // Block 2: transparent header bar + liquid glass lq.bf.brand, live Numerology matches Home, Year range dynamic, Good Dates renamed, no 999 RUB esoteric banner
     const inst = new Component({ account: 'plus' });
     const homeVals = inst.renderVals();
-    expect(homeVals.bar.barBg).toContain('rgba(');
+    expect(homeVals.bar.barBg).toBe('transparent');
+    expect(homeVals.bar.barBlur).toBe('none');
+    expect(homeVals.lq.on).toBe(true);
+    expect(homeVals.lq.bf.brand).toMatch(/^url\(#lqBrand\)/);
     expect(homeVals.numx.dayN).toBe(homeVals.dayNum.n);
     expect(homeVals.numx.monthOver).not.toContain('октябрь');
     expect(homeVals.year.range).not.toContain('Ноябрь 2026 - октябрь 2027');
@@ -975,5 +978,191 @@ describe('CanvasApp real-account render smoke', () => {
     expect(ONE_TIME_PRODUCTS.tips_199.priceRub).toBe(199);
     expect(ONE_TIME_PRODUCTS.tips_597.priceRub).toBe(597);
     expect(ONE_TIME_PRODUCTS.tips_995.priceRub).toBe(995);
+  });
+
+  it('verifies Wave 3 UI fixes: liquid glass brand, storms weekly short dates, 3-tab periods, Good Dates picker, 2026/2027 Chinese Horoscope, Stories episodes, rewritten Day Card/Rune, clean aboutNebo, and feed/hero variants', () => {
+    const Component = loadCanvasComponent();
+    const tplRaw = fs.readFileSync(path.join(process.cwd(), 'lib', 'canvasApp', 'template.json'), 'utf8');
+    const cssRaw = fs.readFileSync(path.join(process.cwd(), 'lib', 'canvasApp', 'canvasStyles.ts'), 'utf8');
+    const logicRaw = fs.readFileSync(path.join(process.cwd(), 'lib', 'canvasApp', 'canvasLogic.js'), 'utf8');
+    const runesRaw = fs.readFileSync(path.join(process.cwd(), 'lib', 'runes.ts'), 'utf8');
+    const tarotRaw = fs.readFileSync(path.join(process.cwd(), 'lib', 'tarot.ts'), 'utf8');
+
+    // 1. Liquid glass lq.bf.brand (url(#lqBrand)...) and transparent header bar
+    const baseInst = new Component({ account: 'plus', vr: 'navN4', homeNov: 'true', nextPage: 'home' });
+    const baseVals = baseInst.renderVals();
+    expect(baseVals.bar.barBg).toBe('transparent');
+    expect(baseVals.bar.barBlur).toBe('none');
+    expect(baseVals.bar.barBorder).toBe('none');
+    expect(baseVals.bar.barShadow).toBe('none');
+    expect(baseVals.lq.on).toBe(true);
+    expect(baseVals.lq.bf.brand).toMatch(/^url\(#lqBrand\)\s+blur\(/);
+    expect(baseVals.lq.map.lqBrand).toContain('data:image/svg+xml');
+    expect(tplRaw).toContain('lq.bf.brand');
+    expect(tplRaw).toContain('lqBrand');
+
+    // 2. Magnetic storms weekly labels use short dates ("7 дек" style, not bare "07")
+    const dayMs = 86400000;
+    const nowMs = Date.now();
+    const weeklyRows: Array<[string, number]> = Array.from({ length: 7 }, (_, i) => [
+      new Date(nowMs + i * dayMs).toISOString().slice(0, 10),
+      i === 2 ? 5 : 2 + (i % 3),
+    ]);
+    baseInst.setState({
+      popup: 'n35Kp',
+      kpWeekly: true,
+      kpWeather: { hourly: [], weekly: weeklyRows },
+    });
+    const kpVals = baseInst.renderVals();
+    expect(kpVals.pop.on).toBe(true);
+    expect(kpVals.pop.kpChart).toBe(true);
+    expect(kpVals.pop.kpDaily).toBe(false);
+    expect(kpVals.pop.kpBars.length).toBeGreaterThanOrEqual(5);
+    expect(kpVals.pop.kpAxis).toContain('самый сильный пик за каждые сутки');
+    for (const bar of kpVals.pop.kpBars as Array<{ hour: string }>) {
+      expect(bar.hour).toMatch(/^\d{1,2}\s+[а-яё]{3,}/i);
+      expect(bar.hour).not.toMatch(/^\d{1,2}$/);
+    }
+    baseInst.setState({ popup: null });
+
+    // 3. 3-tab home period switcher (День, Неделя, Месяц - no Даты)
+    expect(baseVals.periods.map((p: { label: string }) => p.label)).toEqual(['День', 'Неделя', 'Месяц']);
+    expect(baseVals.periods.some((p: { label: string }) => p.label === 'Даты')).toBe(false);
+
+    // 4. Good Dates (astroStudy.openDate / openAutoDate) opens category picker (topic: '') and hasRemind: false in REAL mode
+    const realObj = {
+      account: 'plus',
+      me: { name: 'Михаил', sign: 'Рыбы', sub: '6 марта 1989', nat: [], big3: [['', ''], ['', ''], ['', '']], highlights: [], chartMissing: false },
+      today: { dateLine: '7 декабря' },
+      feed: [], people: [], purchases: [], friends: [],
+      oracle: { needsPayment: () => false },
+    };
+    const realInst = new Component({
+      start: 'today', account: 'plus', vr: 'navN4', homeNov: 'true',
+      forecastCover: 'photo', natalStyle: 'b', layout: 'f', nextPage: 'astro',
+      real: realObj,
+    });
+    expect(realInst.renderVals().hasRemind).toBe(false);
+    expect(baseVals.hasRemind).toBe(true);
+
+    realInst.setState({ topic: 'Крупная покупка', dPick: 12 });
+    realInst.renderVals().n.astroStudy.openDate();
+    expect(realInst.state.screen).toBe('today');
+    expect(realInst.state.period).toBe('dates');
+    expect(realInst.state.topic).toBe('');
+    expect(realInst.state.dPick).toBeNull();
+
+    realInst.setState({ topic: 'Стрижка и уход', dPick: 15, navHub: 'hubNAstro' });
+    realInst.renderVals().n.astroStudy.openAutoDate();
+    expect(realInst.state.screen).toBe('today');
+    expect(realInst.state.period).toBe('dates');
+    expect(realInst.state.topic).toBe('');
+    expect(realInst.state.dPick).toBeNull();
+
+    // 5. Chinese Horoscope defaults to current year (2026), keeps jumpMine, and exposes 2027 Fire Goat Premium card
+    const mskYear = new Date(Date.now() + 3 * 3600000).getUTCFullYear();
+    const cnPlusInst = new Component({ account: 'plus', vr: 'navN4', homeNov: 'true' });
+    cnPlusInst.setState({ navHub: null, screen: 'signs', signsMode: 'cn' });
+    const cnPlusVals = cnPlusInst.renderVals();
+    expect(cnPlusVals.cn.browseYear).toBe(mskYear);
+    expect(cnPlusVals.cn.yearTitle).toContain(String(mskYear));
+    expect(cnPlusVals.cn.nextYearTitle).toContain(String(mskYear + 1));
+    expect(cnPlusVals.cn.nextYearTitle).toContain('Огненной Козы');
+    expect(cnPlusVals.cn.nextYearText.length).toBeGreaterThan(40);
+    expect(cnPlusVals.cn.nextYearOpen).toBe(true);
+    expect(cnPlusVals.cn.nextYearLocked).toBe(false);
+    expect(typeof cnPlusVals.cn.jumpMine).toBe('function');
+    cnPlusVals.cn.jumpMine();
+    const cnAfterJump = cnPlusInst.renderVals();
+    expect(cnAfterJump.cn.mine).toBe(true);
+    // Default homeNov preview persona is Dariya (1994); jumpMine navigates to that user's birth year
+    expect(cnAfterJump.cn.browseYear).toBe(1994);
+
+    const cnFreeInst = new Component({ account: 'free', vr: 'navN4', homeNov: 'true' });
+    cnFreeInst.setState({ navHub: null, screen: 'signs', signsMode: 'cn' });
+    const cnFreeVals = cnFreeInst.renderVals();
+    expect(cnFreeVals.cn.browseYear).toBe(mskYear);
+    expect(cnFreeVals.cn.nextYearOpen).toBe(false);
+    expect(cnFreeVals.cn.nextYearLocked).toBe(true);
+    expect(cnFreeVals.cn.nextYearPreview).toContain('Огненной Козы');
+    cnFreeVals.cn.nextYearUnlock();
+    expect(cnFreeInst.renderVals().show.plus).toBe(true);
+
+    expect(CHINESE_PROFILES).toHaveLength(12);
+    for (const profile of CHINESE_PROFILES) {
+      expect(profile.year2027.trim().length).toBeGreaterThan(40);
+      expect(profile.year2027).not.toContain('\u2014');
+    }
+
+    // 6. Stories renamed (Рассказы), modes: [], 3 episodes per story, switching episodes resets scroll & updates story.episode
+    const storyInst = new Component({ account: 'plus', vr: 'navN4', homeNov: 'true' });
+    storyInst.setState({ navHub: null, screen: 'story', storyId: 'quiet', storyEp: 0 });
+    const stVals0 = storyInst.renderVals();
+    expect(stVals0.bar.title).toBe('Рассказы');
+    expect(stVals0.story.modes).toEqual([]);
+    expect(stVals0.story.listen).toBe(false);
+    expect(stVals0.story.read).toBe(true);
+
+    for (const storyId of ['quiet', 'stair', 'polyn']) {
+      storyInst.setState({ screen: 'story', storyId, storyEp: 0 });
+      const sv = storyInst.renderVals().story;
+      expect(sv.episodes).toHaveLength(3);
+      expect(sv.modes).toEqual([]);
+    }
+    storyInst.setState({ screen: 'story', storyId: 'quiet', storyEp: 0 });
+    const ep1Title = storyInst.renderVals().story.episode;
+    storyInst.scroller = { scrollTop: 420 };
+    storyInst.renderVals().story.episodes[1].pick();
+    expect(storyInst.scroller.scrollTop).toBe(0);
+    const ep2Title = storyInst.renderVals().story.episode;
+    expect(ep2Title).not.toBe(ep1Title);
+    expect(ep2Title).toContain('Серия 2');
+    storyInst.scroller.scrollTop = 260;
+    storyInst.renderVals().story.goNext();
+    expect(storyInst.scroller.scrollTop).toBe(0);
+    expect(storyInst.renderVals().story.episode).toContain('Серия 3');
+
+    // 7. Day Card & Day Rune rewritten texts (no "зависшее дело", no "20 минут", no "Разложить три руны" in dayRune popup)
+    for (const banned of ['зависшее дело', '20 минут']) {
+      expect(tarotRaw.toLowerCase()).not.toContain(banned);
+      expect(runesRaw.toLowerCase()).not.toContain(banned);
+    }
+    for (const card of TAROT_CARDS) {
+      const joined = `${card.keyword} ${card.day} ${card.advice}`.toLowerCase();
+      expect(joined).not.toContain('зависшее дело');
+      expect(joined).not.toContain('20 минут');
+    }
+    baseInst.setState({ popup: 'dayRune' });
+    const runePop = baseInst.renderVals().pop;
+    expect(runePop.on).toBe(true);
+    expect(runePop.buttons.map((b: { label: string }) => b.label)).toEqual(['Понятно']);
+    expect(runePop.buttons.some((b: { label: string }) => b.label.includes('Разложить три руны'))).toBe(false);
+    expect(`${runePop.text} ${runePop.tipText}`.toLowerCase()).not.toContain('зависшее дело');
+    expect(`${runePop.text} ${runePop.tipText}`.toLowerCase()).not.toContain('20 минут');
+
+    // 8. aboutNebo without fake support@tvoi-goroskop.ru
+    baseInst.setState({ popup: 'aboutNebo' });
+    const aboutPop = baseInst.renderVals().pop;
+    expect(aboutPop.on).toBe(true);
+    expect(aboutPop.text).not.toContain('support@tvoi-goroskop.ru');
+    expect(JSON.stringify(aboutPop)).not.toContain('support@tvoi-goroskop.ru');
+    expect(logicRaw).not.toContain('support@tvoi-goroskop.ru');
+    expect(tplRaw).not.toContain('support@tvoi-goroskop.ru');
+
+    // 9. 3 Feed variants (v1, v2, v3) and 3 Magic Horoscope hero variants (h1, h2, h3) passed through n.feedStyle and n.heroStyle
+    expect(baseVals.n.feedStyle).toBe('default');
+    expect(baseVals.n.heroStyle).toBe('default');
+    for (const feedStyle of ['v1', 'v2', 'v3'] as const) {
+      const fInst = new Component({ account: 'free', vr: 'navN4', homeNov: 'true', nextPage: 'home', feedStyle });
+      expect(fInst.renderVals().n.feedStyle).toBe(feedStyle);
+      expect(cssRaw).toContain(`data-feed-style=${feedStyle}`);
+    }
+    for (const heroStyle of ['h1', 'h2', 'h3'] as const) {
+      const hInst = new Component({ account: 'free', vr: 'navN4', homeNov: 'true', nextPage: 'home', heroStyle });
+      expect(hInst.renderVals().n.heroStyle).toBe(heroStyle);
+      expect(cssRaw).toContain(`data-hero-style=${heroStyle}`);
+    }
+    expect(tplRaw).toContain('n.feedStyle');
+    expect(tplRaw).toContain('n.heroStyle');
   });
 });
