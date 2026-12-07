@@ -1,6 +1,6 @@
 import { getNeboCoreVoice } from '../core';
 
-export const PERSONAL_FORECAST_CONTRACT_VERSION = 'personal-forecast-v19';
+export const PERSONAL_FORECAST_CONTRACT_VERSION = 'personal-forecast-v20';
 
 export function getPersonalForecastSystemPrompt(
   language: 'ru' | 'en' = 'ru',

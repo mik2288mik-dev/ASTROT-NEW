@@ -106,7 +106,8 @@ fs.rmSync(path.join(outputDirectory, 'assets', 'video-posters'), { recursive: tr
 const canvasAssetsOutput = path.join(outputDirectory, 'canvas-assets');
 if (fs.existsSync(canvasAssetsOutput)) {
   for (const entry of fs.readdirSync(canvasAssetsOutput, { withFileTypes: true })) {
-    if (entry.isFile() && /\.(?:webm|mp4)$/i.test(entry.name)) {
+    // Keep the 6 small Rest/Breath .mp4 loops + rest-bubbles.webm locally so Android WebView plays them offline without 404.
+    if (entry.isFile() && /\.webm$/i.test(entry.name) && entry.name !== 'rest-bubbles.webm') {
       fs.rmSync(path.join(canvasAssetsOutput, entry.name), { force: true });
     }
   }
