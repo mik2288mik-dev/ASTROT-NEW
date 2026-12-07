@@ -23,7 +23,7 @@ const nextConfig = {
   output: isMobileBuild ? 'export' : 'standalone',
   // Нативные/серверные пакеты не бандлим в серверный билд (в т.ч. instrumentation),
   // иначе webpack пытается разрешить нативный .node и падает.
-  serverExternalPackages: isMobileBuild ? [] : ['swisseph-v2', 'pg', 'pg-native', 'tz-lookup'],
+  serverExternalPackages: ['swisseph-v2', 'pg', 'pg-native', 'tz-lookup'],
   // Server Docker images copy ./ephe explicitly to /app/ephe. Do not attach
   // the same ephemeris tree to every API route during Next output tracing.
   images: {
@@ -40,7 +40,7 @@ const nextConfig = {
   webpack: (config, { isServer, webpack }) => {
     if (isMobileBuild) {
       config.plugins.push(new webpack.IgnorePlugin({
-        resourceRegExp: /^\.\/lib\/(notificationScheduler|natalReading\/preparation|sleepStoryPrewarm|sleepStoriesWeekly|horoscope\/signMonthScheduler)$/,
+        resourceRegExp: /^\.\/lib\/(notificationScheduler|natalReading\/preparation|sleepStoryPrewarm|sleepStoriesWeekly|horoscope\/signMonthScheduler|neboFeedEditor)$/,
       }));
     }
     if (excludesTelegramStars) {
