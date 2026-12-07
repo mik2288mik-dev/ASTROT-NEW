@@ -55,7 +55,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         action: body.hidden ? 'content_reverted' : 'content_published',
         entityType: 'nebo_feed',
         entityId: saved.id,
-        details: { dateKey: saved.dateKey, title: saved.title, hidden: Boolean(body.hidden) },
       }).catch(() => undefined);
       return res.status(200).json({ ok: true, post: saved });
     }
