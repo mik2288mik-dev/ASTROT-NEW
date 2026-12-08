@@ -375,9 +375,11 @@ export async function generatePersonalForecastPackage(
   if (toneCodes.length) {
     const retryReason = toneCodes.some((code) => code === 'ASTROLOGY_JARGON' || code === 'ASTROLOGY_TERMS')
       ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:ASTROLOGY_JARGON'
-      : toneCodes.some((code) => code === 'COACHING_CLICHE' || code === 'FILLER_WATER')
-        ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:COACHING_OR_FILLER'
-        : 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:NEGATIVE';
+      : toneCodes.some((code) => code === 'MORBID_OR_ACCOUNTING')
+        ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:ACCOUNTING_OR_MORBID'
+        : toneCodes.some((code) => code === 'COACHING_CLICHE' || code === 'FILLER_WATER')
+          ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:COACHING_OR_FILLER'
+          : 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:NEGATIVE';
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const rewritten = await Promise.race([
@@ -387,7 +389,7 @@ export async function generatePersonalForecastPackage(
           toneRewriteAttempted: true,
         }),
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error('PERSONAL_FORECAST_TONE_REWRITE_TIMEOUT')), 6_000);
+          timer = setTimeout(() => reject(new Error('PERSONAL_FORECAST_TONE_REWRITE_TIMEOUT')), 25_000);
         }),
       ]);
       if (!dayVisibleToneCodes(rewritten).length) {

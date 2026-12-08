@@ -49,7 +49,7 @@ it('does not wait indefinitely for an improvement request', async () => {
   try {
     writer.mockResolvedValueOnce(writerResponse(negativeDay)).mockImplementationOnce(() => new Promise(() => {}));
     const pending = generatePersonalForecastPackage(dailyInput);
-    await jest.advanceTimersByTimeAsync(6_000);
+    await jest.advanceTimersByTimeAsync(25_000);
     const result = await pending;
     expect(result.overview.text).toContain(negativeDay.body);
   } finally {
@@ -111,7 +111,7 @@ it.each([
   'Появится возможность встретиться с друзьями.',
   'Сегодня интерес к музыке вырастет.',
   'Сегодня можно спокойно провести день в своём темпе.',
-  'Не спеши — музыка подождёт.',
+  'Не спеши - музыка подождёт.',
   'Спокойный ритм песни делает её похожей на колыбельную.',
   'Не торопись раскрывать сюрприз: так шутка получится смешнее.',
 ])('accepts ordinary Russian wording in the forecast body: %s', async (body) => {
