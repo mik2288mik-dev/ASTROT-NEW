@@ -1346,7 +1346,7 @@ export default function CanvasApp() {
           coverObjectPosition,
         };
       };
-      let today: Record<string, unknown> = { dateLine: canvasDateLine(), ...defaultTodayCover(getMoscowTodayKey()), ...fallbackDayDosDonts(getMoscowTodayKey()) };
+      let today: Record<string, unknown> = { dateLine: canvasDateLine(), loading: true };
       let requestedDay = '';
       let moon: Record<string, string> | undefined;
       let mood: CanvasRealData['mood'];
