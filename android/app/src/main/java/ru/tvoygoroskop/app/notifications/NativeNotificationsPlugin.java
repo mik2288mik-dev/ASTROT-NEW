@@ -1,4 +1,4 @@
-package ru.tvoygoroskop.app.notifications;
+﻿package ru.tvoygoroskop.app.notifications;
 
 import android.Manifest;
 import android.app.Activity;
@@ -64,6 +64,37 @@ public class NativeNotificationsPlugin extends Plugin {
         resolvePermission(call);
     }
 
+    /** Shows one notification right now so the person can see that Android really delivers NEBO messages. */
+    @PluginMethod
+    public void sendTest(PluginCall call) {
+        boolean shown = NeboNotificationReceiver.showTest(getContext());
+        resolveStatus(call, shown ? "sent" : "blocked");
+    }
+
+    /** Opens the screen where Xiaomi, Huawei and similar phones allow background start (autostart / battery). */
+    @PluginMethod
+    public void openBackgroundSettings(PluginCall call) {
+        Context context = getContext();
+        Intent[] candidates = new Intent[] {
+            new Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+            new Intent().setClassName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+            new Intent().setClassName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
+            new Intent().setClassName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
+            new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+            new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).setData(Uri.parse("package:" + context.getPackageName())),
+        };
+        for (Intent intent : candidates) {
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(intent);
+                resolveStatus(call, "opened");
+                return;
+            } catch (RuntimeException ignored) {
+                // Try the next vendor screen.
+            }
+        }
+        resolveStatus(call, "unavailable");
+    }
     @PluginMethod
     public void openSettings(PluginCall call) {
         try {

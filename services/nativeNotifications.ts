@@ -21,6 +21,8 @@ interface NotificationBridge {
   getPermissionState(): Promise<{ display: Permission }>;
   requestDisplayPermission(): Promise<{ display: Permission }>;
   openSettings(): Promise<{ status: string }>;
+  sendTest(): Promise<{ status: string }>;
+  openBackgroundSettings(): Promise<{ status: string }>;
   configure(input: NativeNotificationSettings & { accountId: string; readDate: string; quietStart: string; quietEnd: string }): Promise<{ status: string }>;
   schedule(input: { notifications: NativeNotificationPlan[] }): Promise<{ status: string }>;
   configureInbox(input: { baseUrl: string; token: string; cursor: number }): Promise<{ status: string }>;
@@ -319,6 +321,14 @@ export function noteNativeStoryRead(accountId: string, id: string, number: numbe
   void enqueue(() => sync(version)).catch(() => undefined);
 }
 
+export async function sendNativeTestNotification(): Promise<boolean> {
+  if (!nativeNotificationsAvailable()) return false;
+  try { return (await Native.sendTest()).status === 'sent'; } catch { return false; }
+}
+export async function openNativeBackgroundSettings(): Promise<boolean> {
+  if (!nativeNotificationsAvailable()) return false;
+  try { return (await Native.openBackgroundSettings()).status === 'opened'; } catch { return false; }
+}
 export async function openNativeNotificationSettings(): Promise<void> {
   if (!nativeNotificationsAvailable() || (await Native.openSettings()).status !== 'opened') throw new Error('unavailable');
 }

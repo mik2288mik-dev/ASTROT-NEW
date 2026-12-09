@@ -1,4 +1,4 @@
-package ru.tvoygoroskop.app.notifications;
+﻿package ru.tvoygoroskop.app.notifications;
 
 import android.Manifest;
 import android.app.AlarmManager;
@@ -390,6 +390,12 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
         prefs.edit().putString("lastSentDate", today).putInt("sentCount", sentToday + 1).putLong("lastSentAt", now).commit();
     }
 
+    static boolean showTest(Context context) {
+        if (!canDisplay(context)) return false;
+        return show(context, CHANNEL_ID, 62999, "Проверка пуша NEBO",
+            "Если ты это видишь, уведомления работают. Утром пришлём прогноз на день.", "today",
+            preferences(context).getString("accountId", ""), new Bundle(), 10L * 60 * 1000);
+    }
     private static boolean show(Context context, String channelId, int id, String title, String body, String route,
                                 String accountId, Bundle metadata, long timeoutMs) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
