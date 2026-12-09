@@ -161,7 +161,7 @@ export function planNativeNotifications(input: {
       result.push({
         id: 700000 + (number % 10000) * 3 + slots.length,
         title: candidate.copy.title, body: candidate.copy.body, route: candidate.copy.route,
-        at: at.getTime(), expiresAt: Math.min(at.getTime() + (candidate.kind === 'daily' ? 2 * HOUR : HOUR), closeOfDay),
+        at: at.getTime(), expiresAt: Math.min(at.getTime() + (candidate.kind === 'daily' ? 6 * HOUR : HOUR), closeOfDay),
         accountId: input.accountId, kind: candidate.kind, dayKey,
         ...(candidate.lastVisitDay && { lastVisitDay: candidate.lastVisitDay }),
       });

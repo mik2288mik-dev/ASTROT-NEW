@@ -44,6 +44,8 @@ import { requestRuStorePayment } from '../../services/rustorePayService';
 import {
   offerNativeNotificationsOnce,
   openNativeNotificationSettings,
+  openNativeBackgroundSettings,
+  sendNativeTestNotification,
   notifyNativeResultReady,
   getNativeNotificationSettings,
   saveNativeNotificationSettings,
@@ -1180,6 +1182,14 @@ export default function CanvasApp() {
         }
         refreshNotif();
       };
+      const testPush = async (app: CanvasInstance) => {
+        const ok = await sendNativeTestNotification();
+        app.toast(ok ? 'Тестовый пуш отправлен. Смотри шторку уведомлений.' : 'Android не показал пуш. Включи уведомления NEBO в настройках телефона.');
+      };
+      const openBackground = async (app: CanvasInstance) => {
+        const ok = await openNativeBackgroundSettings();
+        if (!ok) app.toast('Открой настройки телефона: Приложения, NEBO, Автозапуск и Батарея без ограничений.');
+      };
       const refreshNotifOnReturn = () => { if (document.visibilityState === 'visible') refreshNotif(); };
       document.addEventListener('visibilitychange', refreshNotifOnReturn);
       notifyCleanup.push(() => document.removeEventListener('visibilitychange', refreshNotifOnReturn));
@@ -1304,6 +1314,8 @@ export default function CanvasApp() {
           redeem={real ? redeem : undefined}
           restorePurchases={real ? restorePurchases : undefined}
           saveNotif={real ? saveNotif : undefined}
+          testPush={real ? testPush : undefined}
+          openBackground={real ? openBackground : undefined}
           oracle={real ? oracle : undefined}
           friendMessages={real ? friendMessages : undefined}
           friendSend={real ? friendSend : undefined}
@@ -1388,16 +1400,33 @@ export default function CanvasApp() {
           const periodKey = getPersonalForecastPeriodKey('day');
           if (requestedDay === periodKey) return;
           requestedDay = periodKey;
-          today = { dateLine: canvasDateLine(), ...defaultTodayCover(periodKey || getMoscowTodayKey()), ...fallbackDayDosDonts(periodKey || getMoscowTodayKey()) };
+          today = { dateLine: canvasDateLine(), loading: true };
           renderNow();
-          void loadPersonalForecast({ profile: loaded.profile, period: 'day', periodKey })
-            .then((result) => {
-              if (cancelled || requestedDay !== periodKey) return;
-              today = buildCanvasToday(result.forecast);
-              renderNow();
-              notifyNativeResultReady(String(loaded.profile.id), 'today', result.forecast.periodKey, false, result.forecast);
-            })
-            .catch(() => { if (requestedDay === periodKey) requestedDay = ''; });
+          let attempt = 0;
+          const explain = (error: unknown): string => {
+            const status = Number((error as { status?: number })?.status) || 0;
+            if (status === 401 || status === 403) return 'Нужно войти в аккаунт заново.';
+            if (status === 429) return 'Сервер сейчас занят, пробуем ещё раз.';
+            if (!status) return 'Нет связи с интернетом. Подключимся сами, как только появится сеть.';
+            return 'Составляем твой гороскоп. Это занимает чуть больше времени, чем обычно.';
+          };
+          const load = () => {
+            void loadPersonalForecast({ profile: loaded.profile, period: 'day', periodKey })
+              .then((result) => {
+                if (cancelled || requestedDay !== periodKey) return;
+                today = buildCanvasToday(result.forecast);
+                renderNow();
+                notifyNativeResultReady(String(loaded.profile.id), 'today', result.forecast.periodKey, false, result.forecast);
+              })
+              .catch((error) => {
+                if (cancelled || requestedDay !== periodKey) return;
+                attempt += 1;
+                today = { dateLine: canvasDateLine(), loading: true, loadNote: explain(error) };
+                renderNow();
+                window.setTimeout(() => { if (!cancelled && requestedDay === periodKey) load(); }, Math.min(30000, 4000 * attempt));
+              });
+          };
+          load();
         };
         startNotifications(loaded.profile, refreshNotif, (route, app) => {
           if (route === 'today') {
