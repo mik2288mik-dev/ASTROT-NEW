@@ -1,4 +1,4 @@
-﻿jest.mock('../services/apiClient', () => ({ apiFetch: jest.fn() }));
+jest.mock('../services/apiClient', () => ({ apiFetch: jest.fn() }));
 jest.mock('../services/sessionService', () => ({ getTelegramInitDataHeaders: () => ({}) }));
 
 import { apiFetch } from '../services/apiClient';
