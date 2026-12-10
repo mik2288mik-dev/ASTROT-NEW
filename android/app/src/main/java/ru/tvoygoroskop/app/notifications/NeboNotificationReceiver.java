@@ -1,4 +1,4 @@
-﻿package ru.tvoygoroskop.app.notifications;
+package ru.tvoygoroskop.app.notifications;
 
 import android.Manifest;
 import android.app.AlarmManager;
