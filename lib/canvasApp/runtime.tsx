@@ -1,4 +1,6 @@
 import React from 'react';
+import { PersonalPeriods } from '../../components/canvasApp/PersonalPeriods';
+import { HomeBanner } from '../../components/canvasApp/HomeBanner';
 import { apiUrl } from '../../services/apiClient';
 import template from './template.json';
 import { withoutLongDash } from '../voice/punctuation';
@@ -6,6 +8,7 @@ import { withoutLongDash } from '../voice/punctuation';
 const REMOTE_MEDIA_PREFIXES = [
   '/video/library/',
   '/assets/nebo-feed/',
+  '/assets/forecast-covers/',
   '/assets/stories/scenes/',
   '/banners/',
   '/natal-art/',
@@ -116,6 +119,11 @@ function renderNode(node: TreeNode, scope: Scope, key: number): React.ReactNode 
     return withoutLongDash(text);
   }
   const [tag, attrs, children] = node;
+  if (tag === 'nebo-periods') return <PersonalPeriods key={key} {...scope.personalPeriods as React.ComponentProps<typeof PersonalPeriods>} />;
+  if (tag === 'nebo-home-banner') {
+    const banner = scope.homeBanner as React.ComponentProps<typeof HomeBanner> | null;
+    return banner ? <HomeBanner key={key + ':' + banner.userId + ':' + banner.premium} {...banner} /> : null;
+  }
   if (tag === 'sc-if') {
     const raw = String(attrs.value ?? '');
     const whole = raw.match(WHOLE_HOLE);

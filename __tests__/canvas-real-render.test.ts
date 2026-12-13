@@ -134,6 +134,48 @@ describe('CanvasApp real-account render smoke', () => {
     }
   });
 
+  test('calendar buttons follow the chosen home button and banners open the correct periods', () => {
+    const Component = loadCanvasComponent();
+    const inst = new Component({ start: 'today', account: 'plus', vr: 'navN4', homeNov: 'true',
+      forecastCover: 'photo', nextPage: 'home', localCalendar: true });
+    const backgrounds = new Set<string>();
+    for (const style of ['night', 'flow', 'ink', 'ultra', 'violet', 'gold', 'tint', 'light']) {
+      inst.state.btnStyle = style;
+      const view = inst.renderVals();
+      expect(view.personalPeriods.ctaTheme).toBe(view.ctaTheme);
+      backgrounds.add(view.ctaTheme.cta);
+    }
+    expect(backgrounds.size).toBe(8);
+    for (const target of ['week', 'month']) {
+      inst.renderVals().homeBanner.navigate(target);
+      expect(inst.state).toMatchObject({ screen: 'today', period: target });
+    }
+  });
+
+  test.each([
+    ['plus', false, 12], ['free', false, 2], ['free', true, 12],
+  ] as const)('the banner uses the existing year screen and rights for %s / purchase %s', (account, yearAhead, count) => {
+    const Component = loadCanvasComponent();
+    const monthRows = (start: string) => Array.from({ length: 12 }, (_, i) =>
+      [start + ' ' + (i + 1), 'Заголовок', 'Описание', 'good']);
+    const forCalendarYear = jest.fn(() => ({ rows: monthRows('2027'), best: [['Дела', 'март']] }));
+    const inst = new Component({ start: 'today', account, vr: 'navN4', homeNov: 'true', nextPage: 'home',
+      real: { account, yearAhead, me: { name: 'Михаил', nat: [], chartMissing: false }, people: [], purchases: [], friends: [],
+        year: { rows: monthRows('Каталог'), best: [], forCalendarYear } } });
+    inst.renderVals().homeBanner.navigate('year2027');
+    const view = inst.renderVals();
+    expect(view.show.year).toBe(true);
+    expect(forCalendarYear).toHaveBeenCalledWith(2027);
+    expect(view.year.visibleRows).toHaveLength(count);
+    expect(view.year.visibleRows[0].month).toBe('2027 1');
+    expect(view.year.best[0]).toMatchObject({ k: 'Дела', v: 'март' });
+    expect(view.year.locked).toBe(count === 2);
+    inst.nextBack();
+    expect(inst.state.screen).toBe('today');
+    inst.renderVals().yearCard.open();
+    expect(inst.renderVals().year.visibleRows[0].month).toBe('Каталог 1');
+  });
+
   test('uses real current Moscow date for cover badge, fills daily yes/no, and publishes feed comments through the server', async () => {
     const Component = loadCanvasComponent();
     const shared: Array<{ title: string; text: string }> = [];

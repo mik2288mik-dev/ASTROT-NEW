@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, ImageIcon, Plus, RefreshCw } from 'lucide-react';
 import { admin2, type AdminCmsDetail, type AdminCmsRow, type AdminMe } from '../../../services/admin2Service';
-import { HOME_CARD_INTERNAL_TARGETS, parseHomeCard, safeHomeCardUrl, type HomeCard, type HomeCardInternalTarget } from '../../../lib/homeCards';
+import { HomeBannerCard } from '../../canvasApp/HomeBannerCard';
+import { homeBannerPresets } from '../../../lib/homeBannerPresets';
+import { HOME_BANNER_TARGETS, HOME_CARD_INTERNAL_TARGETS, parseHomeCard, safeHomeCardUrl, type HomeCard, type HomeCardInternalTarget } from '../../../lib/homeCards';
 import { invalidateHomeCards } from '../../../services/homeCardsService';
 import styles from '../../../styles/admin/HomeCardsEditor.module.css';
 
-const TARGET_LABELS: Record<HomeCardInternalTarget, string> = { today: 'Сегодня', zodiac: 'Гороскоп', natal: 'Натальная карта', compatibility: 'Совместимость', matrix: 'Матрица судьбы', saved: 'Сохранённое', premium: 'Premium', encyclopedia: 'Энциклопедия', settings: 'Настройки', support: 'Поддержка' };
+const TARGET_LABELS: Record<HomeCardInternalTarget, string> = { today: 'Сегодня', week: 'Неделя', month: 'Месяц', year2027: 'Год вперёд · 2027', zodiac: 'Гороскоп', natal: 'Натальная карта', compatibility: 'Совместимость', matrix: 'Матрица судьбы', saved: 'Сохранённое', premium: 'Premium', encyclopedia: 'Энциклопедия', settings: 'Настройки', support: 'Поддержка' };
 const IMAGES = [
   { label: 'Солнце', url: '/assets/nebo-refined/today.png' },
   { label: 'Натальная карта', url: '/assets/nebo-refined/natal-chart.png' },
@@ -41,6 +43,15 @@ export default function HomeCardsEditor({ me }: { me: AdminMe }) {
   const editorHeading = useRef<HTMLHeadingElement>(null);
   const dirty = JSON.stringify(form) !== savedBody || (selected ? locale !== selected.locale : locale !== 'ru');
   const update = <K extends keyof HomeCard>(key: K, value: HomeCard[K]) => setForm((current) => ({ ...current, [key]: value }));
+  const targets = form.layout === 'banner' ? HOME_BANNER_TARGETS
+    : HOME_CARD_INTERNAL_TARGETS.filter(target => !['week', 'month', 'year2027'].includes(target));
+  const chooseLayout = (layout: HomeCard['layout']) => {
+    const isBanner = layout === 'banner';
+    const target = form.action.kind === 'internal' ? form.action.target : null;
+    const incompatible = target && (isBanner ? !HOME_BANNER_TARGETS.includes(target) : ['week', 'month', 'year2027'].includes(target));
+    setForm({ ...form, layout, rotationDays: isBanner ? form.rotationDays ?? 3 : undefined,
+      action: incompatible ? { kind: 'internal', target: 'natal' } : form.action });
+  };
   const reloadList = async () => { setRows((await admin2.listCms('home_card')).items.filter((row) => row.type === 'home_card')); };
   useEffect(() => {
     let active = true;
@@ -111,7 +122,7 @@ export default function HomeCardsEditor({ me }: { me: AdminMe }) {
   const previewImage = (() => { try { return form.imageUrl ? safeHomeCardUrl(form.imageUrl, true) : undefined; } catch { return undefined; } })();
 
   return <section className={`admin2-card ${styles.root}`} aria-labelledby="home-cards-heading">
-    <div className={styles.heading}><div><h2 id="home-cards-heading">Карточки на главной</h2><p>Анонсы, предложения и быстрые переходы для твоих пользователей.</p></div>
+    <div className={styles.heading}><div><h2 id="home-cards-heading">Карточки на главной</h2><p>Баннеры перед лентой NEBO, анонсы и быстрые переходы.</p></div>
       <div className={styles.actions}><button className="admin2-button--secondary" type="button" disabled={busy} aria-label="Обновить список карточек" onClick={() => { setError(''); void reloadList().catch(() => setError('Не удалось обновить список.')); }}><RefreshCw size={18} /></button>
         {canEdit && <button className="admin2-button--primary" type="button" disabled={busy} onClick={() => choose('new')}><Plus size={18} /> Новая карточка</button>}</div></div>
     {error && <p className="admin2-error" role="alert">{error}</p>}
@@ -126,16 +137,27 @@ export default function HomeCardsEditor({ me }: { me: AdminMe }) {
         <div className={styles.editLayout}>
           <form onSubmit={(event) => { event.preventDefault(); void save(false); }}>
             <fieldset disabled={!canEdit || busy} className={styles.fields}>
-              <label>Заголовок<input className="admin2-input" value={form.title} maxLength={80} required onChange={(event) => update('title', event.target.value)} placeholder="Например, твоя натальная карта" /></label>
-              <label>Подпись<textarea className="admin2-input" value={form.caption} maxLength={220} rows={3} onChange={(event) => update('caption', event.target.value)} placeholder="Что пользователь найдёт внутри" /></label>
-              <div className={styles.pair}><label>Вид<select className="admin2-input" value={form.layout} onChange={(event) => update('layout', event.target.value as HomeCard['layout'])}><option value="popout">Объёмная картинка</option><option value="cover">Картинка справа</option><option value="compact">Компактная</option></select></label><label>Цвет<select className="admin2-input" value={form.tone} onChange={(event) => update('tone', event.target.value as HomeCard['tone'])}>{TONES.map((tone) => <option value={tone.value} key={tone.value}>{tone.label}</option>)}</select></label></div>
+              <div><span className={styles.label}>Готовые баннеры для главной</span>
+                <div className={styles.actions}>{homeBannerPresets.map(preset =>
+                  <button type="button" className="admin2-button--secondary" key={preset.title}
+                    onClick={() => setForm({ ...preset, audience: form.audience, startsAt: form.startsAt, endsAt: form.endsAt })}>{preset.title}</button>)}</div>
+                <small>Выбери заготовку и отредактируй её. Расписание и аудитория сохранятся.</small>
+              </div>
+              <label>Заголовок<input className="admin2-input" value={form.title} maxLength={form.layout === 'banner' ? 45 : 80} required onChange={(event) => update('title', event.target.value)} placeholder="Например, твоя натальная карта" /></label>
+              <label>Подпись<textarea className="admin2-input" value={form.caption} maxLength={form.layout === 'banner' ? 52 : 220} rows={3} onChange={(event) => update('caption', event.target.value)} placeholder="Что пользователь найдёт внутри" /></label>
+              <div className={styles.pair}><label>Вид<select className="admin2-input" value={form.layout} onChange={(event) => chooseLayout(event.target.value as HomeCard['layout'])}><option value="banner">Баннер перед лентой</option><option value="popout">Объёмная картинка</option><option value="cover">Картинка справа</option><option value="compact">Компактная</option></select></label><label>Цвет<select className="admin2-input" value={form.tone} onChange={(event) => update('tone', event.target.value as HomeCard['tone'])}>{TONES.map((tone) => <option value={tone.value} key={tone.value}>{tone.label}</option>)}</select></label></div>
+              {form.layout === 'banner' && <label>Сколько дней подряд показывать
+                <input className="admin2-input" type="number" min={1} max={30} required step={1} value={form.rotationDays ?? ''}
+                  onChange={event => update('rotationDays', event.target.value ? Number(event.target.value) : undefined)} />
+                <small>На главной один баннер. После него покажем следующий по порядку, затем вернёмся к первому. Смена в полночь по Москве. Чтобы задать первый день цикла, укажи начало показа у первого баннера.</small>
+              </label>}
               <div><span className={styles.label}>Готовые картинки</span><div className={styles.imageChoices}>{IMAGES.map((image) => <button type="button" key={image.url} aria-pressed={form.imageUrl === image.url} onClick={() => update('imageUrl', image.url)}><img src={image.url} alt="" /><span>{image.label}</span></button>)}</div></div>
               <label>Адрес картинки<input className="admin2-input" value={form.imageUrl || ''} maxLength={2048} onChange={(event) => update('imageUrl', event.target.value)} placeholder="https://… или /assets/…" /><small>Выбери готовую или вставь HTTPS-ссылку на свою. В компактной карточке картинка необязательна.</small></label>
               <div className={styles.pair}><label>Переход<select className="admin2-input" value={form.action.kind} onChange={(event) => update('action', event.target.value === 'internal' ? { kind: 'internal', target: 'natal' } : { kind: 'external', url: '' })}><option value="internal">Раздел приложения</option><option value="external">Внешняя ссылка</option></select></label>
-                {form.action.kind === 'internal' ? <label>Раздел<select className="admin2-input" value={form.action.target} onChange={(event) => update('action', { kind: 'internal', target: event.target.value as HomeCardInternalTarget })}>{HOME_CARD_INTERNAL_TARGETS.map((target) => <option key={target} value={target}>{TARGET_LABELS[target]}</option>)}</select></label> : <label>HTTPS-ссылка<input className="admin2-input" value={form.action.url} required placeholder="https://…" maxLength={2048} onChange={(event) => update('action', { kind: 'external', url: event.target.value })} /></label>}</div>
-              <div className={styles.pair}><label>Кому показывать<select className="admin2-input" value={form.audience} onChange={(event) => update('audience', event.target.value as HomeCard['audience'])}><option value="all">Всем</option><option value="free">Без Premium</option><option value="premium">С Premium</option></select></label><label>Порядок<input className="admin2-input" type="number" min={0} max={9999} step={1} value={form.order} onChange={(event) => update('order', event.target.value === '' ? 0 : Number(event.target.value))} /><small>Меньшее число, ближе к началу.</small></label></div>
+                {form.action.kind === 'internal' ? <label>Раздел<select className="admin2-input" value={form.action.target} onChange={(event) => update('action', { kind: 'internal', target: event.target.value as HomeCardInternalTarget })}>{targets.map((target) => <option key={target} value={target}>{TARGET_LABELS[target]}</option>)}</select></label> : <label>HTTPS-ссылка<input className="admin2-input" value={form.action.url} required placeholder="https://…" maxLength={2048} onChange={(event) => update('action', { kind: 'external', url: event.target.value })} /></label>}</div>
+              <div className={styles.pair}><label>Кому показывать<select className="admin2-input" value={form.audience} onChange={(event) => update('audience', event.target.value as HomeCard['audience'])}><option value="all">Всем</option><option value="free">Без Premium</option><option value="premium">С Premium</option></select></label><label>Порядок<input className="admin2-input" type="number" min={0} max={9999} step={1} value={form.order} onChange={(event) => update('order', event.target.value === '' ? 0 : Number(event.target.value))} /><small>Сначала показываем карточки с меньшим номером.</small></label></div>
               <div className={styles.pair}><label>Начало показа<input className="admin2-input" type="datetime-local" value={toLocalDate(form.startsAt)} onChange={(event) => update('startsAt', fromLocalDate(event.target.value))} /></label><label>Конец показа<input className="admin2-input" type="datetime-local" value={toLocalDate(form.endsAt)} onChange={(event) => update('endsAt', fromLocalDate(event.target.value))} /></label></div>
-              <p className={styles.hint}>Даты указаны в часовом поясе твоего устройства. Пустое начало, сразу после публикации, пустой конец, без срока.</p>
+              <p className={styles.hint}>Даты указаны в часовом поясе твоего устройства. Без даты начала показ начнётся после публикации. Без даты окончания он будет идти, пока ты не уберёшь карточку.</p>
               <div className={styles.pair}><label>Метка<input className="admin2-input" maxLength={24} value={form.badge || ''} onChange={(event) => update('badge', event.target.value)} placeholder="Например, новое" /></label><label>Язык<select className="admin2-input" value={locale} disabled={!!selected} onChange={(event) => setLocale(event.target.value as 'ru' | 'en')}><option value="ru">Русский</option><option value="en">English</option></select></label></div>
             </fieldset>
             {selected?.status === 'published' && dirty && <p className={styles.hint}>Сохранение черновика временно уберёт карточку с главной. Чтобы сразу показать изменения, выбери «Сохранить и опубликовать».</p>}
@@ -144,10 +166,11 @@ export default function HomeCardsEditor({ me }: { me: AdminMe }) {
               {canEdit && selected && selected.status !== 'archived' && <button className="admin2-button--secondary" type="button" disabled={busy || dirty} onClick={() => void archive()}>В архив</button>}</div>
           </form>
           <aside className={styles.preview} aria-label="Предпросмотр карточки"><span className={styles.label}>Так карточка будет выглядеть</span>
+            {form.layout === 'banner' ? <HomeBannerCard card={{ ...form, title: form.title || 'Заголовок', imageUrl: previewImage }}/> :
             <div className={`${styles.previewCard} ${styles[form.tone]} ${styles[form.layout]}`}>
               <div className={styles.previewCopy}>{form.badge && <span className={styles.badge}>{form.badge}</span>}<strong>{form.title || 'Заголовок карточки'}</strong>{form.caption && <p>{form.caption}</p>}<ArrowRight size={20} aria-hidden="true" /></div>
               {previewImage ? <img src={previewImage} alt="" referrerPolicy="no-referrer" /> : form.layout !== 'compact' ? <ImageIcon size={42} aria-hidden="true" /> : null}
-            </div>
+            </div>}
             <p className={styles.hint}>{form.action.kind === 'internal' ? `Откроется: ${TARGET_LABELS[form.action.target]}` : 'Ссылка откроется во внешнем браузере.'}</p>
             <p className={styles.hint}>Предпросмотр показывает оформление. Проверка дат и доступности выполняется при публикации.</p>
           </aside>

@@ -94,8 +94,9 @@ if (result.status !== 0) process.exit(result.status ?? 1);
 
 const outputDirectory = path.resolve('out');
 if (!fs.existsSync(outputDirectory)) fail('Next did not produce the static mobile output directory.');
-// Feed images use apiUrl() in native builds so they stay on the server instead of bloating the APK.
+// Feed images, forecast covers and home banners use apiUrl() in native builds so they stay on the server instead of bloating the APK.
 fs.rmSync(path.join(outputDirectory, 'assets', 'nebo-feed'), { recursive: true, force: true });
+fs.rmSync(path.join(outputDirectory, 'assets', 'forecast-covers'), { recursive: true, force: true });
 // Legacy artwork and video posters stay on the server (public/ is untouched) to keep the APK slim.
 fs.rmSync(path.join(outputDirectory, 'banners'), { recursive: true, force: true });
 fs.rmSync(path.join(outputDirectory, 'natal-art'), { recursive: true, force: true });

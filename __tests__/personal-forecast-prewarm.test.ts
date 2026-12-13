@@ -226,7 +226,7 @@ describe('personal forecast rolling prewarm', () => {
     expect(injected.ensure).toHaveBeenCalledTimes(2);
   });
 
-  it('prepares five days before the current Premium Week and Month across a calendar boundary', () => {
+  it('keeps generic week and month readings out of the daily generation queue', () => {
     const targets = buildPersonalForecastPrewarmTargets({
       accessTier: 'premium',
       timezone: 'Europe/Moscow',
@@ -235,11 +235,9 @@ describe('personal forecast rolling prewarm', () => {
     // Later «Будущее» days are generated only when the reader asks for them.
     expect(targets.filter((target) => target.period === 'day')).toHaveLength(5);
     expect(targets.slice(0, 5).every((target) => target.period === 'day')).toBe(true);
-    expect(targets.slice(5).map((target) => target.period)).toEqual(['week', 'month']);
-    expect(targets.filter((target) => target.period === 'week').map((target) => target.periodKey))
-      .toEqual(['2026-W35']);
-    expect(targets.filter((target) => target.period === 'month').map((target) => target.periodKey))
-      .toEqual(['2026-08']);
+    expect(targets.map(target => target.periodKey)).toEqual([
+      '2026-08-28', '2026-08-29', '2026-08-30', '2026-08-31', '2026-09-01',
+    ]);
   });
 
   it('opens every day at midnight Moscow time, wherever the person was born', () => {

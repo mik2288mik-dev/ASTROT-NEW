@@ -22,6 +22,8 @@ import type { NatalUnifiedReading } from '../natalReading/unifiedReading';
 import type { PersonalForecastPackage } from '../personalForecastContract';
 import { forecastCoverObjectPosition, pickForecastCover } from '../forecastCovers';
 
+type CanvasYearView = { rows: string[][]; best: string[][] };
+
 /** The account's own data in the shape the canvas keeps for «me». */
 export type CanvasRealData = {
   account: 'free' | 'plus';
@@ -51,7 +53,7 @@ export type CanvasRealData = {
   retro?: { active: boolean; from?: string; to?: string };
   moonDays?: unknown[][];
   period?: CanvasPeriod;
-  year?: { rows: string[][]; best: string[][] };
+  year?: CanvasYearView & { forCalendarYear?: (year: number) => CanvasYearView };
   yearAhead?: boolean;
   natalFull?: boolean;
   questionCredits?: number;
@@ -239,34 +241,6 @@ export function canvasDateLine(now = new Date()): string {
   return date.charAt(0).toUpperCase() + date.slice(1);
 }
 
-const FALLBACK_YES: ReadonlyArray<readonly [string, string]> = [
-  ['Позвонить или написать человеку, по которому скучаешь', 'Порадовать себя вкусным ужином или приятной покупкой'],
-  ['Пройтись на свежем воздухе по любимому маршруту', 'Договориться о тёплой встрече на ближайшие дни'],
-  ['Выбрать то, что поднимает настроение, а не просто «надо»', 'Поделиться хорошей новостью с близкими'],
-  ['Прислушаться к первому желанию в маленьком выборе', 'Устроить уютный вечер без спешки'],
-  ['Попробовать что-то новое для удовольствия', 'Спокойно обсудить общие планы с родными'],
-  ['Сменить обстановку хотя бы на полчаса', 'Заглянуть туда, где давно хотелось побывать'],
-  ['Сказать тёплое слово тому, кто тебя выручает', 'Оставить вечер свободным для отдыха и радости'],
-];
-
-const FALLBACK_NO: ReadonlyArray<readonly [string, string]> = [
-  ['Спорить на эмоциях в переписке', 'Давать лишние обещания впопыхах'],
-  ['Торопиться с крупными тратами на эмоциях', 'Портить себе вечер чужим плохим настроением'],
-  ['Принимать важные решения на усталую голову', 'Сравнивать свою жизнь с чужой картинкой'],
-  ['Отвечать резко, не выдохнув секунду', 'Переживать из-за чужих домыслов'],
-  ['Искать подвох там, где всё складывается хорошо', 'Накручивать себя перед сном'],
-  ['Отказывать себе в отдыхе, когда силы на нуле', 'Делать выводы по одному короткому сообщению'],
-  ['Вспоминать старые обиды в разговоре', 'Взваливать на себя чужие переживания'],
-];
-
-export function fallbackDayDosDonts(dateKey: string): { yes: string[]; no: string[] } {
-  const hash = dateKey.split('').reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) >>> 0, 7);
-  return {
-    yes: [...FALLBACK_YES[hash % FALLBACK_YES.length]],
-    no: [...FALLBACK_NO[hash % FALLBACK_NO.length]],
-  };
-}
-
 export function buildCanvasToday(forecast: PersonalForecastPackage): Record<string, unknown> {
   const blocks = [forecast.overview, ...forecast.sections].filter((section) => section.status === 'ready').flatMap((section) => section.contentBlocks ?? []);
   const pick = (role: string) => [...new Set(blocks.filter((block) => block.role === role).map((block) => firstSentence(block.text)))].filter((text) => text.length > 0 && text.length <= 90).slice(0, 4);
@@ -281,7 +255,6 @@ export function buildCanvasToday(forecast: PersonalForecastPackage): Record<stri
   const coverObjectPosition = forecastCoverObjectPosition(cover);
   const derivedYes = noted(notes?.do, [...new Set([...actions.filter((section) => section.actionType !== 'stop').map((section) => firstSentence(String(section.actionText))), ...pick('action')])].slice(0, 4));
   const derivedNo = noted(notes?.dont, [...new Set([...actions.filter((section) => section.actionType === 'stop').map((section) => firstSentence(String(section.actionText))), ...pick('risk')])].slice(0, 4));
-  const fallback = fallbackDayDosDonts(dateKey);
   return {
     dateLine: canvasDateLine(),
     dayTitle: forecast.overview.title?.trim() || (forecast.overview.text.trim() ? 'Личный гороскоп' : ''),
@@ -301,8 +274,8 @@ export function buildCanvasToday(forecast: PersonalForecastPackage): Record<stri
     coverAlt: cover.altRu,
     coverObjectPosition,
     why: notes?.why.length ? notes.why.map((item) => [item.fact, item.meaning]) : (forecast.overview.explanationAnchors ?? []).slice(0, 3).map((anchor) => [anchor.conclusion, anchor.explanation]),
-    yes: derivedYes.length ? derivedYes : fallback.yes,
-    no: derivedNo.length ? derivedNo : fallback.no,
+    yes: derivedYes,
+    no: derivedNo,
   };
 }
 
@@ -732,13 +705,12 @@ const CALM_MONTH_FALLBACKS: ReadonlyArray<{ title: string; body: string; advice:
 ];
 
 /** «Год вперёд»: twelve months from the same calendar of transits to this person's chart. */
-export function buildCanvasYear(engine: typeof import('astronomy-engine'), profile: UserProfile, chart: NatalChartData | null): NonNullable<CanvasRealData['year']> {
+export function buildCanvasYear(engine: typeof import('astronomy-engine'), profile: Pick<UserProfile, 'birthTimezone'>, chart: NatalChartData | null, now = new Date()) {
   const natal = natalPointsFromChart(chart);
-  const now = new Date();
-  const rows: string[][] = [];
-  const score: Record<string, Array<[string, number]>> = { love: [], work: [], money: [], hard: [] };
-  for (let index = 0; index < 12; index += 1) {
-    const at = new Date(now.getFullYear(), now.getMonth() + index, 1);
+  // One month belongs to the chart, even when both entry points display it.
+  const readMonth = (offset: number) => {
+    const at = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+    const index = Math.abs(offset);
     const month = at.getMonth() + 1;
     const days = buildFutureMonth(engine, at.getFullYear(), month, natal, profile.birthTimezone || 'Europe/Moscow').days;
     const personal = days.flatMap((day) => day.personal);
@@ -761,18 +733,36 @@ export function buildCanvasYear(engine: typeof import('astronomy-engine'), profi
       : '';
     const fullBody = [deep.body, skyNote, keyDatesLine, deep.advice].filter(Boolean).join(' ');
     const tone = good > hard + 2 ? 'good' : hard > good + 2 ? 'hard' : good + hard === 0 ? 'calm' : 'mix';
-    rows.push([MONTH_LABEL(month, at.getFullYear()), deep.title, fullBody, tone]);
-    const label = MONTH_NOM[month - 1].toLowerCase();
-    score.love.push([label, personal.filter((event) => event.planet === 'Venus' && event.tone === 'good').length]);
-    score.work.push([label, personal.filter((event) => event.planet === 'Mars' && event.tone === 'good').length]);
-    score.money.push([label, personal.filter((event) => event.planet === 'Jupiter' && event.tone === 'good').length]);
-    score.hard.push([label, hard]);
-  }
-  const best = (list: Array<[string, number]>): string => {
-    const top = list.filter(([, value]) => value > 0).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([label]) => label);
-    return top.join(', ') || 'нет ярких месяцев';
+    return {
+      row: [MONTH_LABEL(month, at.getFullYear()), deep.title, fullBody, tone],
+      label: MONTH_NOM[month - 1].toLowerCase(),
+      love: personal.filter(event => event.planet === 'Venus' && event.tone === 'good').length,
+      work: personal.filter(event => event.planet === 'Mars' && event.tone === 'good').length,
+      money: personal.filter(event => event.planet === 'Jupiter' && event.tone === 'good').length,
+      hard,
+    };
   };
-  return { rows, best: [['Любовь', best(score.love)], ['Дела', best(score.work)], ['Деньги', best(score.money)], ['Осторожно', best(score.hard)]] };
+  const months = new Map<number, ReturnType<typeof readMonth>>();
+  const ranges = new Map<number, CanvasYearView>();
+  const range = (start: number): CanvasYearView => {
+    const cached = ranges.get(start);
+    if (cached) return cached;
+    const entries = Array.from({ length: 12 }, (_, i) => {
+      const offset = start + i;
+      if (!months.has(offset)) months.set(offset, readMonth(offset));
+      return months.get(offset)!;
+    });
+    const best = (key: 'love' | 'work' | 'money' | 'hard') => entries
+      .filter(m => m[key] > 0).sort((a, b) => b[key] - a[key]).slice(0, 2)
+      .map(m => m.label).join(', ') || 'нет ярких месяцев';
+    const result = {
+      rows: entries.map(m => m.row),
+      best: [['Любовь', best('love')], ['Дела', best('work')], ['Деньги', best('money')], ['Осторожно', best('hard')]],
+    };
+    ranges.set(start, result);
+    return result;
+  };
+  return { ...range(0), forCalendarYear: (year: number) => range((year - now.getFullYear()) * 12 - now.getMonth()) };
 }
 
 const MOOD_ASPECTS: ReadonlyArray<[number, number]> = [[0, 0.6], [60, 0.8], [90, -1], [120, 1], [180, -0.8]];
