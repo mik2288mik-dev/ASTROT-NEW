@@ -14,7 +14,70 @@ export type ForecastCover = {
   height: number;
 };
 
+const winterScenes = [
+  ['fox', 'Лиса прыгает в пушистый снег', 'лиса,снег', 'игривость,удивление'],
+  ['skates', 'Коньки на льду лесного озера', 'коньки,каток', 'радость,игривость'],
+  ['train', 'Красный поезд среди белых елей', 'путешествие,поезд', 'воодушевление,любопытство'],
+  ['cat', 'Рыжий кот смотрит на снежинки за окном', 'дом,кот', 'довольство,нежность'],
+  ['oranges', 'Мандарины на подоконнике с морозным узором', 'мандарины,дом', 'довольство,радость'],
+  ['bullfinch', 'Снегирь на ветке рябины', 'птицы,рябина', 'удивление,нежность'],
+  ['cable', 'Канатная дорога над облаками', 'горы,высота', 'воодушевление,удивление'],
+  ['bread', 'Свежая выпечка за стеклом зимней пекарни', 'выпечка,уют', 'довольство,дружелюбие'],
+  ['tracks', 'Лыжня на солнечной поляне', 'лыжи,движение', 'радость,воодушевление'],
+  ['baikal', 'Трещины во льду Байкала', 'озеро,лёд', 'удивление,любопытство'],
+  ['dog', 'Пёс бежит с варежкой по снегу', 'собака,игра', 'игривость,радость'],
+  ['concert', 'Скрипка у окна с видом на зимние крыши', 'музыка,вдохновение', 'воодушевление,нежность'],
+  ['market', 'Гирлянды над зимней ярмаркой', 'ярмарка,праздник', 'дружелюбие,радость'],
+  ['kite', 'Яркий парус на замёрзшем озере', 'парус,ветер', 'воодушевление,игривость'],
+  ['bubbles', 'Ледяные кристаллы на мыльном пузыре', 'узоры,пузырь', 'любопытство,удивление'],
+  ['book', 'Открытая книга у камина', 'чтение,отдых', 'довольство,любопытство'],
+  ['hockey', 'Шайба в полёте над уличным катком', 'хоккей,спорт', 'радость,игривость'],
+  ['aurora', 'Северное сияние над маленьким домом', 'сияние,ночь', 'удивление,воодушевление'],
+  ['pair', 'Двое под зонтом во время снегопада', 'встреча,прогулка', 'нежность,дружелюбие'],
+  ['glass', 'Ёлочная игрушка с отражением огоньков', 'ёлка,сюрприз', 'радость,удивление'],
+  ['birch', 'Берёзовая роща в инее', 'утро,деревья', 'довольство,воодушевление'],
+  ['squirrel', 'Белка держит орех в лапках', 'белка,лес', 'любопытство,игривость'],
+  ['coffee', 'Пар поднимается над кофе на зимней веранде', 'кофе,утро', 'довольство,нежность'],
+  ['harbor', 'Лодки у разноцветных домиков в зимней гавани', 'море,путешествие', 'воодушевление,любопытство'],
+  ['seals', 'Две нерпы на прозрачном льду', 'животные,озеро', 'нежность,дружелюбие'],
+  ['telescope', 'Телескоп под звёздным небом', 'звёзды,ночь', 'любопытство,удивление'],
+  ['piano', 'Клавиши пианино в зимнем свете', 'музыка,творчество', 'нежность,любопытство'],
+  ['sledge', 'Красные санки на вершине снежной горки', 'санки,игра', 'игривость,радость'],
+  ['bridge', 'Фонари на мосту через заснеженный канал', 'мост,город', 'воодушевление,нежность'],
+  ['chess', 'Деревянные шахматы на фоне снегопада', 'игра,решение', 'любопытство,игривость'],
+  ['deer', 'Олень в заснеженном ельнике', 'тишина,лес', 'удивление,довольство'],
+  ['surf', 'Морская волна разбивается о заснеженные скалы', 'вода,сила', 'воодушевление,удивление'],
+  ['paper', 'Упаковка подарка с хвойной веткой', 'подарок,забота', 'нежность,радость'],
+  ['sauna', 'Деревянная баня на заснеженном берегу', 'отдых,лес', 'довольство,нежность'],
+  ['sparks', 'Бенгальский огонь над снегом', 'салют,праздник', 'радость,удивление'],
+  ['brunch', 'Сырники с клюквой у заснеженного окна', 'завтрак,пауза', 'довольство,радость'],
+  ['curl', 'Завиток снежной дюны на ветру', 'свобода,ветер', 'воодушевление,довольство'],
+  ['boots', 'Две пары ботинок на заснеженном крыльце', 'друзья,дом', 'дружелюбие,нежность'],
+  ['whale', 'Кит под звёздами над зимним городом', 'мечты,ночь', 'удивление,воодушевление'],
+  ['library', 'Читатель в кресле у высокого окна', 'чтение,мысли', 'любопытство,довольство'],
+  ['post', 'Красный почтовый ящик под снегом', 'письмо,новость', 'удивление,дружелюбие'],
+  ['snowman', 'Снеговик в длинном шарфе', 'праздник,игра', 'игривость,радость'],
+  ['dance', 'Пара танцует на льду пруда', 'танец,любовь', 'нежность,игривость'],
+  ['hare', 'Заяц под заснеженной елью', 'тишина,лес', 'нежность,довольство'],
+  ['bus', 'Автобус в горах на рассвете', 'дорога,планы', 'воодушевление,любопытство'],
+  ['ballet', 'Балерина у окна зимней студии', 'танец,творчество', 'воодушевление,нежность'],
+  ['lights', 'Друзья украшают ёлку во дворе', 'дом,друзья', 'дружелюбие,радость'],
+  ['nighttrain', 'Чай у окна ночного поезда', 'поезд,дорога', 'довольство,любопытство'],
+  ['lantern', 'Фонарик у кромки льда', 'свет,пауза', 'нежность,удивление'],
+  ['sunrise', 'Зимнее солнце встаёт над рекой', 'солнце,рассвет', 'воодушевление,довольство'],
+] as const;
+
+const winterCovers: ForecastCover[] = winterScenes.map(([name, scene, topics, moods]) => {
+  const id = 'fc-winter-' + name;
+  return {
+    id, scene, url: '/assets/forecast-covers/' + id + '.webp',
+    altRu: scene, topics: topics.split(','), moods: moods.split(','), fits: [scene],
+    seasons: ['winter'], focus: [.45, .42], width: 1440, height: 810,
+  };
+});
+
 export const FORECAST_COVERS: readonly ForecastCover[] = [
+  ...winterCovers,
   // Winter & cozy all-cold-season covers
   {
     id: 'fc-calm-snowy-walk-01',
@@ -359,8 +422,20 @@ export function forecastCoverObjectPosition(cover: Pick<ForecastCover, 'focus'>)
 export function pickForecastCover(seed: string, moodHint?: string): ForecastCover {
   const season = resolveForecastSeason(seed);
   const seasonalPool = FORECAST_COVERS.filter((cover) => cover.seasons.includes(season));
-  const pool = seasonalPool.length > 0 ? seasonalPool : FORECAST_COVERS;
+  let pool: readonly ForecastCover[] = seasonalPool.length > 0 ? seasonalPool : FORECAST_COVERS;
 
+  // Divide winter covers into 16 disjoint daily groups so even the same
+  // theme cannot repeat a cover for the next 15 days. Rotate the first
+  // choice on every pass and retain the existing topic ranking within it.
+  const day = Date.parse(seed + 'T00:00:00Z') / 86400000;
+  if (season === 'winter' && Number.isInteger(day) && pool.length >= 16) {
+    const ordered = [...pool].sort((a, b) => hashSeed(a.id) - hashSeed(b.id));
+    const group = ordered.filter((_, index) => index % 16 === ((day % 16) + 16) % 16);
+    const start = Math.floor(day / 16) % group.length;
+    pool = [...group.slice(start), ...group.slice(0, start)];
+  }
+  const pick = (items: readonly ForecastCover[]) => season === 'winter' && Number.isInteger(day)
+    ? items[0] : items[hashSeed(seed || 'nebo-today') % items.length];
   const normalizedHint = (moodHint ?? '').trim().toLowerCase();
   if (normalizedHint) {
     const directMatches = pool.filter((cover) =>
@@ -369,7 +444,7 @@ export function pickForecastCover(seed: string, moodHint?: string): ForecastCove
       || cover.id.toLowerCase().includes(normalizedHint),
     );
     if (directMatches.length > 0) {
-      return directMatches[hashSeed(seed) % directMatches.length];
+      return pick(directMatches);
     }
 
     const mappedMoods = HINT_TO_MOOD
@@ -380,10 +455,10 @@ export function pickForecastCover(seed: string, moodHint?: string): ForecastCove
         cover.moods.some((mood) => mappedMoods.includes(mood)),
       );
       if (moodMatches.length > 0) {
-        return moodMatches[hashSeed(seed) % moodMatches.length];
+        return pick(moodMatches);
       }
     }
   }
 
-  return pool[hashSeed(seed || 'nebo-today') % pool.length];
+  return pick(pool);
 }

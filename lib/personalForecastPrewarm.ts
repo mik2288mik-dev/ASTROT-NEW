@@ -98,22 +98,8 @@ async function withBackgroundGenerationSlot<T>(
   }
 }
 
-function uniqueTargets(targets: PersonalForecastPrewarmTarget[]): PersonalForecastPrewarmTarget[] {
-  const seen = new Set<string>();
-  return targets.filter((target) => {
-    const key = `${target.accessTier}:${target.period}:${target.periodKey}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
-/**
- * Target order is the fill order and the scheduler's pass index:
- * Premium = five nearest days, then the current week and month; Free = what a
- * free reader can open (today and tomorrow), or the rolling days when it backs
- * an expiring subscription. Later «Будущее» days are generated only on request.
- */
+// Only daily readings use the rolling queue. The overview has a weekend
+// job and the monthly calendar is prepared as one batch on first opening.
 export function buildPersonalForecastPrewarmTargets(input: {
   accessTier: PersonalForecastGenerationTier;
   timezone?: string | null;
@@ -128,11 +114,7 @@ export function buildPersonalForecastPrewarmTargets(input: {
       .slice(0, input.freeDayLimit ?? PERSONAL_FORECAST_ROLLING_DAY_COUNT)
       .map(dayTarget);
   }
-  return uniqueTargets([
-    ...getPersonalForecastDayHorizon(timezone, now).map(dayTarget),
-    { accessTier: 'premium', period: 'week', periodKey: getPersonalForecastPeriodKey('week', now, timezone) },
-    { accessTier: 'premium', period: 'month', periodKey: getPersonalForecastPeriodKey('month', now, timezone) },
-  ]);
+  return getPersonalForecastDayHorizon(timezone, now).map(dayTarget);
 }
 
 /** Only stable validator codes go into metrics; provider messages may contain private data. */
@@ -467,6 +449,7 @@ export type PersonalForecastIncrementRuntime = {
   listUsers: (afterId: string, limit: number, now: Date) => Promise<string[]>;
   loadUser: (userId: string) => Promise<ScheduledForecastUser | null>;
   prewarm: typeof prewarmPersonalForecastHorizon;
+  prepareNextWeek?: (userId: string, monday: string) => Promise<unknown>;
 };
 
 const SCHEDULED_RUNTIME: PersonalForecastIncrementRuntime = {
@@ -499,6 +482,7 @@ const SCHEDULED_RUNTIME: PersonalForecastIncrementRuntime = {
       : null;
   },
   prewarm: prewarmPersonalForecastHorizon,
+  prepareNextWeek: async (id, monday) => (await import('./periodPreparation')).prepareWeekOverview(id, monday),
 };
 
 let scheduledCursor = '';
@@ -508,9 +492,8 @@ let scheduledInFlight: Promise<{ scanned: number; generated: number; inProgress:
 
 const SCHEDULED_BATCH_SIZE = 8;
 const SCHEDULED_CONCURRENCY = 1;
-// Five rolling days, then the two current Premium periods. Free users simply
-// have no work in the final passes.
-const SCHEDULED_TARGET_PASSES = PERSONAL_FORECAST_ROLLING_DAY_COUNT + 2;
+// One pass per daily forecast. The next weekly overview shares the first weekend pass.
+const SCHEDULED_TARGET_PASSES = PERSONAL_FORECAST_ROLLING_DAY_COUNT;
 
 /** Reconcile logged-in accounts in date order. Missing items are retried on
  * later passes; the cache and generation locks deduplicate overlapping runs. */
@@ -521,6 +504,7 @@ export function prewarmPersonalForecastIncrement(
   if (scheduledInFlight) return scheduledInFlight;
   const now = input.now || new Date();
   const dayKey = getPersonalForecastPeriodKey('day', now, 'Europe/Moscow');
+  const weekday = new Date(dayKey + 'T12:00Z').getUTCDay();
   if (scheduledDayKey !== dayKey) {
     scheduledDayKey = dayKey;
     scheduledCursor = '';
@@ -543,6 +527,12 @@ export function prewarmPersonalForecastIncrement(
         try {
           const user = await runtime.loadUser(userId);
           if (!user) continue;
+          if (runtime.prepareNextWeek && user.accessTier === 'premium' && scheduledTargetIndex === 0 && (weekday === 6 || weekday === 0)) {
+            const monday = getPersonalForecastDayHorizon(user.profile.birthTimezone, now, 3)[weekday === 6 ? 2 : 1];
+            if (!user.freeFallbackFromDayKey || monday <= user.freeFallbackFromDayKey) {
+              await runtime.prepareNextWeek(userId, monday).catch(() => { result.failed += 1; });
+            }
+          }
           const targetDay = scheduledTargetIndex < PERSONAL_FORECAST_ROLLING_DAY_COUNT
             ? getPersonalForecastDayHorizon(user.profile.birthTimezone, now)[scheduledTargetIndex]
             : null;

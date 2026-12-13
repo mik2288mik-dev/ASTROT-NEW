@@ -19,6 +19,7 @@ import { getPool } from '../lib/db';
 import runtime from '../pages/api/content/home-cards';
 import create from '../pages/api/admin/v2/cms/index';
 import detail from '../pages/api/admin/v2/cms/[id]';
+import { homeBannerPresets } from '../lib/homeBannerPresets';
 import { homeCardFixture } from './fixtures/homeCard';
 
 async function request(handler: typeof runtime, method = 'GET', body: Record<string, unknown> = {}, query: Record<string, string> = {}) {
@@ -74,6 +75,20 @@ describe('home cards CMS validation and lifecycle', () => {
     expect(requireAdminPermission).toHaveBeenCalledWith(expect.anything(), 'content.edit');
     expect(query.mock.calls[0][0]).toContain("'draft'");
     expect(query.mock.calls[0][1][2]).toBe(homeCardFixture().title);
+  });
+  it('keeps the banner destination, remote cover and duration when the admin saves a draft', async () => {
+    query.mockResolvedValue({ rows: [{ id: 5 }] });
+    const card = { ...homeBannerPresets[0], rotationDays: 2, audience: 'premium' };
+    const result = await request(create, 'POST', { type: 'home_card', body: JSON.stringify(card) });
+    expect(result.status).toBe(200);
+    const saved = query.mock.calls[0][1].find((arg: unknown) => typeof arg === 'string' && arg.includes('"rotationDays"'));
+    expect(JSON.parse(saved)).toMatchObject(card);
+    (requireAppUser as jest.Mock).mockResolvedValue({ userId: 'owner' });
+    (getPublishedContent as jest.Mock).mockResolvedValue([{ id: 5, body: saved }]);
+    (getPremiumEntitlementState as jest.Mock).mockResolvedValue({ isPremium: false });
+    expect((await request(runtime)).body.cards).toEqual([]);
+    (getPremiumEntitlementState as jest.Mock).mockResolvedValue({ isPremium: true });
+    expect((await request(runtime)).body.cards).toEqual([{ ...card, id: 5 }]);
   });
   it('rejects invalid audiences before creating a row', async () => {
     const result = await request(create, 'POST', { type: 'home_card', body: JSON.stringify({ ...homeCardFixture(), audience: 'admin' }) });

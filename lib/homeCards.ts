@@ -1,5 +1,6 @@
-export const HOME_CARD_INTERNAL_TARGETS = ['today', 'zodiac', 'natal', 'compatibility', 'matrix', 'saved', 'premium', 'encyclopedia', 'settings', 'support'] as const;
+export const HOME_CARD_INTERNAL_TARGETS = ['today', 'week', 'month', 'year2027', 'zodiac', 'natal', 'compatibility', 'matrix', 'saved', 'premium', 'encyclopedia', 'settings', 'support'] as const;
 export type HomeCardInternalTarget = typeof HOME_CARD_INTERNAL_TARGETS[number];
+export const HOME_BANNER_TARGETS: readonly HomeCardInternalTarget[] = ['year2027', 'week', 'month', 'compatibility', 'natal', 'premium', 'zodiac', 'matrix'];
 export type HomeCardAction = { kind: 'internal'; target: HomeCardInternalTarget } | { kind: 'external'; url: string };
 export type HomeCard = {
   schemaVersion: 1;
@@ -7,7 +8,8 @@ export type HomeCard = {
   caption: string;
   imageUrl?: string;
   tone: 'violet' | 'sky' | 'mint' | 'peach' | 'rose';
-  layout: 'popout' | 'cover' | 'compact';
+  layout: 'popout' | 'cover' | 'compact' | 'banner';
+  rotationDays?: number;
   action: HomeCardAction;
   order: number;
   audience: 'all' | 'free' | 'premium';
@@ -73,7 +75,7 @@ export function parseHomeCard(input: unknown): HomeCard {
   const item = record(decoded);
   if (item.schemaVersion !== 1) return invalid('Обновите редактор и сохраните карточку ещё раз.');
   if (typeof item.tone !== 'string' || !['violet', 'sky', 'mint', 'peach', 'rose'].includes(item.tone)) return invalid('Выберите цвет карточки.');
-  if (typeof item.layout !== 'string' || !['popout', 'cover', 'compact'].includes(item.layout)) return invalid('Выберите вид карточки.');
+  if (typeof item.layout !== 'string' || !['popout', 'cover', 'compact', 'banner'].includes(item.layout)) return invalid('Выберите вид карточки.');
   if (typeof item.audience !== 'string' || !['all', 'free', 'premium'].includes(item.audience)) return invalid('Выберите, кому показывать карточку.');
   if (!Number.isInteger(item.order) || Number(item.order) < 0 || Number(item.order) > 9999) return invalid('Порядок: целое число от 0 до 9999.');
   const actionValue = record(item.action);
@@ -83,6 +85,13 @@ export function parseHomeCard(input: unknown): HomeCard {
   } else if (actionValue.kind === 'external') {
     action = { kind: 'external', url: safeHomeCardUrl(actionValue.url) };
   } else return invalid('Выберите раздел приложения или HTTPS-ссылку.');
+  const rotationDays = item.rotationDays ?? 3;
+  if (item.layout === 'banner') {
+    if (!Number.isInteger(rotationDays) || Number(rotationDays) < 1 || Number(rotationDays) > 30) return invalid('Выбери длительность показа от 1 до 30 дней.');
+    if (action.kind === 'internal' && !HOME_BANNER_TARGETS.includes(action.target)) return invalid('Выбери раздел для баннера.');
+  } else if (action.kind === 'internal' && ['year2027', 'week', 'month'].includes(action.target)) {
+    return invalid('Для этого раздела выбери баннер.');
+  }
   const imageUrl = item.imageUrl === undefined || item.imageUrl === '' ? undefined : safeHomeCardUrl(item.imageUrl, true);
   if (!imageUrl && item.layout !== 'compact') return invalid('Добавьте картинку или выберите компактный вид.');
   const startsAt = date(item.startsAt, 'Начало показа');
@@ -90,10 +99,33 @@ export function parseHomeCard(input: unknown): HomeCard {
   if (startsAt && endsAt && Date.parse(endsAt) <= Date.parse(startsAt)) return invalid('Конец показа должен быть позже начала.');
   const badge = item.badge ? text(item.badge, 'Метка', 24) : undefined;
   return {
-    schemaVersion: 1, title: text(item.title, 'Заголовок', 80), caption: text(item.caption, 'Подпись', 220, false),
+    schemaVersion: 1, title: text(item.title, 'Заголовок', item.layout === 'banner' ? 45 : 80),
+    caption: text(item.caption, 'Подпись', item.layout === 'banner' ? 52 : 220, false),
+    ...(item.layout === 'banner' ? { rotationDays: Number(rotationDays) } : {}),
     ...(imageUrl ? { imageUrl } : {}), tone: item.tone as HomeCard['tone'], layout: item.layout as HomeCard['layout'], action,
     order: item.order as number, audience: item.audience as HomeCard['audience'], startsAt, endsAt, ...(badge ? { badge } : {}),
   };
+}
+
+const DAY_MS = 86400000;
+const MOSCOW_OFFSET = 3 * 3600000;
+const dayIndex = (ms: number) => Math.floor((ms + MOSCOW_OFFSET) / DAY_MS);
+
+// The first scheduled banner anchors a shared cycle. Reopening the app or using
+// a second device cannot advance the queue. Cards are already sorted by the CMS.
+function activeBanner(cards: PublishedHomeCard[], now: number, changes: number[]) {
+  const banners = cards.filter(card => card.layout === 'banner');
+  if (banners.length <= 1) return banners[0];
+  const anchor = banners.find(b => b.startsAt)?.startsAt;
+  const length = banners.reduce((sum, b) => sum + b.rotationDays!, 0);
+  let offset = (dayIndex(now) - (anchor ? dayIndex(Date.parse(anchor)) : 0)) % length;
+  for (const banner of banners) {
+    if (offset < banner.rotationDays!) {
+      changes.push((dayIndex(now) + banner.rotationDays! - offset) * DAY_MS - MOSCOW_OFFSET);
+      return banner;
+    }
+    offset -= banner.rotationDays!;
+  }
 }
 
 export function selectPublishedHomeCards(
@@ -114,5 +146,8 @@ export function selectPublishedHomeCards(
     if (start <= now && Number.isSafeInteger(row.id) && row.id > 0) cards.push({ ...card, id: row.id });
   }
   cards.sort((a, b) => a.order - b.order || a.id - b.id);
-  return { cards: cards.slice(0, 30), nextChangeAt: changes.length ? new Date(Math.min(...changes)).toISOString() : null };
+  const banner = activeBanner(cards, now, changes);
+  const visible = cards.filter(card => card.layout !== 'banner').slice(0, banner ? 29 : 30);
+  if (banner) visible.unshift(banner);
+  return { cards: visible, nextChangeAt: changes.length ? new Date(Math.min(...changes)).toISOString() : null };
 }

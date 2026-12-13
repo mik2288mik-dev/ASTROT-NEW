@@ -96,7 +96,7 @@ it.each([{title:'Title',body:''},{}])('rejects output with no reading', async ou
   writer.mockResolvedValue({content:JSON.stringify(output)});
   await expect(generatePersonalForecastPackage(input)).rejects.toThrow('PERSONAL_FORECAST_GENERATION_INVALID');
 });
-it.each(['Куда я это положил?', 'Вечер с характером', 'А я бы пошла'])('uses the alternate day name for %s without another request', async title => {
+it.each(['День тёплых мелочей', 'День теплой удачи', 'Тёплый день', 'Куда я это положил?', 'Вечер с характером', 'А я бы пошла'])('uses the alternate day name for %s without another request', async title => {
   const body = 'Тебя легко может увлечь игра. Особенно приятно снова попробовать свои силы.';
   writer.mockResolvedValue({ content: JSON.stringify({ title, alternate_title: 'День азарта', body, closing: '' }) });
   const result = await generatePersonalForecastPackage(input);

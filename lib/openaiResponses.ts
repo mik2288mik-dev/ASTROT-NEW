@@ -26,6 +26,7 @@ type LunaResponseInput = {
 };
 
 type LunaStructuredResponseInput = LunaResponseInput & {
+  singleAttempt?: boolean;
   schemaName: string;
   schema: StrictJsonSchema;
   /** Forecast-only opt-in: the caller must validate any incomplete output. */
@@ -325,7 +326,7 @@ function aiScenario(params: OpenAI.Responses.ResponseCreateParamsNonStreaming): 
 
 async function createLunaResponse(
   params: OpenAI.Responses.ResponseCreateParamsNonStreaming,
-  options: { allowIncompleteOutput?: boolean; forceOpenAI?: boolean } = {},
+  options: { allowIncompleteOutput?: boolean; forceOpenAI?: boolean; singleAttempt?: boolean } = {},
 ): Promise<LunaResponseResult> {
   const startedAt = Date.now();
   const baseProvider = getLunaContentProvider();
@@ -353,13 +354,13 @@ async function createLunaResponse(
     if (providerName !== 'openai') {
       const provider = getOpenAIResponsesClient();
       if (!provider) throw new Error(`${keyName} is not configured`);
-      return provider.responses.create(reqParams);
+      return options.singleAttempt ? provider.responses.create(reqParams, { maxRetries: 0 }) : provider.responses.create(reqParams);
     }
     if (useDirectOpenAI()) {
       const apiKey = String(process.env.OPENAI_API_KEY || '').trim();
       if (!apiKey) throw new Error('OPENAI_API_KEY is not configured');
       if (!client) client = new OpenAI({ apiKey });
-      return client.responses.create(reqParams);
+      return options.singleAttempt ? client.responses.create(reqParams, { maxRetries: 0 }) : client.responses.create(reqParams);
     }
     return createResponseViaRelay(reqParams);
   };
@@ -371,7 +372,7 @@ async function createLunaResponse(
     } catch (firstErr) {
       const msg = firstErr instanceof Error ? firstErr.message : String(firstErr || '');
       const isQuotaOrRate = /\b429\b|rate.?limit|quota|insufficient/i.test(msg);
-      if (useOpenAI && activeModel === OPENAI_LUNA_PRIMARY_MODEL && isQuotaOrRate) {
+      if (!options.singleAttempt && useOpenAI && activeModel === OPENAI_LUNA_PRIMARY_MODEL && isQuotaOrRate) {
         activeModel = OPENAI_LUNA_FALLBACK_MODEL;
         call.model = activeModel;
         activeParams = { ...params, model: activeModel };
@@ -408,6 +409,7 @@ export async function createLunaStructuredResponse(
   input: LunaStructuredResponseInput,
 ): Promise<LunaResponseResult> {
   return createLunaResponse(buildLunaStructuredResponseParams(input), {
+    singleAttempt: input.singleAttempt,
     allowIncompleteOutput: input.allowIncompleteOutput,
   });
 }
@@ -419,6 +421,7 @@ export async function createOpenAILunaStructuredResponse(
   return createLunaResponse(buildLunaStructuredResponseParams(input), {
     allowIncompleteOutput: input.allowIncompleteOutput,
     forceOpenAI: true,
+    singleAttempt: input.singleAttempt,
   });
 }
 

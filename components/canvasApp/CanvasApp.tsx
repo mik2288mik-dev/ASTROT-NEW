@@ -12,7 +12,7 @@ import { loadAppPromoPopup, markAppPromoPopupSeen, shouldShowAppPromoPopup } fro
 import { feedCommunity, getUnreadFeedCount, loadNeboFeed, markFeedSeen, type NeboFeedPost } from '../../services/neboFeedService';
 import Component from '../../lib/canvasApp/canvasLogic';
 import { CANVAS_CSS, CANVAS_FONTS } from '../../lib/canvasApp/canvasStyles';
-import { buildCanvasChapters, buildCanvasDayCard, buildCanvasDayRune, buildCanvasMood, buildCanvasOracle, buildCanvasPeriod, buildCanvasPeople, buildCanvasYear, buildCanvasPurchases, buildCanvasRealData, buildCanvasToday, canvasDateLine, canvasSignKey, fallbackDayDosDonts, type CanvasRealData } from '../../lib/canvasApp/realData';
+import { buildCanvasChapters, buildCanvasDayCard, buildCanvasDayRune, buildCanvasMood, buildCanvasOracle, buildCanvasPeriod, buildCanvasPeople, buildCanvasYear, buildCanvasPurchases, buildCanvasRealData, buildCanvasToday, canvasDateLine, canvasSignKey, type CanvasRealData } from '../../lib/canvasApp/realData';
 import { calculateExtendedSynastry, getCachedDailySignHoroscope, getCachedWeeklySignHoroscope, getCompatibilityPreview, type CompatibilityPreviewPerson } from '../../services/astrologyService';
 import { apiFetch, apiUrl } from '../../services/apiClient';
 import { drawPoster, POSTER_STYLES, savePoster, type PosterStyle } from '../../lib/canvasApp/poster';
@@ -108,6 +108,8 @@ class CanvasErrorBoundary extends React.Component<{ children: React.ReactNode },
 const APP_CSS = `
 :host{--nb-top-safe:max(env(safe-area-inset-top,0px),26px);}
 .nbs,.h28-scroll,.nebo-chat-log{overflow-x:hidden!important;overscroll-behavior-x:none;overscroll-behavior-y:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;}
+.nbs:has(.ast-year-target){--year-edge:linear-gradient(to bottom,transparent calc(var(--nb-top-safe) + 45px),#000 calc(var(--nb-top-safe) + 56px));-webkit-mask-image:var(--year-edge);mask-image:var(--year-edge);}
+.nbs .ast-year-target,.nbs .year-locked{scroll-margin-top:calc(var(--nb-top-safe) + 56px);}
 .h28-post,.h28-card,.ast-card,.n29-card,.g-card{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}
 *{-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}
 input,textarea{-webkit-user-select:text;user-select:text;}
@@ -837,7 +839,9 @@ export default function CanvasApp() {
         renderBrowseNow();
       }).catch(() => undefined);
     };
-    void loadAccount().then((loaded) => {
+    const localPreview = process.env.NODE_ENV === 'development' && window.location.pathname === '/canvas' && params.get('preview') === 'local';
+    const account = localPreview ? Promise.resolve(null) : loadAccount();
+    void account.then(async (loaded) => {
       if (cancelled) return;
       const isDev = process.env.NODE_ENV !== 'production';
       const demo = isDev && window.location.pathname === '/canvas';
@@ -874,6 +878,17 @@ export default function CanvasApp() {
         const chooseFirst = !loaded || (loaded.profile.isGuest && getAuthSessionMode() !== 'guest');
         renderAccess(chooseFirst ? null : loaded.profile);
         return;
+      }
+      const snapshot = localPreview ? await fetch('/api/content/forecast/calendar?preview=local&period=snapshot&sample=' + encodeURIComponent(params.get('sample') || ''))
+        .then(response => response.ok ? response.json() : null).catch(() => null) : null;
+      if (cancelled) return;
+      if (localPreview && !snapshot) {
+        root?.render(<p>Для локального просмотра нужна сохранённая карта.</p>);
+        return;
+      }
+      if (snapshot?.today) {
+        const cover = pickForecastCover(getMoscowTodayKey(), [snapshot.today.theme, snapshot.today.dayTitle].filter(Boolean).join(' '));
+        Object.assign(snapshot.today, { coverUrl: cover.url, coverAlt: cover.altRu, coverObjectPosition: forecastCoverObjectPosition(cover) });
       }
       // Saved sign horoscopes only: reading them never starts a generation.
       const signTexts = new Map<string, string | null>();
@@ -986,28 +1001,6 @@ export default function CanvasApp() {
           };
         });
       };
-      // The week and month forecasts are written only when someone opens that tab.
-      const periodTexts = new Map<string, { title: string; text: string; lock?: boolean } | null>();
-      const periodText = (period: string) => {
-        if (period !== 'week' && period !== 'month') return null;
-        if (periodTexts.has(period)) return periodTexts.get(period) ?? null;
-        periodTexts.set(period, null);
-        if (!loaded) return null;
-        if (!loaded.profile.isPremium) {
-          const free = { title: period === 'week' ? 'Прогноз на эту неделю' : 'Прогноз на этот месяц', text: 'Личный текст о том, что ждёт тебя дальше, открывается в NEBO Premium.', lock: true };
-          periodTexts.set(period, free);
-          return free;
-        }
-        void loadPersonalForecast({ profile: loaded.profile, period })
-          .then((result) => {
-            const overview = result.forecast?.overview;
-            if (cancelled || !overview?.text) { periodTexts.delete(period); return; }
-            periodTexts.set(period, { title: overview.title || '', text: overview.text });
-            renderNow();
-          })
-          .catch(() => { window.setTimeout(() => periodTexts.delete(period), 60000); });
-        return null;
-      };
       const reloadPeople = async () => {
         if (!loaded) return;
         const response = await getCharts(String(loaded.profile.id), { repairPrimary: false });
@@ -1080,6 +1073,14 @@ export default function CanvasApp() {
       let notif: CanvasRealData['notif'] = null;
       let purchases: string[][] = [];
       let year: CanvasRealData['year'];
+      let yearError = false;
+      const prepareYear = (engine: typeof import('astronomy-engine')) => {
+        if (cancelled) return;
+        try {
+          year = buildCanvasYear(engine, loaded?.profile ?? {}, loaded?.chart ?? snapshot?.chart);
+        } catch { yearError = true; }
+        renderNow();
+      };
       let productState: Partial<CanvasRealData> = {};
       let natalOwned = false;
       const reloadPurchases = async () => {
@@ -1289,7 +1290,7 @@ export default function CanvasApp() {
           nextPage={params.get('nextPage') ?? 'home'}
           start={params.get('start') ?? (real?.me.chartMissing ? 'error' : 'today')}
           popup={params.get('popup') ?? undefined}
-          account={params.get('account') ?? real?.account}
+          account={real?.account ?? (demo ? params.get('account') ?? undefined : undefined)}
           real={real}
           feed={feed}
           kpUrl={apiUrl('/api/app/kp-weather')}
@@ -1297,7 +1298,14 @@ export default function CanvasApp() {
           feedCommunity={feedCommunity}
           canCommentOnFeed={Boolean(currentProfile?.id && !currentProfile.isGuest)}
           signText={signText}
-          periodText={real ? periodText : undefined}
+          overlayRoot={shadow}
+          localCalendar={localPreview}
+          editorialView={localPreview && params.get('review') === 'editor'}
+          previewDay={localPreview ? params.get('asOf') : null}
+          localToday={snapshot?.today}
+          bannerUserId={loaded?.profile.id}
+          localYear={localPreview ? year : undefined}
+          yearError={yearError}
           ambient={real ? ambient : undefined}
           friendAdd={real ? friendAdd : undefined}
           chartAdd={real ? chartAdd : undefined}
@@ -1348,16 +1356,6 @@ export default function CanvasApp() {
       }
       let people: NonNullable<CanvasRealData['people']> = [];
       let reading: NatalUnifiedReading | null = null;
-      const defaultTodayCover = (seed: string) => {
-        const cover = pickForecastCover(seed);
-        const coverObjectPosition = forecastCoverObjectPosition(cover);
-        return {
-          cover: { id: cover.id, url: cover.url, altRu: cover.altRu, focus: cover.focus, objectPosition: coverObjectPosition, moods: cover.moods },
-          coverUrl: cover.url,
-          coverAlt: cover.altRu,
-          coverObjectPosition,
-        };
-      };
       let today: Record<string, unknown> = { dateLine: canvasDateLine(), loading: true };
       let requestedDay = '';
       let moon: Record<string, string> | undefined;
@@ -1371,6 +1369,13 @@ export default function CanvasApp() {
         : null);
       renderNow = () => render(compose());
       render(compose());
+      if (loaded || snapshot?.chart) {
+        void import('astronomy-engine').then(engine => {
+          if (!cancelled) window.setTimeout(() => prepareYear(engine), 300);
+        }).catch(() => {
+          if (!cancelled) { yearError = true; renderNow(); }
+        });
+      }
       if (loaded && !loaded.profile.isPremium) {
         try {
           const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -1407,7 +1412,9 @@ export default function CanvasApp() {
             const status = Number((error as { status?: number })?.status) || 0;
             if (status === 401 || status === 403) return 'Нужно войти в аккаунт заново.';
             if (status === 429) return 'Сервер сейчас занят, пробуем ещё раз.';
-            if (!status) return 'Нет связи с интернетом. Подключимся сами, как только появится сеть.';
+            if (!navigator.onLine) return 'Нет интернета. Продолжим, когда появится связь.';
+            if (status === 408 || status === 504) return 'Сервер долго не отвечает. Пробуем ещё раз.';
+            if (status >= 500) return 'На сервере произошла ошибка. Пробуем ещё раз.';
             return 'Составляем твой гороскоп. Это занимает чуть больше времени, чем обычно.';
           };
           const load = () => {
@@ -1441,12 +1448,18 @@ export default function CanvasApp() {
           app.setState({ screen: 'today', period: 'day', card: cardDone ? 2 : 0, cardDone, popup: null });
         });
         refreshToday();
+        const dateTimer = window.setInterval(refreshToday, 30000);
+        const resumeToday = () => { if (!document.hidden) refreshToday(); };
+        document.addEventListener('visibilitychange', resumeToday);
+        notifyCleanup.push(() => {
+          window.clearInterval(dateTimer);
+          document.removeEventListener('visibilitychange', resumeToday);
+        });
         void import('astronomy-engine').then((engine) => {
           const dayMs = 86400000;
           const live = buildLiveMoonDays(engine);
           period = buildCanvasPeriod(engine, loaded.profile, loaded.chart) ?? undefined;
           mood = buildCanvasMood(engine, loaded.chart) ?? undefined;
-          window.setTimeout(() => { if (!cancelled) { try { year = buildCanvasYear(engine, loaded.profile, loaded.chart); renderNow(); } catch { /* the year screen stays on its loading text */ } } }, 300);
           moonDays = live.moonDays;
           const days = buildLunarDays(engine, new Date(Date.now() - 40 * dayMs), 90);
           const todayIndex = 40;

@@ -323,8 +323,13 @@ export async function generatePersonalForecastPackage(
       .map((value) => withoutLongDash(value).trim())
       .filter((value) => /\p{L}/u.test(value) && value.split(/\s+/u).length <= 4
         && !/[.!?…\r\n]/u.test(value) && !/^(?:а я бы|хочется чего-нибудь|куда я)\s|\sс характером$/iu.test(value));
-    const recentTitles = new Set(recentReadings.map((reading) => reading.title.toLowerCase()));
-    title = candidates.find((value) => !recentTitles.has(value.toLowerCase()))
+    const normalizeTitle = (value: string) => value.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const recentTitles = new Set(recentReadings.map((reading) => normalizeTitle(reading.title)));
+    const fresh = candidates.filter(value => !recentTitles.has(normalizeTitle(value)));
+    // A concrete second title is already in this response. No extra generation.
+    const genericWarmth = /(?:^| )тепл(?:ый|ой|ая|ого|ое|ые|ых|ыми|ом|ую|о|а)(?: |$)/u;
+    title = fresh.find(value => !genericWarmth.test(normalizeTitle(value)))
+      ?? fresh[0]
       ?? candidates[0] ?? fallbackTitles.day;
   }
   const closing = body ? secondaryText : '';
