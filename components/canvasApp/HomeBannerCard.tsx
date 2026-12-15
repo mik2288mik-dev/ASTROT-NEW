@@ -59,7 +59,8 @@ export function HomeBannerCard({
   const ticker = BANNER_TICKERS[target] || null;
   const isPromo = Boolean(ticker);
   const [tick, setTick] = useState(0);
-  const src = card.imageUrl?.startsWith('/') ? apiUrl(card.imageUrl) : card.imageUrl;
+  const isBundledLocal = Boolean(card.imageUrl?.startsWith('/assets/home-banners/'));
+  const src = card.imageUrl?.startsWith('/') && !isBundledLocal ? apiUrl(card.imageUrl) : card.imageUrl;
 
   useEffect(() => {
     setTick(0);

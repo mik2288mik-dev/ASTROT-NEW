@@ -73,7 +73,14 @@ import type { OneTimeProductId } from '../../lib/oneTimeProducts';
 import type { PremiumPlanId } from '../../lib/premiumPricing';
 
 type CanvasInstance = {
-  state: { popup?: unknown; screen?: string; account?: string };
+  state: {
+    popup?: unknown;
+    screen?: string;
+    account?: string;
+    h28LightboxImg?: string;
+    astroAvatarViewerOpen?: boolean;
+    astroProfileOpen?: boolean;
+  };
   setState: (patch: Record<string, unknown>) => void;
   lastVals?: { bar?: { back?: boolean }; back?: () => void };
   paid: () => void;
@@ -520,7 +527,10 @@ export default function CanvasApp() {
       ? CapacitorApp.addListener('backButton', () => {
         const app = instance.current;
         if (!app) return;
-        if (app.state.popup) app.setState({ popup: null });
+        if (app.state.h28LightboxImg) app.setState({ h28LightboxImg: '', h28LightboxCap: '' });
+        else if (app.state.astroAvatarViewerOpen) app.setState({ astroAvatarViewerOpen: false });
+        else if (app.state.astroProfileOpen) app.setState({ astroProfileOpen: false });
+        else if (app.state.popup) app.setState({ popup: null });
         else if (app.lastVals?.bar?.back) app.lastVals.back?.();
         else if (app.state.screen !== 'today') app.setState({ screen: 'today' });
         else void CapacitorApp.exitApp();

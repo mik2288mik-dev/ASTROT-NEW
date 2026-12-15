@@ -32,8 +32,8 @@
     },
     "requires_editor_review": true,
     "pushHighlight": true,
-    "pushTitle": "С первым днём зимы! Время пледов, мандаринов и больших мечтаний",
-    "pushBody": "Вот и пришла календарная зима - а вместе с ней мягкий свет гирлянд, тёплые шарфы и то самое предчувствие праздника."
+    "pushTitle": "С первым днём зимы! Мандарины готовы?",
+    "pushBody": "Календарная зима официально здесь. В ленте NEBO - тёплый настрой на декабрь, чтобы месяц прошёл уютно и по любви."
   },
   {
     "event_date": "2026-12-01",
@@ -66,7 +66,9 @@
       "commons_search": "https://commons.wikimedia.org/w/index.php?title=Special:MediaSearch&type=image&search=last%20quarter%20waning%20half%20moon%20morning%20sky",
       "openverse_search": "https://openverse.org/search/image?q=last%20quarter%20waning%20half%20moon%20morning%20sky"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Луна пошла на убыль - выдыхаем",
+    "pushBody": "Сегодня не надо спасать мир и хватать десять дел сразу. Загляни в ленту NEBO: что лучше спокойно отпустить прямо сейчас."
   },
   {
     "event_date": null,
@@ -99,7 +101,9 @@
       "changes": "cropped, upscaled to 1200x675, converted to WebP",
       "downloaded_dimensions": "1024x683"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Почему у каждой снежинки ровно 6 лучей?",
+    "pushBody": "И при этом ни одной одинаковой на всей планете. Красивый зимний факт на минуту чтения уже ждёт в ленте NEBO."
   },
   {
     "event_date": "2026-12-04",
@@ -134,7 +138,9 @@
       "changes": "AI-generated conceptual illustration, cropped, resized and converted to WebP",
       "generation_prompt": "Two people, only hands visible, reaching towards one another at a candlelit café table with two ceramic cups; burgundy and amber, contemporary lifestyle photography, fictional illustration; no text, logos or watermarks."
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Венера в Скорпионе: меньше смайлов, больше тепла",
+    "pushBody": "Дежурные разговоры сейчас утомляют быстрее обычного, зато честные чувства попадают прямо в сердце. Подробности в ленте NEBO."
   },
   {
     "event_date": "2026-12-06",
@@ -169,7 +175,9 @@
       "changes": "AI-generated conceptual illustration, cropped, resized and converted to WebP",
       "generation_prompt": "Curious ginger cat looking through a train window onto sunlit hills, warm travel mood. Landscape editorial lifestyle image, no text, logos, watermarks, or border."
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Меркурий в Стрельце: голова просит приключений",
+    "pushBody": "Скучная рутина сегодня точно не в настроении, зато смелые идеи прилетают из воздуха. Загляни в ленту NEBO."
   },
   {
     "id": "nebo-cur-001",
@@ -180,7 +188,9 @@
     "body": "Замечал, что кот выбирает самое тёплое кресло, свежий плед или прямо твои колени ровно в ту минуту, когда ты наконец выдохнул?\n\nКошки тонко чувствуют тепло и спокойный ритм дыхания. Если питомец свернулся рядом и замурлыкал, значит в доме сейчас по-настоящему уютно и безопасно. Кстати, у каждой кошки тоже есть свой знак зодиака по дню рождения - и упрямые Тельцы среди них встречаются ничуть не реже огненных Львов.",
     "image": {
       "local_path": "/assets/nebo-feed/nebo-news-0001.webp"
-    }
+    },
+    "pushTitle": "Почему кот ложится туда, где тебе хорошо?",
+    "pushBody": "Совпадение или кошачий радар настроения? Рассказали в ленте NEBO - после этого будешь смотреть на своего кота иначе."
   },
   {
     "event_date": null,
@@ -213,7 +223,9 @@
       "downloaded_dimensions": "1024x702",
       "changes": "cropped, resized to 1200x675, converted to WebP"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Снега не было, а деревья белые - магия?",
+    "pushBody": "Откуда за одну ночь берётся сказочный иней, будто двор сошёл с открытки. Короткая история дня в ленте NEBO."
   },
   {
     "id": "nebo-cur-002",
@@ -224,7 +236,9 @@
     "body": "Бывает, «я тебя люблю» звучит совсем не громко. Кто-то говорит об этом прямо, а кто-то просто помнит, в какой кружке ты любишь чай, приносит плед без просьбы или пишет «добрался?» поздно вечером.\n\nАстрологи часто видят это по положению Луны и Венеры в карте: огненные знаки любят говорить о чувствах вслух, а земные и водные показывают тепло через простые поступки. А какой жест сразу греет тебя?",
     "image": {
       "local_path": "/assets/nebo-feed/nebo-news-0004.webp"
-    }
+    },
+    "pushTitle": "«Чай тебе заварить?» - тихий язык любви",
+    "pushBody": "Иногда самые важные чувства звучат без пафоса. Тёплая заметка про заботу в мелочах уже ждёт в ленте NEBO."
   },
   {
     "id": "nebo-cur-003",
@@ -235,7 +249,9 @@
     "body": "Овну и Стрельцу даже дома нужен движ: спонтанно позвать друзей, устроить кулинарный эксперимент или начать планировать поездку. Телец и Рак голосуют за вкусный ужин, мягкий свет и фильм, который уже знаешь наизусть.\n\nБлизнецы и Водолей откроют три вкладки, найдут странный документальный фильм про космос и случайно просидят до двух ночи. Дева и Козерог сначала наведут идеальный порядок, а потом с чистой совестью заварят чай. Весы и Рыбы включат музыку и создадут атмосферу как в красивом кино. Скорпион и Лев выберут разговор по душам, после которого ещё долго тепло внутри. Узнал себя?",
     "image": {
       "local_path": "/assets/nebo-feed/nebo-news-0005.webp"
-    }
+    },
+    "pushTitle": "Идеальный вечер дома по твоему знаку",
+    "pushBody": "Кому нужен плед и кино, а кто даже дома устроит движ? Проверь, совпало ли про тебя - открывай ленту NEBO."
   },
   {
     "event_date": "2026-12-08",
@@ -269,7 +285,9 @@
       "changes": "AI-generated conceptual illustration, cropped, resized and converted to WebP",
       "generation_prompt": "Fictional 1920s-clad person seen from behind holding a smartphone with blank screen in a cosy vintage room. Landscape editorial lifestyle image, no text, logos, watermarks, or border."
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Сегодня День путешественника во времени!",
+    "pushBody": "Представь, что ты попал на 100 лет назад: как бы объяснил, зачем мы смотрим в светящийся экран? Улыбнись в ленте NEBO."
   },
   {
     "id": "nebo-cur-004",
@@ -282,8 +300,8 @@
       "local_path": "/assets/nebo-feed/nebo-news-0013.webp"
     },
     "pushHighlight": true,
-    "pushTitle": "Завтра новолуние - время для тихих желаний",
-    "pushBody": "Луна завершает цикл. Загляни в NEBO, чтобы поймать лучший настрой перед новым лунным месяцем."
+    "pushTitle": "Почему сегодня так тянет к тишине?",
+    "pushBody": "Завтра новолуние, и лёгкая сонливость сегодня - не лень, а нормальный ритм. Рассказали, как провести этот вечер в ленте NEBO."
   },
   {
     "event_date": "2026-12-09",
@@ -317,7 +335,9 @@
       "changes": "AI-generated conceptual illustration, cropped, resized and converted to WebP",
       "generation_prompt": "Blank cream card, red envelope, fountain pen, pine and fairy lights on a wooden table, warm editorial lifestyle illustration, no text or logos."
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Когда ты в последний раз подписывал открытку?",
+    "pushBody": "Сегодня День рождественской открытки! Бумажная строчка от руки греет в десять раз сильнее голосового - читай в ленте NEBO."
   },
   {
     "event_date": "2026-12-09",
@@ -355,8 +375,8 @@
     },
     "requires_editor_review": true,
     "pushHighlight": true,
-    "pushTitle": "Сегодня новолуние: идеальный момент загадать желание на месяц вперёд",
-    "pushBody": "На небе начинается новый лунный месяц, и энергия дня как чистый лист - без лишнего шума и суеты."
+    "pushTitle": "Сегодня новолуние - время загадать желание!",
+    "pushBody": "Чистый лист на небе и отличный вечер, чтобы наметить планы на месяц вперёд без спешки. Подсказка уже в ленте NEBO."
   },
   {
     "event_date": "2026-12-11",
@@ -387,7 +407,9 @@
       "commons_search": "https://commons.wikimedia.org/w/index.php?title=Special:MediaSearch&type=image&search=Saturn%20planet%20orbit%20retrograde%20motion%20illustration",
       "openverse_search": "https://openverse.org/search/image?q=Saturn%20planet%20orbit%20retrograde%20motion%20illustration"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Сатурн вышел из ретрограда - дело пошло!",
+    "pushBody": "Затянувшиеся паузы и зависшие вопросы наконец начинают сдвигаться с места. Что меняется прямо сейчас - читай в ленте NEBO."
   },
   {
     "event_date": "2026-12-11",
@@ -420,7 +442,9 @@
       "changes": "cropped, upscaled to 1200x675, converted to WebP",
       "downloaded_dimensions": "1024x683"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Сегодня День гор - выдохни поглубже",
+    "pushBody": "Горы за секунду сбивают городскую суету. Тёплый пост дня для тех, кому не хватает воздуха и простора - в ленте NEBO."
   },
   {
     "event_date": null,
@@ -453,7 +477,9 @@
       "changes": "cropped, upscaled to 1200x675, converted to WebP",
       "downloaded_dimensions": "1024x600"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Видел Луну посреди ясного дня? Вот секрет",
+    "pushBody": "Будто забыла уйти спать! За минуту объясняем в ленте NEBO, как Луна спокойно гуляет по голубому небу в два часа дня."
   },
   {
     "id": "nebo-cur-005",
@@ -464,7 +490,9 @@
     "body": "Обоняние связано с зоной памяти напрямую, минуя длинные фильтры логики. Поэтому стоит почистить один мандарин в декабре - и в голове тут же всплывают гирлянды, снег за окном и ощущение, что впереди обязательно случится что-то хорошее.\n\nЕсли день выдался серым, не жди 31 декабря: пара долек мандарина и щепотка корицы в кофе реально переключают настроение за десять секунд.",
     "image": {
       "local_path": "/assets/nebo-feed/nebo-news-0016.webp"
-    }
+    },
+    "pushTitle": "Почему запах мандаринов сразу включает праздник?",
+    "pushBody": "Мозг хитрее, чем кажется: один мандарин в декабре обходит всю логику и возвращает в детство. Читай в ленте NEBO."
   },
   {
     "event_date": "2026-12-13",
@@ -499,8 +527,8 @@
     },
     "requires_editor_review": true,
     "pushHighlight": true,
-    "pushTitle": "Уже этой ночью небо устроит главный зимний звездопад - готовь желание!",
-    "pushBody": "В ночь с 13 на 14 декабря на пик выходят Геминиды - один из самых ярких и щедрых звездопадов всего года."
+    "pushTitle": "Этой ночью главный зимний звездопад!",
+    "pushBody": "Геминиды выходят на пик - не забудь посмотреть в небо и загадать желание. Во сколько лучше ловить звёзды, написали в NEBO."
   },
   {
     "event_date": "2026-12-13",
@@ -531,7 +559,9 @@
       "commons_search": "https://commons.wikimedia.org/w/index.php?title=Special:MediaSearch&type=image&search=Neptune%20planet%20orbit%20retrograde%20motion%20illustration",
       "openverse_search": "https://openverse.org/search/image?q=Neptune%20planet%20orbit%20retrograde%20motion%20illustration"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Нептун вышел из ретрограда: туман уходит",
+    "pushBody": "Если последние недели казалось, что ходишь в лёгком тумане - впереди яснее, легче и больше вдохновения. Читай в ленте NEBO."
   },
   {
     "id": "nebo-cur-006",
@@ -544,8 +574,8 @@
       "local_path": "/assets/nebo-feed/nebo-news-0018.webp"
     },
     "pushHighlight": true,
-    "pushTitle": "Декабрь - месяц загадывать желания! Сейчас расскажу, когда смотреть на небо",
-    "pushBody": "Прямо сейчас небо дарит один из самых щедрых и красивых звездопадов года - Геминиды. В отличие от быстрых летних метеоров, зимние звёзды лет"
+    "pushTitle": "Декабрь - месяц загадывать желания!",
+    "pushBody": "Сейчас небо щедрее обычного на падающие звёзды. Рассказали в ленте NEBO, когда и куда смотреть, чтобы поймать свой момент."
   },
   {
     "event_date": null,
@@ -575,7 +605,9 @@
       "commons_search": "https://commons.wikimedia.org/w/index.php?title=Special:MediaSearch&type=image&search=Roman%20calendar%20December%20manuscript",
       "openverse_search": "https://openverse.org/search/image?q=Roman%20calendar%20December%20manuscript"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Декабрь вообще-то был десятым месяцем!",
+    "pushBody": "Куда делись ещё два и почему год раньше начинался в марте? Забавный факт за чашкой кофе уже ждёт в ленте NEBO."
   },
   {
     "id": "nebo-cur-007",
@@ -586,7 +618,9 @@
     "body": "Наверняка ты встречал двух Рыб или двух Овнов, которые непохожи друг на друга вообще ничем. Секрет простой: Солнце отвечает только за одну часть характера.\n\nНастроение и то, как ты отдыхаешь, показывает Луна. То, как тебя видят люди при первой встрече, зависит от асцендента - знака, который восходил на востоке в минуту твоего рождения. Поэтому полная карта всегда точнее обычного гороскопа в газете.",
     "image": {
       "local_path": "/assets/nebo-feed/nebo-news-0007.webp"
-    }
+    },
+    "pushTitle": "Почему два Льва - вообще разные люди?",
+    "pushBody": "Один душа компании, второй любит тишину и книжку. Дело не в ошибке гороскопа - в ленте NEBO объясняем просто и по делу."
   },
   {
     "id": "nebo-cur-008",
@@ -597,7 +631,9 @@
     "body": "Яркие белые лампы под потолком обманывают глаза: мозг думает, что на улице полдень, и не спешит включать режим отдыха.\n\nСтоит за час до сна оставить только настольную лампу, торшер или гирлянду с мягким жёлтым светом - и тело само начинает расслабляться. Простая маленькая привычка, после которой утром просыпаешься заметно бодрее.",
     "image": {
       "local_path": "/assets/nebo-feed/nebo-news-0023.webp"
-    }
+    },
+    "pushTitle": "Трюк со светом, который усыпляет быстрее будильника",
+    "pushBody": "Холодные лампы обманывают мозг, будто на дворе полдень. Одна простая вечерняя привычка реально спасает сон - читай в NEBO."
   },
   {
     "event_date": "2026-12-17",
@@ -631,7 +667,9 @@
       "downloaded_dimensions": "3820x2160",
       "changes": "cropped and resized to 1200x675, converted to WebP"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Первый полёт длился всего 12 секунд",
+    "pushBody": "А сегодня мы перелетаем океаны за вечер. Красивая история дня и повод решиться на свой маленький смелый шаг - в ленте NEBO."
   },
   {
     "event_date": "2026-12-17",
@@ -663,7 +701,9 @@
       "commons_search": "https://commons.wikimedia.org/w/index.php?title=Special:MediaSearch&type=image&search=first%20quarter%20half%20moon%20telescope",
       "openverse_search": "https://openverse.org/search/image?q=first%20quarter%20half%20moon%20telescope"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Луна на полпути - пора от слов к делу",
+    "pushBody": "Если ждал знак, чтобы сдвинуть одну давнюю идею с мёртвой точки - вот он. Короткий настрой дня уже в ленте NEBO."
   },
   {
     "id": "nebo-cur-009",
@@ -674,7 +714,9 @@
     "body": "Самый точный признак часто самый тихий: рядом с этим человеком не нужно придумывать темы, чтобы заполнить паузу. Можно просто ехать в машине, пить чай на кухне или идти по улице молча - и внутри при этом спокойно и легко.\n\nВ совместимости это называют гармонией Лун: когда ритмы отдыха и эмоциональный комфорт совпадают без усилий.",
     "image": {
       "local_path": "/assets/nebo-feed/nebo-news-0027.webp"
-    }
+    },
+    "pushTitle": "Как понять, что рядом точно «твой» человек?",
+    "pushBody": "Спойлер: дело не в идеальном совпадении вкусов. Самый точный признак часто самый тихий - проверь в ленте NEBO."
   },
   {
     "event_date": "2026-12-19",
@@ -708,7 +750,9 @@
       "downloaded_dimensions": "985x1246",
       "changes": "cropped, upscaled to 1200x675, converted to WebP"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Последний раз, когда люди вернулись с Луны",
+    "pushBody": "Удивительная дата из космической истории - и повод вечером поднять глаза к небу. Короткий рассказ уже ждёт в ленте NEBO."
   },
   {
     "id": "nebo-cur-010",
@@ -721,8 +765,8 @@
       "local_path": "/assets/nebo-feed/nebo-news-0031.webp"
     },
     "pushHighlight": true,
-    "pushTitle": "Зимнее солнцестояние - поворот к свету",
-    "pushBody": "После самой длинной ночи день снова начинает расти. В NEBO собрали тёплые подсказки на этот рубеж."
+    "pushTitle": "Завтра самая длинная ночь года!",
+    "pushBody": "А сразу после неё день снова начнёт расти по минутке. Почему наши предки так любили этот поворот - читай в ленте NEBO."
   },
   {
     "event_date": "2026-12-21",
@@ -759,8 +803,8 @@
     },
     "requires_editor_review": true,
     "pushHighlight": true,
-    "pushTitle": "Начался сезон Козерога: время собрать мысли и красиво закрыть год",
-    "pushBody": "С днём рождения всех Козерогов! В воздухе сразу становится больше собранности, ясности и желания навести порядок вокруг себя."
+    "pushTitle": "Начался сезон Козерога! С днём рождения, Козероги",
+    "pushBody": "В воздухе сразу больше ясности и спокойной силы, чтобы красиво закрыть год. Что принесёт этот месяц - в ленте NEBO."
   },
   {
     "event_date": "2026-12-21",
@@ -794,7 +838,9 @@
       "downloaded_dimensions": "1024x683",
       "changes": "cropped, resized to 1200x675, converted to WebP"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Всё, пережили самый короткий день года!",
+    "pushBody": "С завтрашнего утра свет начнёт потихоньку отвоёвывать небо обратно. Тёплая точка поворота года - загляни в ленту NEBO."
   },
   {
     "event_date": "2026-12-22",
@@ -826,8 +872,8 @@
     },
     "requires_editor_review": true,
     "pushHighlight": true,
-    "pushTitle": "Последний звездопад года - Урсиды: тихий повод выйти на зимнюю прогулку",
-    "pushBody": "Около 22-23 декабря год провожает ещё один зимний звездопад - Урсиды. Яркая Луна в этом декабре приглушает слабые огоньки, поэтому целого са"
+    "pushTitle": "Последний звездопад года - Урсиды",
+    "pushBody": "Тихий повод выйти на зимнюю прогулку, подышать морозным воздухом и загадать что-то своё. Подробности в ленте NEBO."
   },
   {
     "event_date": null,
@@ -860,7 +906,9 @@
       "downloaded_dimensions": "1024x683",
       "changes": "cropped, resized to 1200x675, converted to WebP"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "А ты знал, почему снег так звонко скрипит?",
+    "pushBody": "Любимый зимний звук под ногами - это миллионы крошечных ледяных кристалликов. Уютный факт на минуту чтения в ленте NEBO."
   },
   {
     "event_date": "2026-12-23",
@@ -893,7 +941,9 @@
       "downloaded_dimensions": "1000x1000",
       "changes": "cropped, upscaled to 1200x675, converted to WebP"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Кадр Земли с орбиты Луны, потрясший мир",
+    "pushBody": "История того самого декабрьского снимка, после которого люди впервые увидели наш дом со стороны. Читай в ленте NEBO."
   },
   {
     "event_date": "2026-12-24",
@@ -931,8 +981,8 @@
     },
     "requires_editor_review": true,
     "pushHighlight": true,
-    "pushTitle": "Последнее полнолуние года: яркий вечер, чтобы отпустить старые тревоги",
-    "pushBody": "На этой неделе Луна в последний раз в году станет полной. Эмоции в такие вечера чуть ярче обычного, зато легко увидеть, что пора оставить в "
+    "pushTitle": "Последнее полнолуние года уже на небе",
+    "pushBody": "Яркий вечер, чтобы без драмы оставить старые тревоги в уходящем году и просто выдохнуть. Подсказка дня в ленте NEBO."
   },
   {
     "event_date": "2026-12-24",
@@ -965,7 +1015,9 @@
       "changes": "cropped, upscaled to 1200x675, converted to WebP",
       "downloaded_dimensions": "1024x828"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Сегодня сочельник: вечер тёплого света",
+    "pushBody": "Гирлянды, старые фильмы, упаковка подарков и тихий уют без суеты. Добрый вечерний пост ждёт тебя в ленте NEBO."
   },
   {
     "event_date": "2026-12-25",
@@ -1000,7 +1052,9 @@
       "changes": "AI-generated conceptual illustration, cropped, resized and converted to WebP",
       "generation_prompt": "Hands arranging a few plain wooden blocks by an unmarked notebook near a winter window, fictional lifestyle illustration of clarifying ideas, no writing or logos."
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Меркурий в Козероге: меньше суеты, яснее голова",
+    "pushBody": "Предновогодний шум вокруг, а в голове вдруг спокойно и всё по полочкам. Хорошие дни для чётких решений - читай в NEBO."
   },
   {
     "event_date": "2026-12-25",
@@ -1033,7 +1087,9 @@
       "downloaded_dimensions": "1024x660",
       "changes": "cropped, resized to 1200x675, converted to WebP"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "25 декабря: время самых добрых пожеланий",
+    "pushBody": "Даже если твой главный праздник ещё впереди, сегодня отличный повод сказать близким пару тёплых слов. Загляни в ленту NEBO."
   },
   {
     "event_date": null,
@@ -1066,7 +1122,9 @@
       "changes": "cropped, upscaled to 1200x675, converted to WebP",
       "downloaded_dimensions": "1024x683"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Откуда взялась магия имбирных пряников?",
+    "pushBody": "Раньше специи стоили дороже золота, и пряники пекли только по большим радостям. Ароматная история дня - в ленте NEBO."
   },
   {
     "id": "nebo-cur-011",
@@ -1079,8 +1137,8 @@
       "local_path": "/assets/nebo-feed/nebo-news-0039.webp"
     },
     "pushHighlight": true,
-    "pushTitle": "Год Огненной Козы 2027 уже в NEBO",
-    "pushBody": "Узнай, что принесёт твоему году рождения новый восточный цикл."
+    "pushTitle": "Почему в 2027-м Лошадь сменит Огненная Коза?",
+    "pushBody": "Восточный год меняется не 1 января - и у нового символа совсем другой характер. Что он принесёт нам, рассказали в ленте NEBO."
   },
   {
     "event_date": "2026-12-28",
@@ -1114,7 +1172,9 @@
       "original_dimensions": "2001x2706",
       "changes": "cropped and resized to 1200x675, converted to WebP"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Сегодня день рождения кино! Что пересмотришь?",
+    "pushBody": "Первому киносеансу больше ста лет, а магия та же. Какой фильм ты готов смотреть каждую зиму? Загляни в ленту NEBO."
   },
   {
     "event_date": "2026-12-30",
@@ -1147,7 +1207,9 @@
       "downloaded_dimensions": "1024x768",
       "changes": "cropped, resized to 1200x675, converted to WebP"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "До Нового года 1 день - тормозни на 5 минут",
+    "pushBody": "Пока все бегают за горошком, полистай свои фото за год и улыбнись себе. Маленький тёплый ритуал уже в ленте NEBO."
   },
   {
     "event_date": "2026-12-30",
@@ -1179,7 +1241,9 @@
       "commons_search": "https://commons.wikimedia.org/w/index.php?title=Special:MediaSearch&type=image&search=last%20quarter%20waning%20half%20moon%20morning%20sky",
       "openverse_search": "https://openverse.org/search/image?q=last%20quarter%20waning%20half%20moon%20morning%20sky"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Оставляем всё лишнее в старом году",
+    "pushBody": "Убывающая Луна прямо перед праздником - идеальный момент закрыть старые заботы и не тащить их в январь. Читай в NEBO."
   },
   {
     "event_date": "2026-12-31",
@@ -1214,8 +1278,8 @@
     },
     "requires_editor_review": true,
     "pushHighlight": true,
-    "pushTitle": "С наступающим! Как Новый год бежит по планете целые сутки",
-    "pushBody": "Пока в одних городах ещё режут салаты и наряжают ёлку, на другом краю Земли уже загадали желания и пьют утренний кофе нового года."
+    "pushTitle": "С наступающим! Как Новый год бежит по планете",
+    "pushBody": "Пока мы режем салаты, на другом краю Земли уже пьют утренний кофе нового года. Праздничный пост уже ждёт в ленте NEBO."
   },
   {
     "event_date": null,
@@ -1245,7 +1309,9 @@
       "commons_search": "https://commons.wikimedia.org/w/index.php?title=Special:MediaSearch&type=image&search=silent%20outer%20space%20stars",
       "openverse_search": "https://openverse.org/search/image?q=silent%20outer%20space%20stars"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "В настоящем космосе царит полная тишина",
+    "pushBody": "Все громкие взрывы из кино там прошли бы без единого звука! Забавный факт в новогоднюю ночь - читай в ленте NEBO."
   },
   {
     "event_date": "2027-01-01",
@@ -1279,7 +1345,9 @@
       "changes": "AI-generated conceptual illustration, cropped, resized and converted to WebP",
       "generation_prompt": "A happy fluffy dog lying under a blanket beside a bright frosty window in warm morning light, a plain mug, cozy optimistic 16:9 photorealistic editorial illustration; no text or logos."
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "С Новым 2027 годом! Спешить никуда не надо",
+    "pushBody": "Не требуй от себя стать новой версией уже к завтраку 1 января. Тёплое поздравление и мягкий старт года - в ленте NEBO."
   },
   {
     "event_date": "2027-01-02",
@@ -1313,7 +1381,9 @@
       "changes": "AI-generated conceptual illustration, cropped, resized and converted to WebP",
       "generation_prompt": "An open imaginary science fiction book in a cozy winter reading nook with a sleeping cat, illustration."
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Сегодня День научной фантастики!",
+    "pushBody": "Всё великое начиналось с вопроса «а что, если?». Классный повод помечтать о своём 2027-м - загляни в ленту NEBO."
   },
   {
     "event_date": null,
@@ -1346,7 +1416,9 @@
       "changes": "cropped, upscaled to 1200x675, converted to WebP",
       "downloaded_dimensions": "1024x768"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Почему у января сразу два лица?",
+    "pushBody": "Месяц назвали в честь бога дверей: одно лицо провожает старый год, другое смотрит вперёд. Любопытная история в ленте NEBO."
   },
   {
     "event_date": "2027-01-03",
@@ -1376,7 +1448,9 @@
       "commons_search": "https://commons.wikimedia.org/w/index.php?title=Special:MediaSearch&type=image&search=Earth%20Sun%20orbit%20perihelion%20diagram",
       "openverse_search": "https://openverse.org/search/image?q=Earth%20Sun%20orbit%20perihelion%20diagram"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Сюрприз: сейчас Земля ближе всего к Солнцу!",
+    "pushBody": "За окном мороз, а мы на самом коротком расстоянии от Солнца за весь год. Как так вышло - объясняем за минуту в ленте NEBO."
   },
   {
     "event_date": "2027-01-04",
@@ -1409,8 +1483,8 @@
     },
     "requires_editor_review": true,
     "pushHighlight": true,
-    "pushTitle": "Первый звездопад нового года - Квадрантиды: загадай мечту на 2027-й",
-    "pushBody": "В ночь с 3 на 4 января небо дарит первый звездопад года. Квадрантиды бывают короткими, но очень яркими - настоящие вспышки удачи на зимнем н"
+    "pushTitle": "Первый звездопад 2027 года - Квадрантиды!",
+    "pushBody": "Январские звёзды быстрые, но яркие - отличный шанс загадать желание на новый год. Когда смотреть на небо, рассказали в NEBO."
   },
   {
     "event_date": null,
@@ -1440,7 +1514,9 @@
       "commons_search": "https://commons.wikimedia.org/w/index.php?title=Special:MediaSearch&type=image&search=Moon%20near%20side%20far%20side%20comparison",
       "openverse_search": "https://openverse.org/search/image?q=Moon%20near%20side%20far%20side%20comparison"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Почему Луна всегда смотрит на нас одной стороной?",
+    "pushBody": "Она крутится в точном такте с Землёй, будто танцует в паре. Красивый космический секрет уже ждёт в ленте NEBO."
   },
   {
     "event_date": "2027-01-07",
@@ -1473,7 +1549,9 @@
       "downloaded_dimensions": "1024x1024",
       "changes": "cropped, resized to 1200x675, converted to WebP"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "С Рождеством! Светлого и тёплого дня",
+    "pushBody": "Пусть сегодня будет больше тишины, объятий и ощущения, что рядом свои люди. Душевное поздравление уже в ленте NEBO."
   },
   {
     "event_date": "2027-01-07",
@@ -1511,8 +1589,8 @@
     },
     "requires_editor_review": true,
     "pushHighlight": true,
-    "pushTitle": "Первое новолуние 2027 года: идеальный вечер для планов от души",
-    "pushBody": "Луна обнуляется и начинает первый полный цикл нового года. В такие дни хорошо не суетиться, а спокойно наметить, куда хочется двигаться в ян"
+    "pushTitle": "Первое новолуние 2027 года - загадывай планы",
+    "pushBody": "Луна обнуляется и запускает первый цикл года. Спокойный вечер, чтобы наметить, куда хочется двигаться - в ленте NEBO."
   },
   {
     "event_date": "2027-01-08",
@@ -1542,7 +1620,9 @@
       "commons_search": "https://commons.wikimedia.org/w/index.php?title=Special:MediaSearch&type=image&search=Earth%20globe%20sunlight",
       "openverse_search": "https://openverse.org/search/image?q=Earth%20globe%20sunlight"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Прямо сейчас ты летишь быстрее истребителя",
+    "pushBody": "Даже если просто пьёшь чай на кухне - Земля крутится без пауз. Забавный День вращения Земли в ленте NEBO."
   },
   {
     "event_date": "2027-01-10",
@@ -1577,7 +1657,9 @@
       "downloaded_dimensions": "1024x1024",
       "changes": "resized, black background extended to 1200x675, converted to WebP"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Марс пошёл в ретроград: без паники, с умом",
+    "pushBody": "Проламывать стену лбом сейчас только тратит силы, а спокойная стратегия выигрывает всё. Что важно знать - в ленте NEBO."
   },
   {
     "event_date": null,
@@ -1610,7 +1692,9 @@
       "original_dimensions": "1991x1974",
       "changes": "resized, black background extended to 1200x675, converted to WebP"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "На Меркурии один день длиннее двух лет!",
+    "pushBody": "Если кажется, что твой понедельник тянется вечно - просто вспомни Меркурий. Улыбнись на минуту в ленте NEBO."
   },
   {
     "event_date": "2027-01-13",
@@ -1646,7 +1730,9 @@
       "changes": "AI-generated conceptual illustration, cropped, resized and converted to WebP",
       "generation_prompt": "Two friends sharing a creative idea at a sunny table, lifestyle illustration."
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Меркурий в Водолее: ловим свежие озарения",
+    "pushBody": "Привычные шаблоны отходят в сторону, а нестандартные идеи приходят сами. Классные дни для живых разговоров - в ленте NEBO."
   },
   {
     "event_date": "2027-01-13",
@@ -1679,7 +1765,9 @@
       "downloaded_dimensions": "1024x770",
       "changes": "cropped, resized to 1200x675, converted to WebP"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Сегодня День осуществления мечты!",
+    "pushBody": "Большая мечта пугает, пока не сделаешь первый крошечный шаг. Какой шаг выбрать сегодня - подсказали в ленте NEBO."
   },
   {
     "event_date": null,
@@ -1709,7 +1797,9 @@
       "commons_search": "https://commons.wikimedia.org/w/index.php?title=Special:MediaSearch&type=image&search=Venus%20planet%20atmosphere%20NASA",
       "openverse_search": "https://openverse.org/search/image?q=Venus%20planet%20atmosphere%20NASA"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "На Венере Солнце встаёт на западе!",
+    "pushBody": "Упрямая планета крутится против всех остальных. Отличное напоминание, что идти своим путём - нормально. Читай в NEBO."
   },
   {
     "event_date": "2027-01-14",
@@ -1745,8 +1835,8 @@
     },
     "requires_editor_review": true,
     "pushHighlight": true,
-    "pushTitle": "Со Старым Новым годом! Уютный второй шанс поздравить тех, кого не успел",
-    "pushBody": "Ночь с 13 на 14 января - тёплая традиция, которая мягко закрывает длинную череду зимних праздников."
+    "pushTitle": "Со Старым Новым годом! Второй шанс на желание",
+    "pushBody": "Если в декабре не успел кого-то поздравить или дозагадать мечту - уютный вечер всё исправит. Загляни в ленту NEBO."
   },
   {
     "event_date": "2027-01-15",
@@ -1782,7 +1872,9 @@
       "downloaded_dimensions": "1024x922",
       "changes": "cropped, upscaled to 1200x675, converted to WebP"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Растущая Луна на полпути: проверяем идеи делом",
+    "pushBody": "Январские планы просят первого реального движения. Энергия дня помогает сдвинуть то, что откладывал - в ленте NEBO."
   },
   {
     "event_date": null,
@@ -1815,7 +1907,9 @@
       "downloaded_dimensions": "1024x681",
       "changes": "cropped, upscaled to 1200x675, converted to WebP"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Почему в ясный мороз всё выглядит таким чётким?",
+    "pushBody": "Холодный воздух стирает дымку, и звёзды светят вдвое ярче. Красивый зимний факт на минуту чтения уже в ленте NEBO."
   },
   {
     "event_date": "2027-01-19",
@@ -1848,7 +1942,9 @@
       "original_dimensions": "3264x2448",
       "changes": "cropped and resized to 1200x675, converted to WebP"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "С Крещением! День чистых мыслей и покоя",
+    "pushBody": "Совсем не обязательно нырять в прорубь, чтобы почувствовать обновление внутри. Светлый пост дня ждёт тебя в ленте NEBO."
   },
   {
     "event_date": "2027-01-20",
@@ -1881,8 +1977,8 @@
     },
     "requires_editor_review": true,
     "pushHighlight": true,
-    "pushTitle": "Начался сезон Водолея: свежий ветер, свобода и классные совпадения",
-    "pushBody": "С наступающим днём рождения всех Водолеев! Наступает месяц, когда хочется чуть больше воздуха, живого общения и неожиданных решений."
+    "pushTitle": "Начался сезон Водолея! С праздником, Водолеи",
+    "pushBody": "Впереди месяц свежего воздуха, классных совпадений и свободы быть собой. Что принесёт этот сезон - читай в ленте NEBO."
   },
   {
     "event_date": "2027-01-22",
@@ -1917,7 +2013,9 @@
       "downloaded_dimensions": "1024x743",
       "changes": "cropped, resized to 1200x675, converted to WebP"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Первое полнолуние года: не руби с плеча",
+    "pushBody": "Чувства сегодня ярче обычного, зато вечер идеальный для честных разговоров и отдыха. Совет дня уже ждёт в ленте NEBO."
   },
   {
     "event_date": "2027-01-25",
@@ -1950,7 +2048,9 @@
       "downloaded_dimensions": "1024x768",
       "changes": "cropped, resized to 1200x675, converted to WebP"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "С Татьяниным днём! Поздравь знакомых Татьян",
+    "pushBody": "Праздник студентов и всех, кто до сих пор любит узнавать новое, даже если диплом давно на полке. Загляни в ленту NEBO."
   },
   {
     "event_date": null,
@@ -1983,7 +2083,9 @@
       "downloaded_dimensions": "1024x673",
       "changes": "resized, black background extended to 1200x675, converted to WebP"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Год на Нептуне длится 165 земных лет!",
+    "pushBody": "С момента открытия он успел сделать всего один оборот вокруг Солнца. Красивый факт для паузы в ленте NEBO."
   },
   {
     "event_date": "2027-01-29",
@@ -2016,7 +2118,9 @@
       "downloaded_dimensions": "1024x683",
       "changes": "cropped, resized to 1200x675, converted to WebP"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Сегодня День головоломок - дай глазам отдых",
+    "pushBody": "Пазл, судоку или настолка вечером разгружают голову лучше бесконечной ленты. Уютная идея на вечер в ленте NEBO."
   },
   {
     "event_date": "2027-01-29",
@@ -2048,7 +2152,9 @@
       "commons_search": "https://commons.wikimedia.org/w/index.php?title=Special:MediaSearch&type=image&search=last%20quarter%20waning%20half%20moon%20morning%20sky",
       "openverse_search": "https://openverse.org/search/image?q=last%20quarter%20waning%20half%20moon%20morning%20sky"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Луна пошла на убыль: закрываем январские хвосты",
+    "pushBody": "Самое время спокойно разобрать мелкие задачи и освободить место под февраль. Короткий настрой дня - в ленте NEBO."
   },
   {
     "event_date": "2027-01-30",
@@ -2078,7 +2184,9 @@
       "commons_search": "https://commons.wikimedia.org/w/index.php?title=Special:MediaSearch&type=image&search=schoolchildren%20paper%20peace%20doves",
       "openverse_search": "https://openverse.org/search/image?q=schoolchildren%20paper%20peace%20doves"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Одна добрая фраза решает половину споров",
+    "pushBody": "Сегодня день мирного общения - попробуй ответить мягче тому, кто на взводе, и удивишься результату. Читай в NEBO."
   },
   {
     "event_date": null,
@@ -2111,7 +2219,9 @@
       "original_dimensions": "4032x3024",
       "changes": "cropped and resized to 1200x675, converted to WebP"
     },
-    "requires_editor_review": true
+    "requires_editor_review": true,
+    "pushTitle": "Как мороз рисует целые леса на окнах?",
+    "pushBody": "И при этом ни разу не повторяет узор! Зимняя магия физики за одну минуту чтения ждёт тебя в ленте NEBO."
   },
   {
     "event_date": "2027-02-01",

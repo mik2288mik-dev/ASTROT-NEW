@@ -17,7 +17,7 @@ const PAIRS: readonly BannerPair[] = [
     target: 'year2027',
     order: 1,
     tone: 'peach',
-    imageUrl: '/assets/forecast-covers/banners/year-2027.webp',
+    imageUrl: '/assets/home-banners/promo-year2027.webp',
     title: 'Что ждёт тебя в 2027 году?',
     freeBadge: '299 ₽ · или в Plus за 1 ₽',
     freeCaption: 'Узнать важные даты',

@@ -74,7 +74,7 @@ export async function monthCalendar(userId: string, month: string, prepare: bool
     lockKey, operation: 'month-calendar', allowLocalLockFallback: false, readCached,
     generate: async () => {
       // A restart or a malformed response must not trigger a new bill on every open.
-      const pausedUntil = Date.now() + 10 * 60000;
+      const pausedUntil = Date.now() + 90_000;
       await save({ pendingUntil: Date.now() + 125000, pausedUntil });
       let copy: MonthCalendarCopy;
       try {
