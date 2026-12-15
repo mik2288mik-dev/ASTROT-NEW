@@ -2,15 +2,16 @@ import { getPersonalForecastSystemPrompt } from '../lib/voice/contracts/personal
 
 describe('personal day forecast voice', () => {
   const prompt = getPersonalForecastSystemPrompt('ru', 'today');
-  it('asks for plain spoken Russian instead of hedged paper language', () => {
-    expect(prompt).toContain('Цепочки из «возможно», «может быть», «вероятно»');
-    expect(prompt).toContain('Мистику, судьбу, космос, поучения');
-    expect(prompt).toContain('Воду, которая подходит любому дню');
-    expect(prompt).toContain('В тексте нет астрологии');
+  it('asks for plain spoken Russian instead of coaching or paper language', () => {
+    expect(prompt).toContain('разговорный русский язык на «ты»');
+    expect(prompt).toContain('Без коучинга');
+    expect(prompt).toContain('НИКОГДА не называй планеты, знаки, аспекты');
+    expect(prompt).toContain('без длинного тире');
   });
 
-  it('does not teach the model generic situations', () => {
-    expect(prompt).not.toContain('Примеры ниже');
-    expect(prompt).not.toMatch(/перестановк|переписк/iu);
+  it('prevents repetitive generic work-task boilerplate', () => {
+    expect(prompt).toContain('НИКОГДА не пиши про «важное дело» два дня подряд');
+    expect(prompt).toContain('ЗАПРЕТ НА ПАРАЗИТЫ ПРО «ДЕЛО»');
+    expect(prompt).toContain('ЖЁСТКИЙ ЗАПРЕТ НА КОПИРКУ');
   });
 });

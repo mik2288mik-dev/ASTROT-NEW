@@ -35,6 +35,7 @@ const HOLE = /\{\{\s*([^{}]+?)\s*\}\}/g;
 const WHOLE_HOLE = /^\{\{\s*([^{}]+?)\s*\}\}$/;
 
 function lookup(path: string, scope: Scope): unknown {
+  if (path.startsWith('!')) return !lookup(path.slice(1).trim(), scope);
   if (path === 'true') return true;
   if (path === 'false') return false;
   if (path === 'null') return null;

@@ -30,7 +30,7 @@ async function context(userId: string, key: string, version: string) {
 }
 
 export async function prepareWeekOverview(userId: string, monday: string) {
-  const { natal, read, save, lockKey } = await context(userId, monday, 'week-spheres-v2');
+  const { natal, read, save, lockKey } = await context(userId, monday, 'week-spheres-v3');
   return withContentGenerationLock<WeekOverview>({
     lockKey, operation: 'week-overview',
     readCached: async () => {

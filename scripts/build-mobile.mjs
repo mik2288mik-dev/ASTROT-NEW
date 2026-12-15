@@ -103,12 +103,11 @@ fs.rmSync(path.join(outputDirectory, 'natal-art'), { recursive: true, force: tru
 fs.rmSync(path.join(outputDirectory, 'zodiac'), { recursive: true, force: true });
 fs.rmSync(path.join(outputDirectory, 'assets', 'card-backgrounds'), { recursive: true, force: true });
 fs.rmSync(path.join(outputDirectory, 'assets', 'video-posters'), { recursive: true, force: true });
-// Canvas videos stream via apiUrl() on native; keep only static images/icons/JSON in out/canvas-assets/.
+// Canvas heavy element/day videos stream via apiUrl() on native; keep small zodiac/cat/bubbles .webm loops locally so Android WebView plays them offline without 404.
 const canvasAssetsOutput = path.join(outputDirectory, 'canvas-assets');
 if (fs.existsSync(canvasAssetsOutput)) {
   for (const entry of fs.readdirSync(canvasAssetsOutput, { withFileTypes: true })) {
-    // Keep the 6 small Rest/Breath .mp4 loops + rest-bubbles.webm locally so Android WebView plays them offline without 404.
-    if (entry.isFile() && /\.webm$/i.test(entry.name) && entry.name !== 'rest-bubbles.webm') {
+    if (entry.isFile() && /^nebo-(?:day|nov)-.*\.webm$/i.test(entry.name)) {
       fs.rmSync(path.join(canvasAssetsOutput, entry.name), { force: true });
     }
   }

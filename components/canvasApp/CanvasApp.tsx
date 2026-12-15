@@ -73,7 +73,7 @@ import type { OneTimeProductId } from '../../lib/oneTimeProducts';
 import type { PremiumPlanId } from '../../lib/premiumPricing';
 
 type CanvasInstance = {
-  state: { popup?: unknown; screen?: string };
+  state: { popup?: unknown; screen?: string; account?: string };
   setState: (patch: Record<string, unknown>) => void;
   lastVals?: { bar?: { back?: boolean }; back?: () => void };
   paid: () => void;
@@ -142,7 +142,7 @@ const PLAN_BY_LABEL: ReadonlyArray<[RegExp, PremiumPlanId]> = [[/месяц/, 'p
 const GIFT_BY_LABEL: ReadonlyArray<[RegExp, OneTimeProductId]> = [[/3 месяца/, 'gift_plus_3m'], [/год/, 'gift_plus_12m'], [/месяц/, 'gift_plus_1m']];
 const ONE_TIME_BY_KIND: Record<string, OneTimeProductId> = {
   spread: 'spread_3', spread3: 'spread_3', runes: 'spread_3', numbers: 'eso_month', esoteric60: 'eso_month', tips: 'tips_199', tips1: 'tips_199', tips3: 'tips_597', tips5: 'tips_995',
-  buyNatal: 'natal_full', season: 'season_ahead', season3: 'season_ahead', year: 'year_ahead', packs: 'questions_3', buyPair: 'person_reading', buyPerson: 'person_reading', poster: 'poster_sky',
+  buyNatal: 'natal_full', season: 'season_ahead', season3: 'season_ahead', year: 'year_ahead', packs: 'questions_3', packs10: 'questions_10', astro7: 'astro_unlimited_7d', astro30: 'astro_unlimited_30d', buyPair: 'person_reading', buyPerson: 'person_reading', poster: 'poster_sky',
 };
 
 const readPref = (key: string): string | undefined => {
@@ -452,7 +452,8 @@ export default function CanvasApp() {
       if (planLabel) {
         const result = await requestRuStorePayment(profile, planLabel);
         if (result.status === 'completed') {
-          app.setState({ account: 'plus', owned: true });
+          try { window.localStorage.setItem('nebo_premium_1rub_redeemed_v1', '1'); } catch {}
+          app.setState({ account: 'plus', owned: true, introRedeemed: true });
           app.paid();
         } else if (result.status === 'pending') app.toast('Оплата проверяется. Premium включится, как только RuStore её подтвердит.');
         else if (result.status !== 'cancelled') app.toast('Оплата не прошла. Попробуй ещё раз.');
@@ -465,7 +466,7 @@ export default function CanvasApp() {
           if (!opened) { app.toast('Не получилось открыть купленный расклад. Проверь интернет.'); return; }
         }
         await afterPurchase?.(product as OneTimeProductId);
-        if (result.giftCode) app.toast(`Код подарка: ${result.giftCode}`);
+        if (result.giftCode) app.setState({ giftCode: result.giftCode, popup: 'giftDone', payStage: 0 });
         else app.paid();
       } else if (result.status === 'pending') app.toast('Оплата проверяется. Покупка появится, как только RuStore её подтвердит.');
       else if (result.status !== 'cancelled') app.toast('Покупка сейчас недоступна. Попробуй позже.');
@@ -791,8 +792,10 @@ export default function CanvasApp() {
             forecastCover={params.get('forecastCover') ?? 'photo'}
             natalStyle={params.get('natalStyle') ?? 'b'}
             layout={params.get('layout') ?? 'f'}
-            feedStyle={params.get('feedStyle') ?? 'default'}
+            feedStyle={params.get('feedStyle') ?? 'v2'}
+            feedTransition={params.get('feedTransition') ?? 't3'}
             heroStyle={params.get('heroStyle') ?? 'default'}
+            overlayRoot={shadow}
             nextPage={params.get('nextPage') ?? 'home'}
             start="today"
             account="guest"
@@ -1080,6 +1083,32 @@ export default function CanvasApp() {
           year = buildCanvasYear(engine, loaded?.profile ?? {}, loaded?.chart ?? snapshot?.chart);
         } catch { yearError = true; }
         renderNow();
+        // Overlay real one-shot AI 12-month reading for 2027 (cached durably on server/local)
+        const yearReq = localPreview
+          ? fetch('/api/content/forecast/year?preview=local&year=2027', { credentials: 'include' })
+          : apiFetch('/api/content/forecast/year?year=2027', { method: 'GET' });
+        void yearReq
+          .then((r) => (r.ok ? r.json() : null))
+          .then((aiData: { year?: number; rows?: string[][]; best?: string[][] } | null) => {
+            if (cancelled || !aiData || !Array.isArray(aiData.rows) || aiData.rows.length < 12) return;
+            const prevYear = year;
+            const aiView = {
+              rows: aiData.rows,
+              best: Array.isArray(aiData.best) && aiData.best.length ? aiData.best : (prevYear?.best || []),
+              forCalendarYear: (calYear: number) => {
+                if (calYear === (aiData.year || 2027)) {
+                  return {
+                    rows: aiData.rows!,
+                    best: Array.isArray(aiData.best) && aiData.best.length ? aiData.best! : (prevYear?.best || []),
+                  };
+                }
+                return prevYear?.forCalendarYear ? prevYear.forCalendarYear(calYear) : { rows: aiData.rows!, best: aiData.best || [] };
+              },
+            };
+            year = aiView as CanvasRealData['year'];
+            renderNow();
+          })
+          .catch(() => undefined);
       };
       let productState: Partial<CanvasRealData> = {};
       let natalOwned = false;
@@ -1088,7 +1117,7 @@ export default function CanvasApp() {
         const snapshot = await refreshPurchases(String(loaded.profile.id));
         esoAccess = hasEsoAccess(snapshot);
         natalOwned = Boolean(snapshot.natalFull);
-        productState = { natalFull: natalOwned, yearAhead: Boolean(snapshot.yearAhead), questionCredits: snapshot.questionCredits ?? 0, personCredits: snapshot.personCredits ?? 0, posterCredits: snapshot.posterCredits ?? 0, posterPreview: posterSample(), posterPreviews: posterSamples() };
+        productState = { natalFull: natalOwned, yearAhead: Boolean(snapshot.yearAhead), astroUntil: snapshot.astroUntil ?? null, questionCredits: snapshot.questionCredits ?? 0, personCredits: snapshot.personCredits ?? 0, posterCredits: snapshot.posterCredits ?? 0, posterPreview: posterSample(), posterPreviews: posterSamples() };
         purchases = buildCanvasPurchases(loaded.profile, snapshot);
         if (!cancelled) renderNow();
       };
@@ -1112,6 +1141,22 @@ export default function CanvasApp() {
         return posterCache;
       };
       const posterSample = (): string | undefined => posterSamples()?.light;
+      const downloadPoster = async (rawStyle: string, app: CanvasInstance) => {
+        const chart = canonicalChart();
+        if (!chart) {
+          app.toast('Сначала заполни дату рождения в профиле');
+          return;
+        }
+        const style: PosterStyle = (rawStyle === 'night' || rawStyle === 'gold' || rawStyle === 'graphite') ? rawStyle : 'light';
+        try {
+          await savePoster(drawPoster(chart, posterLines(), 2480, false, style), `nebo-poster-${style}.png`);
+          await apiFetch('/api/me/purchases', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'use_poster' }) }).catch(() => undefined);
+          await reloadPurchases().catch(() => undefined);
+          app.setState({ popup: 'paid', paidWhat: 'poster' });
+        } catch {
+          app.toast('Не получилось сохранить файл постера. Попробуй ещё раз.');
+        }
+      };
       afterPurchase = async (product) => {
         await reloadPurchases().catch(() => undefined);
         if (product === 'natal_full') {
@@ -1285,7 +1330,8 @@ export default function CanvasApp() {
           forecastCover={params.get('forecastCover') ?? 'photo'}
           natalStyle={params.get('natalStyle') ?? 'b'}
           layout={params.get('layout') ?? 'f'}
-          feedStyle={params.get('feedStyle') ?? 'default'}
+          feedStyle={params.get('feedStyle') ?? 'v2'}
+          feedTransition={params.get('feedTransition') ?? 't3'}
           heroStyle={params.get('heroStyle') ?? 'default'}
           nextPage={params.get('nextPage') ?? 'home'}
           start={params.get('start') ?? (real?.me.chartMissing ? 'error' : 'today')}
@@ -1302,6 +1348,8 @@ export default function CanvasApp() {
           localCalendar={localPreview}
           editorialView={localPreview && params.get('review') === 'editor'}
           previewDay={localPreview ? params.get('asOf') : null}
+          previewBanner={localPreview ? params.get('banner') : null}
+          yearPicker={params.get('yearPicker') ?? 'seasons'}
           localToday={snapshot?.today}
           bannerUserId={loaded?.profile.id}
           localYear={localPreview ? year : undefined}
@@ -1334,6 +1382,7 @@ export default function CanvasApp() {
           onPrefs={onPrefs}
           explainPoint={real ? explainPoint : undefined}
           openFreeTarotTable={openFreeTarotTable}
+          downloadPoster={real ? downloadPoster : undefined}
         />
         </CanvasErrorBoundary>,
       );
@@ -1378,18 +1427,16 @@ export default function CanvasApp() {
       }
       if (loaded && !loaded.profile.isPremium) {
         try {
-          const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-          const pending = window.localStorage.getItem('nebo_premium_offer_pending_v1') === '1';
-          const lastShown = Number(window.localStorage.getItem('nebo_premium_offer_last_shown_v2') || 0);
-          const dueByWeek = !lastShown || (Date.now() - lastShown >= WEEK_MS);
-          if (pending || dueByWeek) {
+          const offerStillActive = window.localStorage.getItem('nebo_premium_1rub_redeemed_v1') !== '1';
+          const shownThisLaunch = window.sessionStorage.getItem('nebo_premium_offer_session_v1') === '1';
+          if (offerStillActive && !shownThisLaunch) {
             window.localStorage.removeItem('nebo_premium_offer_pending_v1');
             window.setTimeout(() => {
-              if (!cancelled && instance.current && !instance.current.state.popup && instance.current.state.screen !== 'plus') {
-                try { window.localStorage.setItem('nebo_premium_offer_last_shown_v2', String(Date.now())); } catch {}
+              if (!cancelled && instance.current && !instance.current.state.popup && instance.current.state.screen !== 'plus' && instance.current.state.account !== 'plus') {
+                try { window.sessionStorage.setItem('nebo_premium_offer_session_v1', '1'); } catch {}
                 instance.current.setState({ popup: 'premiumOffer' });
               }
-            }, 1600);
+            }, 1400);
           }
         } catch {}
       }

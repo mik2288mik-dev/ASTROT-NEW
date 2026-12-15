@@ -49,9 +49,9 @@ function fakePool() {
       const found = [...gifts.entries()].find(([, gift]) => gift.invoice === params[0]);
       return { rows: found ? [{ code: found[0] }] : [] };
     }
-    if (text.startsWith('SELECT eso_until, season_ahead_until, spread_credits')) {
+    if (text.startsWith('SELECT eso_until, season_ahead_until, astro_until, spread_credits')) {
       const current = state.get(params[0]);
-      return { rows: current ? [{ eso_until: current.eso ? new Date(current.eso) : null, season_ahead_until: null, spread_credits: current.spreads }] : [] };
+      return { rows: current ? [{ eso_until: current.eso ? new Date(current.eso) : null, season_ahead_until: null, astro_until: null, spread_credits: current.spreads }] : [] };
     }
     if (text.startsWith('SELECT code, months, redeemed_at, created_at FROM plus_gift_codes')) {
       return { rows: [...gifts.entries()].filter(([, gift]) => gift.buyer === params[0]).map(([code, gift]) => ({ code, months: gift.months, redeemed_at: gift.redeemedBy ? new Date() : null, created_at: new Date() })) };
@@ -74,9 +74,10 @@ function fakePool() {
 describe('one-time products', () => {
   it('sells only products whose feature exists, with what the console says', () => {
     expect(Object.keys(ONE_TIME_PRODUCTS).sort()).toEqual([
+      'astro_unlimited_30d', 'astro_unlimited_7d',
       'eso_month', 'eso_year', 'gift_plus_12m', 'gift_plus_1m', 'gift_plus_3m',
       'natal_full', 'person_reading', 'poster_sky', 'questions_10', 'questions_3',
-      'season_ahead', 'spread_3', 'spread_one', 'tips_149', 'year_ahead',
+      'season_ahead', 'spread_3', 'spread_one', 'tips_149', 'tips_199', 'tips_597', 'tips_995', 'year_ahead',
     ]);
     expect(ONE_TIME_PRODUCTS.natal_full.priceRub).toBe(99);
     expect(ONE_TIME_PRODUCTS.year_ahead.priceRub).toBe(299);

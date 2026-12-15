@@ -67,6 +67,8 @@ function recentPeriodReadings(input: PersonalForecastGenerationInput) {
       body: item.fragments.filter((fragment) => fragment.kind === 'forecast')
         .map((fragment) => fragment.text).join(' ').slice(0, 900),
       closing: item.fragments.find((fragment) => fragment.kind === 'closing')?.text.slice(0, 220) || '',
+      notes: item.fragments.filter((fragment) => fragment.kind === 'fragment')
+        .map((fragment) => fragment.text).filter(Boolean).slice(0, 5),
     }));
 }
 
@@ -176,9 +178,14 @@ function dayRetryFeedback(reason: string | undefined, language: 'ru' | 'en'): st
       ? 'Предыдущий текст отклонён из-за запрещённого штампа, канцелярита, коучинга или мистики. Напиши новый текст обычным разговорным языком.'
       : 'The previous draft used banned cliches, report language, coaching, or mysticism. Write a new reading in ordinary language.';
   }
+  if (reason.endsWith(':CHECKLIST_DO_DONT')) {
+    return language === 'ru'
+      ? 'Поля do и dont написаны как сухой чек-лист в инфинитиве («Принять...», «Показать...», «Не отвечать...»). Перепиши каждый пункт как живое полное обращение от доброго астролога на «ты», например: «Если тебя сегодня пригласят на встречу, соглашайся смело - вечер получится тёплым» или «Сегодня отличный день, чтобы показать свою симпатию без лишних намёков».'
+      : 'The do and dont items read like dry checklist infinitives. Rewrite them as warm, complete conversational advice from an astrologer.';
+  }
   if (reason.endsWith(':REPEATED_READING')) {
     return language === 'ru'
-      ? 'Предыдущий текст повторил недавний прогноз. Найди другое подтверждённое наблюдение в расчёте и напиши новый сюжет и заголовок.'
+      ? 'Предыдущий текст повторил недавний прогноз (начало, тему «важного дела» или формулировки). Напиши про другую сторону жизни (общение, симпатия, отдых, прогулка, свежие впечатления, удачное совпадение), начни с нового слова и НЕ используй слова «важное дело», «продвинуть дело» или «откладывал».'
       : 'The previous draft repeated a recent reading. Find another supported observation in the calculation and write a new story and title.';
   }
   if (reason.includes(':TONE:ASTROLOGY_JARGON')) {
@@ -201,12 +208,124 @@ function dayRetryFeedback(reason: string | undefined, language: 'ru' | 'en'): st
     : 'The previous draft failed validation. Write a new coherent reading and short closing grounded in the calculation.';
 }
 
+function hasChecklistInfinitiveDoDont(forecast: PersonalForecastPackage): boolean {
+  const notes = forecast.overview.dayNotes;
+  if (!notes) return false;
+  const items = [...(notes.do || []), ...(notes.dont || [])];
+  const nonInfinitive = /^(?:пусть|хоть|чуть|есть|часть|радость|новость|ночь|речь|вещь|путь|почти|пять|шесть|девять|десять|двадцать|тридцать|мать|кровать|тетрадь|печать|смелость|лёгкость|легкость|тишь)$/iu;
+  return items.some((raw) => {
+    const text = String(raw || '').trim();
+    if (!text) return false;
+    const match = text.match(/^(?:(?:не|заранее|самому|самой|спокойно|просто|лучше)\s+)?([а-яё]+(?:ать|ять|ить|еть|уть|оть|ыть|ться|тись|чься|нуть|сти|зти|йти))(?![\p{L}])/iu);
+    if (!match) return false;
+    return !nonInfinitive.test(match[1]);
+  });
+}
+
+function detectDayRepetitionIssue(
+  forecast: PersonalForecastPackage,
+  recent: Array<{ date: string; title: string; body: string; notes: string[] }>,
+): string | null {
+  if (!recent.length) return null;
+  const wordsOf = (s: string) => (String(s || '').toLowerCase().match(/[а-яёa-z0-9]+/giu) || []);
+  const firstWord = (s: string) => wordsOf(s)[0] || '';
+  const curBody = String(forecast.overview.text || '');
+  const curFirst = firstWord(curBody);
+  const prevFirst = firstWord(recent[0]?.body || '');
+  if (curFirst && prevFirst && curFirst === prevFirst) {
+    return `SAME_OPENING_WORD:${curFirst}`;
+  }
+  const prevTrigrams = new Set<string>();
+  const prevNoteSets: Set<string>[] = [];
+  for (const r of recent.slice(0, 4)) {
+    const rw = wordsOf(r.body);
+    for (let i = 0; i <= rw.length - 3; i += 1) {
+      prevTrigrams.add(`${rw[i]} ${rw[i + 1]} ${rw[i + 2]}`);
+    }
+    for (const n of r.notes || []) {
+      const nw = wordsOf(n).filter((w) => w.length > 3).map((w) => w.slice(0, 5));
+      if (nw.length >= 2) prevNoteSets.push(new Set(nw));
+    }
+  }
+  const cw = wordsOf(curBody);
+  let repeatedTrigrams = 0;
+  for (let i = 0; i <= cw.length - 3; i += 1) {
+    if (prevTrigrams.has(`${cw[i]} ${cw[i + 1]} ${cw[i + 2]}`)) repeatedTrigrams += 1;
+  }
+  if (repeatedTrigrams >= 2) return 'REPEATED_BODY_PHRASES';
+
+  const curAll = `${curBody}\n${(forecast.overview.dayNotes?.do || []).join('\n')}\n${(forecast.overview.dayNotes?.dont || []).join('\n')}`;
+  const deloCliche = /(?:продвин\p{L}*\s+(?:важн\p{L}*\s+)?дел|двин\p{L}*\s+важн\p{L}*\s+дел|шаг\s+в\s+важн\p{L}*\s+дел|дел\p{L}*,?\s+котор\p{L}*\s+(?:давно\s+)?(?:откладыва|требовал)|взяться\s+за\s+важн\p{L}*\s+дел)/iu;
+  if (deloCliche.test(curAll)) return 'DELO_CLICHE';
+  const hasDeloFocus = (s: string) => /(?:^|[^\p{L}])(?:дело|дела|делах|деле|задач\p{L}*)(?![\p{L}])/iu.test(s);
+  if (hasDeloFocus(curAll) && recent[0] && hasDeloFocus(`${recent[0].body}\n${(recent[0].notes || []).join('\n')}`)) {
+    return 'CONSECUTIVE_DELO_THEME';
+  }
+  const curNotes = [...(forecast.overview.dayNotes?.do || []), ...(forecast.overview.dayNotes?.dont || [])];
+  for (const cn of curNotes) {
+    const nw = wordsOf(cn).filter((w) => w.length > 3).map((w) => w.slice(0, 5));
+    if (nw.length < 2) continue;
+    for (const ps of prevNoteSets) {
+      const overlap = nw.filter((w) => ps.has(w)).length;
+      if (overlap >= 3 && overlap / Math.min(nw.length, ps.size) >= 0.45) {
+        return 'REPEATED_DO_DONT';
+      }
+    }
+  }
+  return null;
+}
+
 function dayVisibleToneCodes(forecast: PersonalForecastPackage): string[] {
   const notes = forecast.overview.dayNotes;
   const visible = [forecast.overview.title, forecast.overview.text,
     ...(notes?.do || []), ...(notes?.dont || []),
     ...(notes?.why || []).flatMap(({ fact, meaning }) => [fact, meaning])];
   return getPersonalForecastToneViolationCodes(visible.join('\n'));
+}
+
+const SIGN_TRAIT_RU: Record<string, string> = {
+  Aries: 'прямой, быстрый, любит первым переходить к делу',
+  Taurus: 'основательный, любит комфорт, вкус и надёжность, не терпит когда на него давят',
+  Gemini: 'живой, любопытный, легко переключается и схватывает идеи на лету',
+  Cancer: 'дорожит близкими, запоминает детали и сразу замечает фальшь',
+  Leo: 'яркий, щедрый, любит признание, тепло и искренний интерес',
+  Virgo: 'внимательный к мелочам, ценит ясность, порядок и здравый смысл',
+  Libra: 'дипломатичный, ценит вкус, красоту и честный договор',
+  Scorpio: 'глубокий, сдержанный снаружи, но решительный и упорный внутри',
+  Sagittarius: 'широкий во взглядах, любит свободу, смысл и новые впечатления',
+  Capricorn: 'выдержанный, держит слово, уважает результат и долгую дистанцию',
+  Aquarius: 'независимый, думает нестандартно, любит свободу и свежие идеи',
+  Pisces: 'душевный, с хорошим чутьём на людей и живым воображением, не любит суеты',
+};
+
+const SIGN_NAME_RU: Record<string, string> = {
+  Aries: 'Овен', Taurus: 'Телец', Gemini: 'Близнецы', Cancer: 'Рак',
+  Leo: 'Лев', Virgo: 'Дева', Libra: 'Весы', Scorpio: 'Скорпион',
+  Sagittarius: 'Стрелец', Capricorn: 'Козерог', Aquarius: 'Водолей', Pisces: 'Рыбы',
+};
+
+function signOfLon(lon?: number): string {
+  if (!Number.isFinite(lon)) return '';
+  const keys = ['Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius', 'Capricorn', 'Aquarius', 'Pisces'];
+  return keys[Math.floor((((Number(lon) % 360) + 360) % 360) / 30)] || '';
+}
+
+function buildCompactReader(natal: NatalChartDataV2, profile: UserProfile) {
+  const raw = getPersonalForecastRawProfile(profile);
+  const pos = natal?.positions || {};
+  const sunSign = pos.sun?.sign || signOfLon(pos.sun?.longitude);
+  const moonSign = natal?.chartQuality?.birthTimeMode !== 'unknown'
+    ? (pos.moon?.sign || signOfLon(pos.moon?.longitude))
+    : '';
+  const ascSign = natal?.chartQuality?.ascendantReliable && natal?.angles?.ascendant
+    ? (natal.angles.ascendant.sign || signOfLon(natal.angles.ascendant.longitude))
+    : '';
+  return {
+    gender: raw.gender,
+    ...(sunSign && SIGN_NAME_RU[sunSign] ? { sun: SIGN_NAME_RU[sunSign] } : {}),
+    ...(moonSign && SIGN_NAME_RU[moonSign] ? { moon: SIGN_NAME_RU[moonSign] } : {}),
+    ...(ascSign && SIGN_NAME_RU[ascSign] ? { ascendant: SIGN_NAME_RU[ascSign] } : {}),
+  };
 }
 
 /** One provider request using the saved chart and the selected date calculation. */
@@ -223,12 +342,45 @@ export async function generatePersonalForecastPackage(
     const formattedDate = input.window.periodStart.substring(0, 10);
     systemPrompt = getPersonalForecastSystemPrompt(language, 'today');
 
+    const rawBrief = buildPersonalDayBrief(input.natal, input.window);
+    const allEvents = Array.isArray(rawBrief?.main_events) ? rawBrief.main_events : [];
+    const formatEv = (ev: any, isBackground: boolean) => ({
+      aspect: ev.what,
+      feel: ev.tone === 'гармоничный аспект'
+        ? 'поддержка'
+        : ev.tone === 'соединение'
+          ? 'яркий акцент'
+          : 'нужна выдержка',
+      ...(isBackground ? { scope: 'фон нескольких дней (не делай главной темой, если вчера уже упоминали)' } : { scope: 'только сегодня' }),
+    });
+    const dailyFirst = allEvents.filter((ev: any) => ev?.lasts === 'только сегодня' || Number(ev?.exactness_degrees) <= 0.45);
+    const otherEv = allEvents.filter((ev: any) => !dailyFirst.includes(ev));
+    const leanInfluences = [
+      ...dailyFirst.slice(0, 2).map((ev: any) => formatEv(ev, false)),
+      ...otherEv.slice(0, 1).map((ev: any) => formatEv(ev, true)),
+    ];
+    const daySignals = {
+      ...(rawBrief?.moon?.sign ? { moon_sign: rawBrief.moon.sign } : {}),
+      ...(rawBrief?.moon?.phase ? { moon_phase: rawBrief.moon.phase } : {}),
+      ...(rawBrief?.moon?.next_sign ? { moon_next_sign: rawBrief.moon.next_sign } : {}),
+      key_influences: leanInfluences,
+      ...(Array.isArray(rawBrief?.retrograde) && rawBrief.retrograde.length ? { retrograde: rawBrief.retrograde } : {}),
+    };
     const retryFeedback = dayRetryFeedback(input.retryReason, language);
+    const firstWordOf = (s: string) => (String(s || '').trim().match(/^[^\s.,!?:;—-]+/u) || [''])[0];
+    const compactHistory = recentReadings.slice(0, 4).map((r) => ({
+      date: r.date,
+      title: r.title,
+      forbidden_first_word: firstWordOf(r.body),
+      body: String(r.body || '').slice(0, 600),
+      ...(r.notes.length ? { used_do_dont: r.notes } : {}),
+    }));
+    const reader = buildCompactReader(input.natal, input.profile);
     writerInput = {
-      gender: getPersonalForecastRawProfile(input.profile).gender,
-      day_brief: buildPersonalDayBrief(input.natal, input.window),
+      reader,
+      day_signals: daySignals,
       selected_date: { start: formattedDate, timezone: input.window.timezone },
-      recent_history: recentReadings,
+      recent_history: compactHistory,
       ...(retryFeedback ? { retry_feedback: retryFeedback } : {}),
     };
 
@@ -327,7 +479,7 @@ export async function generatePersonalForecastPackage(
     const recentTitles = new Set(recentReadings.map((reading) => normalizeTitle(reading.title)));
     const fresh = candidates.filter(value => !recentTitles.has(normalizeTitle(value)));
     // A concrete second title is already in this response. No extra generation.
-    const genericWarmth = /(?:^| )тепл(?:ый|ой|ая|ого|ое|ые|ых|ыми|ом|ую|о|а)(?: |$)/u;
+    const genericWarmth = /(?:^| )(?:тепл(?:ый|ой|ая|ого|ое|ые|ых|ыми|ом|ую|о|а)|уютн(?:ый|ой|ая|ого|ое|ые)|уют|уюта|выдох|мелочей)(?: |$)/u;
     title = fresh.find(value => !genericWarmth.test(normalizeTitle(value)))
       ?? fresh[0]
       ?? candidates[0] ?? fallbackTitles.day;
@@ -375,16 +527,26 @@ export async function generatePersonalForecastPackage(
       title, forecast: text, closing: closingText } };
   const error = getPersonalForecastPackageValidationError(result);
   if (error) throw new Error(`PERSONAL_FORECAST_GENERATION_INVALID:${error}`);
-  // Improve an explicitly problem-led, astro-jargon, or coaching/filler day once, without losing a readable forecast.
+  // Improve an explicitly problem-led, astro-jargon, coaching/filler, checklist do/dont, or repeated day once, without losing a readable forecast.
   const toneCodes = input.period === 'day' && !input.toneRewriteAttempted ? dayVisibleToneCodes(result) : [];
-  if (toneCodes.length) {
-    const retryReason = toneCodes.some((code) => code === 'ASTROLOGY_JARGON' || code === 'ASTROLOGY_TERMS')
-      ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:ASTROLOGY_JARGON'
-      : toneCodes.some((code) => code === 'MORBID_OR_ACCOUNTING')
-        ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:ACCOUNTING_OR_MORBID'
-        : toneCodes.some((code) => code === 'COACHING_CLICHE' || code === 'FILLER_WATER')
-          ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:COACHING_OR_FILLER'
-          : 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:NEGATIVE';
+  const checklistTips = input.period === 'day' && language === 'ru' && !input.toneRewriteAttempted && !toneCodes.length
+    ? hasChecklistInfinitiveDoDont(result)
+    : false;
+  const repetitionIssue = input.period === 'day' && !input.toneRewriteAttempted && !toneCodes.length && !checklistTips
+    ? detectDayRepetitionIssue(result, recentReadings)
+    : null;
+  if (toneCodes.length || checklistTips || repetitionIssue) {
+    const retryReason = checklistTips
+      ? 'PERSONAL_FORECAST_GENERATION_INVALID:CHECKLIST_DO_DONT'
+      : repetitionIssue
+        ? 'PERSONAL_FORECAST_GENERATION_INVALID:REPEATED_READING'
+        : toneCodes.some((code) => code === 'ASTROLOGY_JARGON' || code === 'ASTROLOGY_TERMS')
+          ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:ASTROLOGY_JARGON'
+          : toneCodes.some((code) => code === 'MORBID_OR_ACCOUNTING')
+            ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:ACCOUNTING_OR_MORBID'
+            : toneCodes.some((code) => code === 'COACHING_CLICHE' || code === 'FILLER_WATER')
+              ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:COACHING_OR_FILLER'
+              : 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:NEGATIVE';
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const rewritten = await Promise.race([
@@ -397,7 +559,7 @@ export async function generatePersonalForecastPackage(
           timer = setTimeout(() => reject(new Error('PERSONAL_FORECAST_TONE_REWRITE_TIMEOUT')), 25_000);
         }),
       ]);
-      if (!dayVisibleToneCodes(rewritten).length) {
+      if (!dayVisibleToneCodes(rewritten).length && (!repetitionIssue || !detectDayRepetitionIssue(rewritten, recentReadings))) {
         return rewritten;
       }
     } catch {

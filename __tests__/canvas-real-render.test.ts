@@ -168,7 +168,7 @@ describe('CanvasApp real-account render smoke', () => {
     expect(forCalendarYear).toHaveBeenCalledWith(2027);
     expect(view.year.visibleRows).toHaveLength(count);
     expect(view.year.visibleRows[0].month).toBe('2027 1');
-    expect(view.year.best[0]).toMatchObject({ k: 'Дела', v: 'март' });
+    expect(view.year.best[0]).toMatchObject({ k: 'Работа и дела', v: 'март' });
     expect(view.year.locked).toBe(count === 2);
     inst.nextBack();
     expect(inst.state.screen).toBe('today');
@@ -707,17 +707,28 @@ describe('CanvasApp real-account render smoke', () => {
     for (const idx of [0, 3, 5, 9, 12]) {
       inst.renderVals().tarot.fan[idx].pick();
     }
-    // Opening without a question is blocked and highlights the required input
+    // Opening without a question is now allowed seamlessly (question is optional)
     inst.renderVals().tarot.open();
-    const blockedTarot = inst.renderVals();
-    expect(blockedTarot.show.tarotDeck).toBe(true);
-    expect(blockedTarot.tarot.qNeed).toBe(true);
-    // Setting a real question lets the spread open cleanly
+    const openNoQ = inst.renderVals();
+    expect(openNoQ.show.tarotRead).toBe(true);
+    expect(openNoQ.tarot.qNeed).toBe(false);
+    expect(openNoQ.tarot.hasQ).toBe(false);
+    // And opening with a custom question also displays the question cleanly
     inst.setState({ tarotQ: 'Что ждёт нас в ближайший месяц?' });
     inst.renderVals().tarot.open();
     const postTarot = inst.renderVals();
     expect(postTarot.show.tarotRead).toBe(true);
     expect(postTarot.tarot.hasQ).toBe(true);
+    // Verify 78-card deck gallery, 3D viewer + pure fullscreen toggle, and pinned Astrologer NEBO in Messages
+    expect(postTarot.tarotGallery.cards).toHaveLength(78);
+    postTarot.tarot.cards[0].open3d();
+    expect(inst.renderVals().tarotViewer.on).toBe(true);
+    expect(inst.renderVals().tarotViewer.showDesc).toBe(true);
+    inst.renderVals().tarotViewer.togglePure();
+    expect(inst.renderVals().tarotViewer.showDesc).toBe(false);
+    inst.renderVals().tarotViewer.close();
+    expect(inst.renderVals().tarotViewer.on).toBe(false);
+    expect(postTarot.cres.gauge.isLegacy).toBe(true);
     expect(postTarot.tarot.cards).toHaveLength(5);
     expect(postTarot.tarot.hasProof).toBe(true);
     expect(postTarot.tarot.proof.verified).toBe(true);
@@ -837,9 +848,10 @@ describe('CanvasApp real-account render smoke', () => {
     expect(tplRaw).not.toContain('misha@example.com');
     expect(tplRaw).toContain('Так выглядит пример расклада. Твой будет про твой вопрос.');
     expect(tplRaw).toContain('["Понятно"]');
-    // 5. Card of the Day 3 equal buttons row with Закрыть
-    expect(tplRaw).toContain('grid-template-columns: repeat(3, minmax(0, 1fr))');
+    // 5. Card of the Day clean 2-button row (Поделиться + Закрыть) without confusing Сохранить
+    expect(tplRaw).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
     expect(tplRaw).toContain('"onClick":"{{ closeCard }}"');
+    expect(tplRaw).not.toContain('"onClick":"{{ toastSaved }}"');
 
     // 4. Month calendar highlights BOTH good (green) and challenging (red/peach) days in live month
     const plusInst = new Component({ account: 'plus' });
@@ -1203,9 +1215,10 @@ describe('CanvasApp real-account render smoke', () => {
     expect(logicRaw).not.toContain('support@tvoi-goroskop.ru');
     expect(tplRaw).not.toContain('support@tvoi-goroskop.ru');
 
-    // 9. Frameless v3 is now the default feed style; v1/v2/v3 and h1/h2/h3 variants still work on canvas-compare
-    expect(baseVals.n.feedStyle).toBe('v3');
+    // 9. Journal v2 is now the default feed style; v1/v2/v3 and h1/h2/h3 variants still work on canvas-compare
+    expect(baseVals.n.feedStyle).toBe('v2');
     expect(baseVals.n.heroStyle).toBe('default');
+    expect(typeof baseVals.n.closeLightbox).toBe('function');
     for (const feedStyle of ['v1', 'v2', 'v3'] as const) {
       const fInst = new Component({ account: 'free', vr: 'navN4', homeNov: 'true', nextPage: 'home', feedStyle });
       expect(fInst.renderVals().n.feedStyle).toBe(feedStyle);

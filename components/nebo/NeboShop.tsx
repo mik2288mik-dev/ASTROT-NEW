@@ -87,6 +87,8 @@ export function NeboShop({ profile, plusContent }: NeboShopProps) {
       } else if (grant.kind === 'eso_days') {
         const periodLabel = grant.days >= 360 ? '12 месяцев' : `${grant.days} дней`;
         setDoneText({ title: 'Эзотерика открыта', text: `Таро, руны и числа имени теперь без ограничений на ${periodLabel}.`, code: '', months: 0, reload: false });
+      } else if (grant.kind === 'astro_days') {
+        setDoneText({ title: 'Безлимит Астролога NEBO открыт', text: `Чат с Астрологом NEBO открыт без ограничений на ${grant.days} дней (до 60 сообщений в день).`, code: '', months: 0, reload: false });
       } else if (grant.kind === 'season_days') {
         setDoneText({ title: 'Сезон вперёд открыт', text: 'Прогноз по твоей карте на 3 месяца уже доступен.', code: '', months: 0, reload: false });
       } else if (grant.kind === 'unlock') {
@@ -170,6 +172,20 @@ export function NeboShop({ profile, plusContent }: NeboShopProps) {
       ) : null}
       {note ? <p className="nebo-shop-note is-alert" role="alert">{note}</p> : null}
 
+      <h2 className="nebo-shop-head">Астролог NEBO</h2>
+      <div className="nebo-shop-list">
+        {purchases.astroUntil && new Date(purchases.astroUntil).getTime() > Date.now()
+          ? row(ONE_TIME_PRODUCTS.astro_unlimited_30d.image, 'Безлимит Астролога NEBO', `Открыт до ${new Date(purchases.astroUntil).toLocaleDateString('ru-RU')}`, 'Есть', () => undefined, true)
+          : (
+            <>
+              {product('astro_unlimited_7d')}
+              {product('astro_unlimited_30d')}
+            </>
+          )}
+        {product('questions_10', (purchases.questionCredits ?? 0) > 0 ? `${ONE_TIME_PRODUCTS.questions_10.priceRub} ₽ · есть ${purchases.questionCredits}` : undefined)}
+        {product('questions_3', (purchases.questionCredits ?? 0) > 0 ? `${ONE_TIME_PRODUCTS.questions_3.priceRub} ₽ · есть ${purchases.questionCredits}` : undefined)}
+      </div>
+
       <h2 className="nebo-shop-head">Прогнозы и карта</h2>
       <div className="nebo-shop-list">
         {purchases.natalFull
@@ -181,7 +197,6 @@ export function NeboShop({ profile, plusContent }: NeboShopProps) {
         {purchases.yearAhead
           ? row(ONE_TIME_PRODUCTS.year_ahead.image, ONE_TIME_PRODUCTS.year_ahead.title, 'Уже открыто навсегда', 'Есть', () => undefined, true)
           : product('year_ahead')}
-        {product('questions_3', (purchases.questionCredits ?? 0) > 0 ? `${ONE_TIME_PRODUCTS.questions_3.priceRub} ₽ · есть ${purchases.questionCredits}` : undefined)}
         {product('person_reading', (purchases.personCredits ?? 0) > 0 ? `${ONE_TIME_PRODUCTS.person_reading.priceRub} ₽ · есть ${purchases.personCredits}` : undefined)}
         {product('poster_sky', (purchases.posterCredits ?? 0) > 0 ? `${ONE_TIME_PRODUCTS.poster_sky.priceRub} ₽ · есть ${purchases.posterCredits}` : undefined)}
       </div>
@@ -213,7 +228,11 @@ export function NeboShop({ profile, plusContent }: NeboShopProps) {
       ) : null}
 
       <h2 className="nebo-shop-head">Поддержать</h2>
-      <div className="nebo-shop-list">{product('tips_149')}</div>
+      <div className="nebo-shop-list">
+        {product('tips_199')}
+        {product('tips_597')}
+        {product('tips_995')}
+      </div>
 
       <CosmicSheet open={sheet === 'redeem'} title="Есть код?" onClose={() => setSheet(null)} closeLabel="Закрыть">
         <div className="nebo-shop-sheet">

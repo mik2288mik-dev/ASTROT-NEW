@@ -7,7 +7,7 @@ import { HOME_BANNER_TARGETS, HOME_CARD_INTERNAL_TARGETS, parseHomeCard, safeHom
 import { invalidateHomeCards } from '../../../services/homeCardsService';
 import styles from '../../../styles/admin/HomeCardsEditor.module.css';
 
-const TARGET_LABELS: Record<HomeCardInternalTarget, string> = { today: 'Сегодня', week: 'Неделя', month: 'Месяц', year2027: 'Год вперёд · 2027', zodiac: 'Гороскоп', natal: 'Натальная карта', compatibility: 'Совместимость', matrix: 'Матрица судьбы', saved: 'Сохранённое', premium: 'Premium', encyclopedia: 'Энциклопедия', settings: 'Настройки', support: 'Поддержка' };
+const TARGET_LABELS: Record<HomeCardInternalTarget, string> = { today: 'Сегодня', week: 'Неделя', month: 'Месяц', year2027: 'Год вперёд · 2027', zodiac: 'Гороскоп', natal: 'Натальная карта', compatibility: 'Совместимость', matrix: 'Матрица судьбы', saved: 'Сохранённое', premium: 'Premium', encyclopedia: 'Энциклопедия', settings: 'Настройки', support: 'Поддержка', poster: 'Постер NEBO', tarot: 'Таро', astrologer: 'Астролог NEBO' };
 const IMAGES = [
   { label: 'Солнце', url: '/assets/nebo-refined/today.png' },
   { label: 'Натальная карта', url: '/assets/nebo-refined/natal-chart.png' },

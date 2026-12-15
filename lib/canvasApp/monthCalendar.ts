@@ -46,7 +46,10 @@ export function aspectsAt(engine: typeof Astronomy, natal: PersonalPoints, key: 
       const distance = Math.abs(((lon - natal[point]! + 540) % 360) - 180);
       for (const { angle, tone, orb: max } of ASPECT_DEFS) {
         const orb = Math.abs(distance - angle);
-        const limit = Math.min(max, planet === 'Saturn' || planet === 'Jupiter' ? 2 : 3);
+        const isSlow = planet === 'Saturn' || planet === 'Jupiter';
+        // Keep slow background planets (Jupiter/Saturn) tightly focused on their exact peak days (~0.18° for weight >= 0.8),
+        // while fast personal planets (Sun/Mercury/Venus/Mars) shape the day-to-day calendar (~0.72° for weight >= 0.8).
+        const limit = Math.min(max, isSlow ? 0.9 : 3.6);
         if (orb >= limit) continue;
         const hard = tone === 'pressure' || (tone === 'accent' && (planet === 'Mars' || planet === 'Saturn'));
         factors.push({ id: [planet, point, angle].join(':'), planet, point, angle,
