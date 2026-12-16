@@ -163,7 +163,7 @@ export function NeboShop({ profile, plusContent }: NeboShopProps) {
       <div className="nebo-shop-list">
         {hasActivePremium(profile)
           ? row('/assets/shop/plus.webp', 'NEBO Plus', 'всё в NEBO уже открыто', 'активна', () => undefined, true)
-          : row('/assets/shop/plus.webp', 'NEBO Plus', 'первый месяц 1 ₽, далее 399 ₽/мес · или 3 мес / год', plusOpen ? 'Свернуть' : '1 ₽', () => setPlusOpen((open) => !open))}
+          : row('/assets/shop/plus.webp', 'NEBO Plus', 'первый месяц 1 ₽, далее 249 ₽/мес · или 3 мес / год', plusOpen ? 'Свернуть' : '1 ₽', () => setPlusOpen((open) => !open))}
       </div>
       {plusOpen && !hasActivePremium(profile) ? <div className="nebo-shop-plus">{plusContent}</div> : null}
 
@@ -211,7 +211,7 @@ export function NeboShop({ profile, plusContent }: NeboShopProps) {
 
       <h2 className="nebo-shop-head">Подарки</h2>
       <div className="nebo-shop-list">
-        {row(ONE_TIME_PRODUCTS.gift_plus_1m.image, 'Подарить Plus', 'Другу на 1, 3 или 12 месяцев', 'от 399 ₽', () => { setNote(''); setSheet('gift'); }, !canBuy)}
+        {row(ONE_TIME_PRODUCTS.gift_plus_1m.image, 'Подарить Plus', 'Другу на 1, 3 или 12 месяцев', 'от 249 ₽', () => { setNote(''); setSheet('gift'); }, !canBuy)}
       </div>
       {purchases.giftCodes.length ? (
         <div className="nebo-shop-codes">

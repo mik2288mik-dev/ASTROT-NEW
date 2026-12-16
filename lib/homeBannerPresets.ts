@@ -63,7 +63,7 @@ const PAIRS: readonly BannerPair[] = [
     tone: 'mint',
     imageUrl: '/assets/home-banners/promo-month.webp',
     title: 'Какие дни на твоей стороне?',
-    freeBadge: 'В Plus · 1-й месяц за 1 ₽',
+    freeBadge: 'В Premium · 1-й месяц за 1 ₽',
     freeCaption: 'Открыть календарь',
     premiumBadge: 'По твоей натальной карте',
     premiumCaption: 'Смотреть месяц',

@@ -1802,7 +1802,7 @@ export const Settings: React.FC<SettingsProps> = ({
                                 <SettingsRow
                                     icon={icon('plus')}
                                     label={activePremium ? 'NEBO Plus' : (en ? tr('Get Plus') : 'Оформить Plus')}
-                                    value={activePremium ? (en ? tr('active') : 'активна') : (en ? tr('from 399 ₽') : 'от 399 ₽')}
+                                    value={activePremium ? (en ? tr('active') : 'активна') : (en ? tr('from 249 ₽') : 'от 249 ₽')}
                                     target="subscription"
                                     onClick={() => (activePremium || !onRequestPremium ? openSettingsScreen('subscription') : onRequestPremium())}
                                 />
