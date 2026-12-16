@@ -33,7 +33,8 @@ import {
   completeNativeProviderAuth,
   getNativeProviderAuthCapabilities,
 } from '../lib/auth/nativeProviderAuth';
-import { getAccountAuthCapabilities as getServerAccountAuthCapabilities } from '../pages/api/auth/capabilities';
+import capabilitiesHandler, { getAccountAuthCapabilities as getServerAccountAuthCapabilities } from '../pages/api/auth/capabilities';
+import { CLIENT_RUNTIME_HEADER } from '../lib/clientRuntimeMetadata';
 
 const ROOT = path.resolve(__dirname, '..');
 const read = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
@@ -65,7 +66,8 @@ describe('native provider credential authentication', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    process.env.GOOGLE_AUTH_CLIENT_ID = 'google-web-client.apps.googleusercontent.com';
+    process.env.GOOGLE_AUTH_WEB_CLIENT_ID = 'google-web-client.apps.googleusercontent.com';
+    process.env.GOOGLE_PLAY_NATIVE_AUTH_ENABLED = '1';
     process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL = 'google_play';
     process.env.YANDEX_AUTH_CLIENT_ID = 'yandex-browser-client';
     process.env.VK_AUTH_CLIENT_ID = '87654321';
@@ -92,7 +94,7 @@ describe('native provider credential authentication', () => {
     delete process.env.YANDEX_AUTH_CLIENT_SECRET;
     delete process.env.VK_AUTH_CLIENT_SECRET;
 
-    expect(getNativeProviderAuthCapabilities()).toEqual({
+    expect(getNativeProviderAuthCapabilities('google_play')).toEqual({
       google: true,
       yandex: true,
       vk: true,
@@ -107,7 +109,7 @@ describe('native provider credential authentication', () => {
     process.env.VK_AUTH_CLIENT_SECRET = 'vk-server-secret';
 
     expect(getServerAccountAuthCapabilities('browser')).toMatchObject({
-      google: true,
+      google: false,
       yandex: true,
       vk: true,
       emailPassword: true,
@@ -231,7 +233,8 @@ describe('native provider credential authentication', () => {
 
   it('creates a Google challenge and verifies audience, issuer/expiry through the official verifier, and nonce', async () => {
     mockPoolQuery.mockResolvedValue({ rows: [], rowCount: 1 });
-    const started = await beginNativeProviderAuth({ provider: 'google', purpose: 'login' });
+    process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL = 'telegram';
+    const started = await beginNativeProviderAuth({ provider: 'google', purpose: 'login', clientChannel: 'google_play' });
 
     expect(started.provider).toBe('google');
     expect(started.config).toMatchObject({
@@ -246,7 +249,7 @@ describe('native provider credential authentication', () => {
       purpose: 'login',
       user_id: null,
       state_hash: null,
-      metadata: { nonce: started.config.nonce },
+      metadata: { nonce: started.config.nonce, webClientId: started.config.webClientId },
       attempts: 0,
       claimed_at: null,
     });
@@ -265,6 +268,7 @@ describe('native provider credential authentication', () => {
 
     await expect(completeNativeProviderAuth({
       provider: 'google',
+      clientChannel: 'google_play',
       challengeId: started.challengeId,
       credential: { idToken: 'header.payload.signature' },
       currentUserId: null,
@@ -280,10 +284,46 @@ describe('native provider credential authentication', () => {
     }), null);
   });
 
-  it('rejects direct native Google starts in RuStore before creating a challenge', async () => {
-    process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL = 'rustore';
+  it('serves Google only to Play Android discovery on the shared Telegram API', () => {
+    process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL = 'telegram';
+    const responseFor = (runtime: 'native' | 'browser', channel?: string) => {
+      const headers = channel ? { [CLIENT_RUNTIME_HEADER]: encodeURIComponent(JSON.stringify({ runtime, distributionChannel: channel })) } : {};
+      const result = jest.fn();
+      const res = { setHeader: jest.fn(), getHeader: jest.fn(), status: jest.fn().mockReturnValue({ json: result }) };
+      capabilitiesHandler({ method: 'GET', query: { runtime, channel: 'google_play' }, headers } as unknown as Parameters<typeof capabilitiesHandler>[0],
+        res as unknown as Parameters<typeof capabilitiesHandler>[1]);
+      expect(res.status).toHaveBeenCalledWith(200);
+      return result.mock.calls[0][0];
+    };
+    expect(responseFor('native', 'google_play')).toMatchObject({ google: true, googleWebClientId: process.env.GOOGLE_AUTH_WEB_CLIENT_ID });
+    for (const payload of [responseFor('native', 'rustore'), responseFor('native'), responseFor('browser', 'google_play')]) {
+      expect(payload.google).toBe(false);
+      expect(payload).not.toHaveProperty('googleWebClientId');
+    }
+    delete process.env.GOOGLE_PLAY_NATIVE_AUTH_ENABLED;
+    expect(responseFor('native', 'google_play').google).toBe(false);
+  });
 
-    await expect(beginNativeProviderAuth({ provider: 'google', purpose: 'login' }))
+  it.each([{ nonce: 'different-nonce' }, { aud: 'wrong.apps.googleusercontent.com' }, { iss: 'https://other.example.test' }])(
+    'never resolves a Google subject with mismatched verified claims %p', async (override) => {
+      arrangeChallenge({
+        challenge_id: 'signed-challenge', provider: 'google', purpose: 'login', user_id: null, state_hash: null,
+        metadata: { nonce: 'expected-nonce', webClientId: process.env.GOOGLE_AUTH_WEB_CLIENT_ID }, attempts: 0, claimed_at: null,
+      });
+      mockVerifyIdToken.mockResolvedValue({ getPayload: () => ({
+        sub: 'google-user', aud: process.env.GOOGLE_AUTH_WEB_CLIENT_ID, iss: 'https://accounts.google.com', nonce: 'expected-nonce', ...override,
+      }) });
+      await expect(completeNativeProviderAuth({
+        provider: 'google', clientChannel: 'google_play', challengeId: 'signed-challenge', credential: { idToken: 'signed-google-proof' },
+      })).rejects.toMatchObject({ status: 401, code: 'PROVIDER_CREDENTIAL_INVALID' });
+      expect(mockResolveVerifiedIdentity).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects direct native Google starts in RuStore before creating a challenge', async () => {
+    process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL = 'telegram';
+
+    await expect(beginNativeProviderAuth({ provider: 'google', purpose: 'login', clientChannel: 'rustore' }))
       .rejects.toMatchObject({ status: 403, code: 'AUTH_PROVIDER_UNAVAILABLE' });
     expect(mockPoolQuery).not.toHaveBeenCalled();
   });
@@ -302,6 +342,7 @@ describe('native provider credential authentication', () => {
 
     await expect(completeNativeProviderAuth({
       provider: 'google',
+      clientChannel: 'google_play',
       challengeId: 'link-challenge',
       credential: { idToken: 'header.payload.signature' },
       currentUserId: '99',

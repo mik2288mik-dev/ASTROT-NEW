@@ -2,8 +2,10 @@ import type { NextApiRequest, NextApiResponse } from 'next';
 import { AdminAuthError, handleAdminError } from '../../../../../lib/adminAuth';
 import { requireAppUser } from '../../../../../lib/auth/appAuth';
 import { consumeAuthRateLimit, getAuthClientKey } from '../../../../../lib/auth/authRateLimit';
+import { readClientRuntimeMetadata } from '../../../../../lib/clientRuntimeMetadata';
 import {
   beginNativeProviderAuth,
+  assertNativeProviderAuthAllowed,
   NATIVE_AUTH_PROVIDERS,
   sanitizeNativeProviderAuthError,
   type NativeAuthProvider,
@@ -29,6 +31,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   try {
     const provider = providerFromRequest(req);
+    // The channel is only a distribution-policy hint, never a proof of identity.
+    const clientChannel = readClientRuntimeMetadata(req.headers, 'native').distributionChannel;
+    assertNativeProviderAuthAllowed(provider, clientChannel);
     const purpose: NativeAuthPurpose = req.body?.purpose === 'link' ? 'link' : 'login';
     diagnostic.log('challenge_request', 'start', { provider, operation: purpose });
     const currentUserId = purpose === 'link'
@@ -47,7 +52,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       maxAttempts: 2_000,
       windowMs: 15 * 60 * 1000,
     });
-    const result = await beginNativeProviderAuth({ provider, purpose, currentUserId });
+    const result = await beginNativeProviderAuth({ provider, purpose, currentUserId, clientChannel });
     diagnostic.log('challenge_received', 'ok', { provider, operation: purpose, httpStatus: 200 });
     return res.status(200).json(result);
   } catch (error) {

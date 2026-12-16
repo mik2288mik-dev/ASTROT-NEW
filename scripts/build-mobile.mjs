@@ -94,6 +94,9 @@ if (result.status !== 0) process.exit(result.status ?? 1);
 
 const outputDirectory = path.resolve('out');
 if (!fs.existsSync(outputDirectory)) fail('Next did not produce the static mobile output directory.');
+if (channel !== 'google_play') {
+  fs.rmSync(path.join(outputDirectory, 'assets', 'brand', 'google-sign-in'), { recursive: true, force: true });
+}
 // Feed images, forecast covers and home banners use apiUrl() in native builds so they stay on the server instead of bloating the APK.
 fs.rmSync(path.join(outputDirectory, 'assets', 'nebo-feed'), { recursive: true, force: true });
 fs.rmSync(path.join(outputDirectory, 'assets', 'forecast-covers'), { recursive: true, force: true });

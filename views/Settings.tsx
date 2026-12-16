@@ -33,6 +33,7 @@ import { apiFetch } from '../services/apiClient';
 import { STORE_RELEASE_CONFIG as releaseConfig } from '../lib/storeReleaseConfig';
 import type { PurchaseRestoreStatus } from '../services/paymentProvider';
 import { paymentFailureCopy } from '../lib/paymentFailureCopy';
+import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { canUseRuStorePay, resolveDistributionChannel } from '../lib/distributionChannel';
 import { NATIVE_BACK_EVENT, type NativeBackEventDetail } from '../lib/nativeBack';
 import {
@@ -1275,7 +1276,7 @@ export const Settings: React.FC<SettingsProps> = ({
                         ) : null}
                         {identities.length ? (
                             <div className="settings-identity-list" aria-label={profile.language === 'en' ? tr('Linked methods') : 'Подключённые способы'}>
-                                {identities.filter(identity => identity.provider !== 'google').map((identity) => (
+                                {identities.filter(identity => identity.provider !== 'google' || authCapabilities?.google).map((identity) => (
                                     <div className="settings-identity-row" key={identity.provider}>
                                         <span>{IDENTITY_LABELS[identity.provider]}</span>
                                         <span>{identity.provider === 'email' && identity.email ? identity.email : (profile.language === 'en' ? tr('Linked') : 'Подключён')}</span>
@@ -1317,6 +1318,9 @@ export const Settings: React.FC<SettingsProps> = ({
                                     </button>
                                 ))}
                         </div>
+                        {authCapabilities?.google && (authPurpose === 'login' || !identities.some((identity) => identity.provider === 'google')) ? (
+                            <GoogleSignInButton label={tr('Продолжить с Google')} disabled={identityBusy} onClick={() => linkOAuth('google')} />
+                        ) : null}
                         {(authPurpose === 'login'
                             ? authCapabilities?.emailPassword
                             : authCapabilities?.emailDelivery)

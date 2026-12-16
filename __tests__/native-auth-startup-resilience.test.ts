@@ -4,6 +4,7 @@ const mockIsNativeAppRuntime = jest.fn();
 const mockIsNativeAndroidRuntime = jest.fn();
 const mockSetAuthSessionMode = jest.fn();
 const mockNativeSignIn = jest.fn();
+const mockGoogleConfiguration = jest.fn();
 
 jest.mock('../services/apiClient', () => ({
   apiFetch: mockApiFetch,
@@ -23,6 +24,7 @@ jest.mock('../services/authSessionIntent', () => ({
 jest.mock('../services/nativeIdentityAuthBridge', () => ({
   nativeIdentityAuth: {
     signIn: mockNativeSignIn,
+    getGoogleSignInConfiguration: mockGoogleConfiguration,
     clearCredentialState: jest.fn(),
   },
 }));
@@ -113,6 +115,45 @@ describe('native auth startup resilience', () => {
       expect.objectContaining({ method: 'POST' }),
       10_000,
     );
+  });
+
+  it('shows Google only after matching the configured Play native bridge to the server', async () => {
+    process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL = 'google_play';
+    const webClientId = 'play-test.apps.googleusercontent.com';
+    const availability = () => new Response(JSON.stringify({ google: true, googleWebClientId: webClientId }));
+    expect(getLocalAccountAuthCapabilities()?.google).toBe(false);
+    mockGoogleConfiguration.mockResolvedValue({ webClientId });
+    mockApiFetch.mockResolvedValueOnce(availability());
+    await expect(getAccountAuthCapabilities()).resolves.toMatchObject({ google: true });
+    mockGoogleConfiguration.mockResolvedValue({ webClientId: 'different.apps.googleusercontent.com' });
+    mockApiFetch.mockResolvedValueOnce(availability());
+    await expect(getAccountAuthCapabilities()).resolves.toMatchObject({ google: false });
+
+    process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL = 'rustore';
+    mockGoogleConfiguration.mockClear();
+    mockApiFetch.mockResolvedValueOnce(availability());
+    await expect(getAccountAuthCapabilities()).resolves.toMatchObject({ google: false });
+    await expect(authenticateWithProvider('google')).rejects.toThrow('AUTH_PROVIDER_NOT_AVAILABLE_IN_CHANNEL');
+    expect(mockGoogleConfiguration).not.toHaveBeenCalled();
+    expect(mockNativeSignIn).not.toHaveBeenCalled();
+  });
+
+  it('starts the native account chooser from Play, completes proof, and persists the NEBO session', async () => {
+    process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL = 'google_play';
+    const webClientId = 'play-test.apps.googleusercontent.com';
+    mockNativeSignIn.mockResolvedValue({ idToken: 'signed-google-proof' });
+    mockApiFetch.mockResolvedValueOnce(new Response(JSON.stringify({
+      challengeId: 'first-play-challenge', provider: 'google', config: { webClientId, nonce: 'test-nonce' },
+    }))).mockResolvedValueOnce(new Response(JSON.stringify({
+      profile: { id: 'existing-nebo-account' }, accessToken: 'nebo-session', refreshToken: 'refresh-session',
+    })));
+    await expect(authenticateWithProvider('google')).resolves.toMatchObject({ id: 'existing-nebo-account' });
+    expect(mockNativeSignIn).toHaveBeenCalledWith(expect.objectContaining({ provider: 'google', clientId: webClientId, nonce: 'test-nonce' }));
+    expect(mockApiFetch).toHaveBeenNthCalledWith(2, '/api/auth/provider/google/complete', expect.objectContaining({
+      body: expect.stringContaining('signed-google-proof'),
+    }), 20_000);
+    expect(mockPersistNativeSessionResponse).toHaveBeenCalledWith(expect.objectContaining({ accessToken: 'nebo-session' }));
+    expect(mockSetAuthSessionMode).toHaveBeenCalledWith('account');
   });
 
   it('retains remote discovery for browser OAuth and email configuration', async () => {

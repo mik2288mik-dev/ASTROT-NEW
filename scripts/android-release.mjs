@@ -284,7 +284,7 @@ if (target === 'inspect') {
 }
 
 if (target === 'google-play-aab') {
-  loadEnvFiles(['GOOGLE_AUTH_CLIENT_ID', ...sharedAndroidAuthEnvNames]);
+  loadEnvFiles(['GOOGLE_AUTH_WEB_CLIENT_ID', ...sharedAndroidAuthEnvNames]);
   process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL = 'google_play';
   process.env.MOBILE_BUILD = '1';
   process.env.NEXT_PUBLIC_MOBILE_BUILD = '1';

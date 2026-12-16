@@ -33,7 +33,7 @@ describe('Android NativeIdentityAuth bridge contract', () => {
     expect(appGradle).toContain('com.google.android.libraries.identity.googleid:googleid:1.2.0');
     expect(appGradle).toContain('com.yandex.android:authsdk:3.2.1');
     expect(appGradle).toContain('com.vk.id:vkid:2.7.2');
-    expect(appGradle).toContain("authValue('GOOGLE_AUTH_CLIENT_ID')");
+    expect(appGradle).toContain("authValue('GOOGLE_AUTH_WEB_CLIENT_ID')");
     expect(appGradle).toContain("authValue('YANDEX_ANDROID_CLIENT_ID')");
     expect(appGradle).toContain("authValue('VK_ANDROID_CLIENT_ID')");
     expect(appGradle).toContain("authValue('VK_ID_ANDROID_CLIENT_SECRET')");
@@ -159,7 +159,7 @@ describe('Android NativeIdentityAuth bridge contract', () => {
     expect(rustoreTaskStart).toBeGreaterThan(googlePlayStart);
     expect(sharedAndroidLoad).toBeGreaterThan(rustoreTaskStart);
     expect(releaseHelper).toContain(
-      "loadEnvFiles(['GOOGLE_AUTH_CLIENT_ID', ...sharedAndroidAuthEnvNames])",
+      "loadEnvFiles(['GOOGLE_AUTH_WEB_CLIENT_ID', ...sharedAndroidAuthEnvNames])",
     );
     expect(debugHelper).toContain('Refusing to create an APK with broken native sign-in');
     expect(debugHelper).toContain("'YANDEX_ANDROID_CLIENT_ID'");
@@ -195,8 +195,7 @@ describe('Android NativeIdentityAuth bridge contract', () => {
       EMAIL_OTP_HASH_SECRET: 'email-otp-hash-secret-at-least-32-bytes',
       AUTH_RATE_LIMIT_SECRET: 'auth-rate-limit-secret-at-least-32-bytes',
       APP_SESSION_SECRET: 'app-session-secret-at-least-32-bytes',
-      GOOGLE_AUTH_CLIENT_ID: '',
-      GOOGLE_AUTH_CLIENT_SECRET: '',
+      GOOGLE_AUTH_WEB_CLIENT_ID: '',
     };
     const validate = (channel: 'rustore' | 'google_play', googleReady = false) => spawnSync(
       process.execPath,
@@ -207,8 +206,7 @@ describe('Android NativeIdentityAuth bridge contract', () => {
         env: {
           ...baseEnv,
           NEXT_PUBLIC_DISTRIBUTION_CHANNEL: channel,
-          GOOGLE_AUTH_CLIENT_ID: googleReady ? 'google-client' : '',
-          GOOGLE_AUTH_CLIENT_SECRET: googleReady ? 'google-secret' : '',
+          GOOGLE_AUTH_WEB_CLIENT_ID: googleReady ? 'google-web-client.apps.googleusercontent.com' : '',
         },
       },
     );
@@ -224,7 +222,7 @@ describe('Android NativeIdentityAuth bridge contract', () => {
     const googlePlayWithoutCredentials = validate('google_play');
     expect(googlePlayWithoutCredentials.status).not.toBe(0);
     expect(`${googlePlayWithoutCredentials.stdout}\n${googlePlayWithoutCredentials.stderr}`)
-      .toContain('GOOGLE_AUTH_CLIENT_ID is required');
+      .toContain('GOOGLE_AUTH_WEB_CLIENT_ID is required');
 
     const googlePlayReady = validate('google_play', true);
     expect(googlePlayReady.status).toBe(0);

@@ -244,7 +244,11 @@ if (release) {
     'APP_SESSION_SECRET',
   ];
   if (channel === 'google_play') {
-    authProviderNames.push('GOOGLE_AUTH_CLIENT_ID', 'GOOGLE_AUTH_CLIENT_SECRET');
+    authProviderNames.push('GOOGLE_AUTH_WEB_CLIENT_ID');
+    const webClientId = String(process.env.GOOGLE_AUTH_WEB_CLIENT_ID || '').trim();
+    if (webClientId && !/^[\w-]+\.apps\.googleusercontent\.com$/.test(webClientId)) {
+      errors.push('GOOGLE_AUTH_WEB_CLIENT_ID must be the Web OAuth Client ID from the Google Play app’s Cloud project');
+    }
   }
   for (const name of authProviderNames) requireValue(name, process.env[name]);
   const resendConfigured = !!String(process.env.RESEND_API_KEY || '').trim()

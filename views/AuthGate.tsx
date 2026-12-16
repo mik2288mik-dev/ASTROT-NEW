@@ -1,3 +1,4 @@
+import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTelemetrySection } from '../services/useAppTelemetry';
 import { ChevronLeft, Eye, EyeOff, Mail } from 'lucide-react';
@@ -29,7 +30,7 @@ type AuthGateProps = {
 };
 
 type AuthScreen = 'register' | 'verify' | 'login' | 'forgot' | 'reset';
-type Provider = 'yandex' | 'vk';
+type Provider = 'yandex' | 'vk' | 'google';
 
 const PROVIDERS: Array<{ id: Provider; label: string; shortLabel: string }> = [
   { id: 'yandex', label: 'Продолжить с Яндексом', shortLabel: 'Яндекс' },
@@ -68,7 +69,8 @@ export function readableAuthError(error: unknown): string {
   if (code.includes('IDENTITY_ALREADY_LINKED')) {
     return 'Этот способ входа уже принадлежит другому аккаунту. Войди в тот аккаунт, данные автоматически не объединяются.';
   }
-  if (code.includes('AUTH_PROVIDER_NOT_CONFIGURED')) {
+  if (code === 'AUTH_IN_PROGRESS') return 'Вход уже открыт. Сначала закончи его.';
+  if (code.includes('AUTH_CONFIGURATION') || code.includes('AUTH_PROVIDER_NOT_CONFIGURED') || code.includes('AUTH_PROVIDER_NOT_AVAILABLE_IN_CHANNEL')) {
     return 'Этот способ входа пока не настроен. Выбери другой.';
   }
   if (code.includes('EMAIL') && (code.includes('INVALID') || code.includes('REQUIRED'))) {
@@ -218,7 +220,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     if (busy) return;
     if (authPreview) {
       setError('');
-      setNotice(`В Android-приложении откроется вход через ${provider === 'yandex' ? 'Яндекс' : tr('VK ID')}.`);
+      setNotice(`В Android-приложении откроется вход через ${provider === 'yandex' ? 'Яндекс' : provider === 'google' ? 'Google' : tr('VK ID')}.`);
       return;
     }
     setError('');
@@ -486,7 +488,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </>
           ) : null}
 
-          {isLanding && (availableProviders.length > 0 || telegramReady || emailLoginVisible) ? (
+          {isLanding && (availableProviders.length > 0 || capabilities?.google || telegramReady || emailLoginVisible) ? (
             <div className="auth-landing-signin mt-2.5">
               <p className="auth-landing-divider text-center text-[12px] leading-4 text-[#8a8f96]">или</p>
               <p className="auth-landing-signin-title mb-2 mt-1 text-center text-[13px] font-medium leading-4 text-[#4f555d]">Войти с помощью</p>
@@ -516,6 +518,11 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                     )}
                   </button>
                 ))}
+                {capabilities?.google ? (
+                  <div className="col-span-full">
+                    <GoogleSignInButton label={tr('Войти с Google')} disabled={busy !== null} busy={busy === 'google'} onClick={() => { void runProvider('google'); }} />
+                  </div>
+                ) : null}
                 {telegramReady ? (
                   <button
                     type="button"

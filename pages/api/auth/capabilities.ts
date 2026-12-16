@@ -1,14 +1,15 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import {
   getEmailPasswordAuthCapabilities,
+  getGooglePlayNativeAuthClientId,
   getNativeProviderAuthCapabilities,
 } from '../../../lib/auth/nativeProviderAuth';
 import {
-  canUseAccountAuthProvider,
   DistributionChannelError,
   resolveDistributionChannel,
   type DistributionChannel,
 } from '../../../lib/distributionChannel';
+import { readClientRuntimeMetadata } from '../../../lib/clientRuntimeMetadata';
 import { startServerOperationalDiagnostic } from '../../../lib/serverOperationalDiagnostics';
 
 type AccountAuthRuntime = 'native' | 'browser';
@@ -37,12 +38,11 @@ export function getAccountAuthCapabilities(
   runtime: AccountAuthRuntime,
   channel: DistributionChannel = resolveDistributionChannel(),
 ) {
+  const googleWebClientId = runtime === 'native' ? getGooglePlayNativeAuthClientId(channel) : '';
   const providers = runtime === 'native'
-    ? getNativeProviderAuthCapabilities()
+    ? getNativeProviderAuthCapabilities(channel)
     : {
-        google: browserOriginReady()
-          && !!configuredValue('GOOGLE_AUTH_CLIENT_ID')
-          && !!configuredValue('GOOGLE_AUTH_CLIENT_SECRET'),
+        google: false,
         yandex: browserOriginReady()
           && !!configuredValue('YANDEX_AUTH_CLIENT_ID')
           && !!configuredValue('YANDEX_AUTH_CLIENT_SECRET'),
@@ -54,7 +54,7 @@ export function getAccountAuthCapabilities(
   const email = getEmailPasswordAuthCapabilities();
   return {
     ...providers,
-    google: canUseAccountAuthProvider('google', channel) && providers.google,
+    ...(googleWebClientId ? { googleWebClientId } : {}),
     // `email` remains a compatibility alias for clients deployed before the
     // password-login and code-delivery capabilities were split.
     email: email.delivery,
@@ -72,9 +72,13 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
   }
   try {
-    // Client channel is display context only; the deployment configuration is
-    // the server-side authorization boundary.
-    const channel = resolveDistributionChannel();
+    const serverChannel = resolveDistributionChannel();
+    const nativeChannel = runtime === 'native'
+      ? readClientRuntimeMetadata(req.headers, 'native').distributionChannel
+      : undefined;
+    // The shared API may serve Telegram and both store builds. Its build-time
+    // channel is not the native client's channel. Missing native metadata fails closed for Google.
+    const channel = runtime === 'native' ? (nativeChannel ?? 'development') : serverChannel;
     const capabilities = getAccountAuthCapabilities(runtime, channel);
     diagnostic.log('capability_check', 'ok', { httpStatus: 200, channel });
     return res.status(200).json(capabilities);

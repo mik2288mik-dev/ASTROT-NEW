@@ -68,7 +68,8 @@ import { explainMapSelection } from '../NatalReading/mapExplanation';
 import { SIGN_NOMINATIVE_RU } from '../../lib/natalMoments';
 import { attachTranslatorRoot, initUiLanguage, setUiLanguage } from '../../lib/i18n';
 import { getAuthSessionMode, hasTelegramMiniAppContext, requiresExplicitAuthentication, resetAuthSessionMode, setAuthSessionMode } from '../../services/authSessionIntent';
-import { authenticateWithProvider, clearNativeProviderCredentialState, completePasswordReset, loginWithEmailPassword, registerEmailPassword, requestPasswordReset, verifyEmailPasswordRegistration } from '../../services/accountAuthService';
+import { authenticateWithProvider, canUseGooglePlaySignIn, getAccountAuthCapabilities, clearNativeProviderCredentialState, completePasswordReset, loginWithEmailPassword, registerEmailPassword, requestPasswordReset, verifyEmailPasswordRegistration } from '../../services/accountAuthService';
+import type { NativeIdentityProvider } from '../../services/nativeIdentityAuthBridge';
 import { completeEntry, readableEntryError, searchBirthCities, type BirthCity } from '../../services/canvasAccess';
 import { meetsMinimumPasswordLength } from '../../lib/auth/passwordPolicy';
 import { STORE_RELEASE_CONFIG } from '../../lib/storeReleaseConfig';
@@ -91,6 +92,8 @@ type CanvasInstance = {
     coach?: number;
     navHub?: string | null;
     period?: string;
+    googleSignInAvailable?: boolean;
+    googleSignInBusy?: boolean;
   };
   setState: (patch: Record<string, unknown>) => void;
   lastVals?: { bar?: { back?: boolean }; back?: () => void; pop?: { close?: () => void } };
@@ -575,6 +578,8 @@ export default function CanvasApp() {
     const instance = instanceRef;
     let handlePendingTap: (() => void) | undefined;
     let currentProfile: UserProfile | null = null;
+    let googleSignInAvailable = false;
+    let capabilityRequest = 0;
     const storage = (kind: 'sessionStorage' | 'localStorage') => {
       try { return window[kind]; } catch { return undefined; }
     };
@@ -616,10 +621,22 @@ export default function CanvasApp() {
     const attachCanvas = (app: CanvasInstance | null) => {
       instance.current = app;
       if (app) {
+        if (googleSignInAvailable) app.setState({ googleSignInAvailable });
         handlePendingTap?.();
         showWelcomeOnHome(app);
       }
     };
+    const refreshGoogleSignIn = () => {
+      if (!canUseGooglePlaySignIn()) return;
+      const request = ++capabilityRequest;
+      void getAccountAuthCapabilities().then((items) => items.google).catch(() => false).then((available) => {
+        if (cancelled || request !== capabilityRequest || googleSignInAvailable === available) return;
+        googleSignInAvailable = available;
+        instance.current?.setState({ googleSignInAvailable });
+      });
+    };
+    window.addEventListener('online', refreshGoogleSignIn);
+    refreshGoogleSignIn();
     let renderAccessRef: ((profile: UserProfile | null, startOverride?: 'auth' | 'entry' | 'email', initialToast?: string) => void) | null = null;
     let signingOut = false;
     const performCleanSignOut = async (mode: 'logout' | 'delete') => {
@@ -840,14 +857,25 @@ export default function CanvasApp() {
       writeBrowseNoChart(false);
       window.location.replace('/');
     };
-    const providerSignIn = (provider: 'yandex' | 'vk', failed: (error: unknown) => void) => {
+    const providerSignIn = (
+      provider: NativeIdentityProvider,
+      failed: (error: unknown) => void,
+      app?: CanvasInstance,
+    ) => {
+      if (provider === 'google') {
+        if (!googleSignInAvailable || app?.state.googleSignInBusy) return;
+        app?.setState({ googleSignInBusy: true });
+      }
       journey.beginSignIn();
       void authenticateWithProvider(provider, 'login')
-        .then(result => { if (result) cameIn(); })
+        .then(result => { if (result && !cancelled) cameIn(); })
         .catch(error => {
           journey.clearSignIn();
           journey.clearPurchase();
-          failed(error);
+          if (!cancelled) failed(error);
+        })
+        .finally(() => {
+          if (provider === 'google' && !cancelled && instance.current === app) app?.setState({ googleSignInBusy: false });
         });
     };
     const renderAccess = (profile: UserProfile | null, startOverride?: 'auth' | 'entry' | 'email', initialToast?: string, cancel?: () => void) => {
@@ -862,8 +890,8 @@ export default function CanvasApp() {
       };
       const access = {
         cancel: cancel ? () => { cancelPurchaseAuth = null; cancel(); } : undefined,
-        provider: (provider: 'yandex' | 'vk', app: CanvasInstance) => {
-          providerSignIn(provider, error => fail(app, error));
+        provider: (provider: NativeIdentityProvider, app: CanvasInstance) => {
+          providerSignIn(provider, error => fail(app, error), app);
         },
         guest: () => {
           if (cancel) { cancelPurchaseAuth = null; cancel(); return; }
@@ -986,7 +1014,7 @@ export default function CanvasApp() {
           key={`access-${startScreen}`}
           onTelemetryView={(snap: CanvasTraceSnapshot) => updateTrace(profile?.id==null ? null : String(profile.id),snap)}
           ref={(app: CanvasInstance | null) => {
-            instance.current = app;
+            attachCanvas(app);
             if (app && !(app as unknown as { accessReady?: boolean }).accessReady) {
               (app as unknown as { accessReady?: boolean }).accessReady = true;
               app.setState({ uname: firstName, ...(parts ? { d: parts.day, m: parts.month, y: parts.year, prefill: 'ya' } : {}) });
@@ -1012,18 +1040,18 @@ export default function CanvasApp() {
     renderAccessRef = renderAccess;
     const signInFromScreen = (
       profile: UserProfile | null,
-      method: 'yandex' | 'vk' | 'email' | 'auth',
+      method: NativeIdentityProvider | 'email' | 'auth',
       app?: CanvasInstance,
       rawPurchase?: unknown,
       cancel?: (purchase: Record<string, unknown>) => void,
     ) => {
       const purchase = purchaseReturnState(rawPurchase);
       if (purchase) journey.savePurchase(purchase);
-      if (method === 'yandex' || method === 'vk') {
+      if (method === 'yandex' || method === 'vk' || method === 'google') {
         providerSignIn(method, error => {
           const message = readableAuthError(error);
           if (message) app?.toast(message);
-        });
+        }, app);
         return;
       }
       const close = purchase && cancel ? () => {
@@ -1130,7 +1158,7 @@ export default function CanvasApp() {
             ref={attachCanvas}
             resolveApiUrl={apiUrl}
             noChart={true}
-            signIn={(method: 'yandex' | 'vk' | 'email' | 'auth', app?: CanvasInstance, target?: unknown) =>
+            signIn={(method: NativeIdentityProvider | 'email' | 'auth', app?: CanvasInstance, target?: unknown) =>
               signInFromScreen(activeProfile, method, app, target, saved => renderBrowseNoChart(activeProfile, saved))
             }
             onWelcomeHome={showWelcomeOnHome}
@@ -1753,7 +1781,7 @@ export default function CanvasApp() {
           onTelemetryView={real ? (snap: CanvasTraceSnapshot) => updateTrace(loaded?.profile.id==null ? null : String(loaded.profile.id),snap) : undefined}
           ref={attachCanvas}
           resolveApiUrl={apiUrl}
-          signIn={real ? ((method: 'yandex' | 'vk' | 'email' | 'auth', app?: CanvasInstance, target?: unknown) =>
+          signIn={real ? ((method: NativeIdentityProvider | 'email' | 'auth', app?: CanvasInstance, target?: unknown) =>
             signInFromScreen(loaded?.profile ?? null, method, app, target, saved => {
               purchaseStart = saved;
               renderNow();
@@ -1985,6 +2013,7 @@ export default function CanvasApp() {
       notifyCleanup.forEach((stop) => stop());
       void backListener?.then((listener) => listener.remove());
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('online', refreshGoogleSignIn);
       window.setTimeout(() => root?.unmount(), 0);
       links.forEach((link) => link.remove());
     };

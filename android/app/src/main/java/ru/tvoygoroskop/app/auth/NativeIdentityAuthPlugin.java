@@ -71,6 +71,15 @@ public class NativeIdentityAuthPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getGoogleSignInConfiguration(PluginCall call) {
+        JSObject result = new JSObject();
+        if (BuildConfig.GOOGLE_AUTH_ENABLED && "google_play".equals(BuildConfig.DISTRIBUTION_CHANNEL)) {
+            result.put("webClientId", BuildConfig.GOOGLE_AUTH_SERVER_CLIENT_ID.trim());
+        }
+        call.resolve(result);
+    }
+
+    @PluginMethod
     public void signIn(PluginCall call) {
         if (!signInInFlight.compareAndSet(false, true)) {
             reject(call, AUTH_FAILED);

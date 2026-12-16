@@ -26,7 +26,8 @@ describe('Android account authentication UI', () => {
     expect(settings).toContain(".filter((provider) => authCapabilities?.[provider] === true)");
     expect(service).toContain('resolveDistributionChannel');
     expect(service).toContain('channel=${channel}');
-    expect(capabilities).toContain('canUseAccountAuthProvider');
+    expect(capabilities).toContain('getGooglePlayNativeAuthClientId');
+    expect(capabilities).toContain("readClientRuntimeMetadata(req.headers, 'native')");
     expect(distribution).toContain("return channel === 'google_play'");
     expect(distribution).toContain("if (provider !== 'google') return true");
   });

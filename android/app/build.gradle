@@ -14,7 +14,7 @@ def releaseKeyPasswordValue = signingValue('RELEASE_KEY_PASSWORD')
 def releaseSigningReady = releaseStoreFileValue && releaseStorePasswordValue && releaseKeyAliasValue && releaseKeyPasswordValue
 def authValue = { String name -> (project.findProperty(name) ?: System.getenv(name) ?: '').toString().trim() }
 def buildConfigString = { String value -> '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"' }
-def googleAuthClientId = authValue('GOOGLE_AUTH_CLIENT_ID')
+def googleAuthClientId = authValue('GOOGLE_AUTH_WEB_CLIENT_ID')
 def googleAuthHandlerClass = 'ru.tvoygoroskop.app.auth.GoogleIdentityAuthHandler'
 def yandexAndroidClientId = authValue('YANDEX_ANDROID_CLIENT_ID')
 def vkAndroidClientId = authValue('VK_ANDROID_CLIENT_ID')
@@ -37,6 +37,9 @@ def developmentPackageTaskRequested = gradle.startParameter.taskNames.any {
 
 if (releaseTaskRequested && !releaseSigningReady) {
     throw new GradleException('Release signing is required. Set RELEASE_STORE_FILE, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS and RELEASE_KEY_PASSWORD.')
+}
+if (releaseTaskRequested && gradle.startParameter.taskNames.any { it.toLowerCase().contains('googleplay') } && (googleAuthClientId.contains('_REQUIRED') || !(googleAuthClientId ==~ /[A-Za-z0-9_-]+[.]apps[.]googleusercontent[.]com/))) {
+    throw new GradleException('Google Play release requires GOOGLE_AUTH_WEB_CLIENT_ID from its Google Cloud project.')
 }
 if (developmentPackageTaskRequested) {
     def missingProviderValues = []

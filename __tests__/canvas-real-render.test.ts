@@ -137,6 +137,26 @@ describe('CanvasApp real-account render smoke', () => {
     }
   });
 
+  test('only exposes the real Google action when the Canvas sign-in capability is ready', () => {
+    const Component = loadCanvasComponent();
+    const access = { provider: jest.fn(), guest: jest.fn(), skip: jest.fn() };
+    const realAuth = new Component({ start: 'auth', account: 'guest', access });
+    expect(realAuth.renderVals().googleSignIn).toBeNull();
+    realAuth.setState({ googleSignInAvailable: true });
+    const auth = realAuth.renderVals().googleSignIn;
+    expect(auth.label).toBe('Войти с Google');
+    auth.onClick();
+    expect(access.provider).toHaveBeenCalledWith('google', realAuth);
+    realAuth.setState({ googleSignInBusy: true });
+    expect(realAuth.renderVals().googleSignIn).toMatchObject({ disabled: true, busy: true });
+    const guestSignIn = jest.fn();
+    const guest = new Component({ start: 'profile', account: 'guest', signIn: guestSignIn });
+    expect(guest.renderVals().googleSignIn).toBeNull();
+    guest.setState({ googleSignInAvailable: true });
+    guest.renderVals().googleSignIn.onClick();
+    expect(guestSignIn).toHaveBeenCalledWith('google', guest);
+  });
+
   test('calendar buttons follow the chosen home button and banners open the correct periods', () => {
     const Component = loadCanvasComponent();
     const inst = new Component({ start: 'today', account: 'plus', vr: 'navN4', homeNov: 'true',

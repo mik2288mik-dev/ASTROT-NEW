@@ -73,7 +73,7 @@ type NativeProviderStart = {
   };
 };
 
-let providerRequest: Promise<UserProfile> | null = null;
+let providerRequest: { provider: Provider; purpose: AuthPurpose; promise: Promise<UserProfile> } | null = null;
 const AUTH_CAPABILITIES_TIMEOUT_MS = 8_000;
 const NATIVE_PROVIDER_START_TIMEOUT_MS = 10_000;
 const NATIVE_PROVIDER_COMPLETE_TIMEOUT_MS = 20_000;
@@ -98,7 +98,8 @@ function usesNativeAndroidProviderAuth(): boolean {
   return isNativeAndroidRuntime();
 }
 
-function isGoogleAvailableInCurrentChannel(): boolean {
+export function canUseGooglePlaySignIn(): boolean {
+  if (!usesNativeAndroidProviderAuth()) return false;
   try {
     return canUseAccountAuthProvider('google', resolveDistributionChannel());
   } catch {
@@ -109,7 +110,7 @@ function isGoogleAvailableInCurrentChannel(): boolean {
 }
 
 function canUseProviderInCurrentChannel(provider: Provider): boolean {
-  return provider !== 'google' || isGoogleAvailableInCurrentChannel();
+  return provider !== 'google' || canUseGooglePlaySignIn();
 }
 
 /**
@@ -123,7 +124,7 @@ export function getLocalAccountAuthCapabilities(): AccountAuthCapabilities | nul
   return {
     vk: true,
     yandex: true,
-    google: isGoogleAvailableInCurrentChannel(),
+    google: false,
     email: false,
     emailPassword: false,
     emailDelivery: false,
@@ -360,11 +361,16 @@ export async function getAccountAuthCapabilities(): Promise<AccountAuthCapabilit
   });
   try {
     channel = resolveDistributionChannel();
-    const response = await apiFetch(
-      `/api/auth/capabilities?runtime=${runtime}&channel=${channel}`,
-      { headers: diagnosticTraceHeaders(traceId) },
-      AUTH_CAPABILITIES_TIMEOUT_MS,
-    );
+    const [response, googleBuildConfig] = await Promise.all([
+      apiFetch(
+        `/api/auth/capabilities?runtime=${runtime}&channel=${channel}`,
+        { headers: diagnosticTraceHeaders(traceId) },
+        AUTH_CAPABILITIES_TIMEOUT_MS,
+      ),
+      canUseGooglePlaySignIn()
+        ? Promise.resolve().then(() => nativeIdentityAuth.getGoogleSignInConfiguration()).catch(() => null)
+        : null,
+    ]);
     if (!response.ok) throw await authError(response, 'AUTH_CAPABILITIES_UNAVAILABLE');
     const payload = await response.json().catch(() => ({}));
     const emailDelivery = payload?.emailDelivery === true || payload?.email === true;
@@ -375,8 +381,10 @@ export async function getAccountAuthCapabilities(): Promise<AccountAuthCapabilit
       // authoritative server-side readiness check after the user taps one.
       vk: localCapabilities ? localCapabilities.vk : payload?.vk === true,
       yandex: localCapabilities ? localCapabilities.yandex : payload?.yandex === true,
-      google: canUseAccountAuthProvider('google', channel)
-        && (localCapabilities ? localCapabilities.google && payload?.google === true : payload?.google === true),
+      google: canUseGooglePlaySignIn()
+        && payload?.google === true
+        && !!googleBuildConfig?.webClientId
+        && googleBuildConfig.webClientId === payload?.googleWebClientId,
       email: emailDelivery,
       emailPassword,
       emailDelivery,
@@ -409,6 +417,7 @@ export async function beginExternalAuth(
   provider: Provider,
   purpose: AuthPurpose,
 ): Promise<void> {
+  if (provider === 'google') throw new Error('AUTH_PROVIDER_NOT_AVAILABLE_IN_CHANNEL');
   const response = await apiFetch(`/api/auth/oauth/${provider}/start`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -436,7 +445,10 @@ export async function authenticateWithProvider(
     await beginExternalAuth(provider, purpose);
     return null;
   }
-  if (providerRequest) return providerRequest;
+  if (providerRequest) {
+    if (providerRequest.provider === provider && providerRequest.purpose === purpose) return providerRequest.promise;
+    throw new Error('AUTH_IN_PROGRESS');
+  }
 
   const traceId = createDiagnosticTraceId(`auth-${provider}`);
   const startedAt = Date.now();
@@ -454,7 +466,7 @@ export async function authenticateWithProvider(
     provider,
     operation: purpose,
   });
-  providerRequest = (async () => {
+  const promise = (async () => {
     const start = await postAuthJson<NativeProviderStart>(
       `/api/auth/provider/${provider}/start`,
       { purpose },
@@ -462,6 +474,7 @@ export async function authenticateWithProvider(
       NATIVE_PROVIDER_START_TIMEOUT_MS,
       diagnostic,
     );
+    if (start.provider !== provider || !start.challengeId) throw new Error('AUTH_RESPONSE_INVALID');
     logAuthDiagnostic('INFO', 'auth_provider', {
       traceId,
       stage: 'challenge_received',
@@ -525,7 +538,8 @@ export async function authenticateWithProvider(
     providerRequest = null;
   });
 
-  return providerRequest;
+  providerRequest = { provider, purpose, promise };
+  return promise;
 }
 
 export async function clearNativeProviderCredentialState(): Promise<void> {
