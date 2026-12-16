@@ -3,6 +3,7 @@ import { Capacitor } from '@capacitor/core';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { AppPromoPopup } from '../AppPromoPopup';
+import { AndroidUpdatePrompt } from '../AndroidUpdatePrompt';
 import { NeboFeedSheet } from '../nebo/NeboFeedBlock';
 import TarotFreeTable, { type TarotFreeTableUserContext } from './TarotFreeTable';
 import WinterAtmosphere, { isWinterSeason } from './WinterAtmosphere';
@@ -36,6 +37,7 @@ import { getCompatScore, sunSignFromDate } from '../../lib/synastry/compatScore'
 import { buyOneTimeProduct, canBuyOneTimeProducts, redeemPlusCode, refreshPurchases, resumePendingPurchases, spendSpreadCredit } from '../../services/oneTimePurchaseService';
 import { openRuStoreSubscriptionManagement, restoreRuStorePurchases } from '../../services/rustorePayService';
 import { requestStoreReviewNow } from '../../services/rustoreReview';
+import { useAndroidUpdateGate } from '../../services/useAndroidUpdateGate';
 import { reportClientError } from '../../services/clientErrorReport';
 import { buildCalculationProof } from '../../lib/natalCalculationProof';
 import { hasEsoAccess } from '../../lib/oneTimeProducts';
@@ -201,6 +203,7 @@ async function loadReading({ profile, chart }: LoadedAccount): Promise<NatalUnif
 export default function CanvasApp() {
   const host = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<CanvasInstance | null>(null);
+  const androidUpdate = useAndroidUpdateGate();
   const [promoPopup, setPromoPopup] = useState<AppPromoPopupData | null>(null);
   const [canvasReady, setCanvasReady] = useState(false);
   const [feedPosts, setFeedPosts] = useState<NeboFeedPost[]>([]);
@@ -1715,6 +1718,12 @@ export default function CanvasApp() {
         onNavigate={handleFeedNavigate}
       />
       <AppPromoPopup popup={promoPopup} onAction={handlePromoAction} onClose={closePromoPopup} />
+      <AndroidUpdatePrompt
+        open={androidUpdate.promptOpen}
+        required={androidUpdate.required}
+        versionName={androidUpdate.policy?.versionName}
+        onClose={androidUpdate.dismiss}
+      />
       <TarotFreeTable
         open={freeTableOpen}
         isPremium={freeTablePremium}
