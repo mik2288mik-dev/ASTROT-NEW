@@ -114,7 +114,7 @@ export function HomeBannerCard({
               height: '100%',
               objectFit: 'cover',
               objectPosition: target === 'year2027' ? '88% 50%' : '82% 50%',
-              zIndex: -2,
+              zIndex: 0,
             }}
           />
         )}
@@ -126,10 +126,10 @@ export function HomeBannerCard({
             background: isPromo
               ? 'linear-gradient(92deg, rgba(6,12,42,.9) 0%, rgba(12,18,58,.76) 49%, rgba(18,16,64,.14) 76%, transparent 100%)'
               : 'linear-gradient(90deg, #041030cb, #061638a8 40%, transparent 76%)',
-            zIndex: -1,
+            zIndex: 1,
           }}
         />
-        <span style={{ display: 'block', width: isPromo ? '64%' : '64%', overflowWrap: 'anywhere', textWrap: 'balance' }}>
+        <span style={{ position: 'relative', zIndex: 2, display: 'block', width: isPromo ? '64%' : '64%', overflowWrap: 'anywhere', textWrap: 'balance' }}>
           {card.badge && (
             <span
               style={{

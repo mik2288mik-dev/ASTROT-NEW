@@ -93,7 +93,7 @@ function parseStyle(css: string): React.CSSProperties {
 const ATTR_NAMES: Record<string, string> = {
   class: 'className', for: 'htmlFor', tabindex: 'tabIndex', autoplay: 'autoPlay', playsinline: 'playsInline', maxlength: 'maxLength',
   readonly: 'readOnly', autocomplete: 'autoComplete', inputmode: 'inputMode', crossorigin: 'crossOrigin', colspan: 'colSpan', rowspan: 'rowSpan',
-  srcset: 'srcSet', autofocus: 'autoFocus', spellcheck: 'spellCheck', enterkeyhint: 'enterKeyHint', 'xlink:href': 'xlinkHref',
+  srcset: 'srcSet', autofocus: 'autoFocus', spellcheck: 'spellCheck', enterkeyhint: 'enterKeyHint', datetime: 'dateTime', 'xlink:href': 'xlinkHref',
 };
 
 function propName(name: string): string {

@@ -14,20 +14,21 @@ import Component from '../../lib/canvasApp/canvasLogic';
 import { CANVAS_CSS, CANVAS_FONTS } from '../../lib/canvasApp/canvasStyles';
 import { buildCanvasChapters, buildCanvasDayCard, buildCanvasDayRune, buildCanvasMood, buildCanvasOracle, buildCanvasPeriod, buildCanvasPeople, buildCanvasYear, buildCanvasPurchases, buildCanvasRealData, buildCanvasToday, canvasDateLine, canvasSignKey, type CanvasRealData } from '../../lib/canvasApp/realData';
 import { calculateExtendedSynastry, getCachedDailySignHoroscope, getCachedWeeklySignHoroscope, getCompatibilityPreview, type CompatibilityPreviewPerson } from '../../services/astrologyService';
-import { apiFetch, apiUrl } from '../../services/apiClient';
+import { apiFetch, apiUrl, clearAppSessionAndLocalData } from '../../services/apiClient';
 import { drawPoster, POSTER_STYLES, savePoster, type PosterStyle } from '../../lib/canvasApp/poster';
 import { isCanonicalNatalChart } from '../../lib/natalCalculationProof';
 import type { NatalChartDataV2 } from '../../lib/natalChartV2Types';
 import { RELATIONSHIP_CONTEXT_OPTIONS } from '../../lib/synastry/relationshipContext';
 import type { CompatibilityPreview } from '../../lib/synastry/compatibilityPreview';
 import type { RelationshipContext } from '../../lib/synastry/relationshipContext';
-import { loadPersonalForecast } from '../../services/personalForecastService';
+import { clearPersonalForecastSessionCache, loadPersonalForecast } from '../../services/personalForecastService';
 import { getPersonalForecastPeriodKey } from '../../lib/personalForecastContract';
 import type { NatalUnifiedReading } from '../../lib/natalReading/unifiedReading';
-import { ensureNatalUnifiedReading } from '../../services/natalUnifiedReadingService';
+import { clearNatalUnifiedReadingCache, ensureNatalUnifiedReading } from '../../services/natalUnifiedReadingService';
 import type { NatalChartData, UserProfile } from '../../types';
-import { readLocalNatalChartCache } from '../../lib/localNatalChartCache';
-import { getChartData, createChart, deleteChart, getCharts, getProfile } from '../../services/storageService';
+import { clearLocalNatalChart, readLocalNatalChartCache } from '../../lib/localNatalChartCache';
+import { getChartData, createChart, deleteChart, deleteCurrentAccount, getCharts, getProfile, logoutCurrentAccount } from '../../services/storageService';
+import { clearQueuedUserAppEvents } from '../../services/sessionService';
 import { addFriend, friendErrorText, inviteLink, loadFriends, loadMessages, postMessage, type FriendMessage, type FriendsState } from '../../services/friendsService';
 import { getAmbientState, pauseAmbient, playSoundscape, resumeAmbient, setAmbientTimer, stopAmbient, subscribeAmbient } from '../../services/ambientPlayer';
 import { tracksOfGroup, type SoundGroup } from '../../lib/soundscapes/library';
@@ -60,7 +61,7 @@ import { explainMapSelection } from '../NatalReading/mapExplanation';
 import { SIGN_NOMINATIVE_RU } from '../../lib/natalMoments';
 import { attachTranslatorRoot, initUiLanguage, setUiLanguage } from '../../lib/i18n';
 import { getAuthSessionMode, hasTelegramMiniAppContext, requiresExplicitAuthentication, resetAuthSessionMode, setAuthSessionMode } from '../../services/authSessionIntent';
-import { authenticateWithProvider, completePasswordReset, loginWithEmailPassword, registerEmailPassword, requestPasswordReset, verifyEmailPasswordRegistration } from '../../services/accountAuthService';
+import { authenticateWithProvider, clearNativeProviderCredentialState, completePasswordReset, loginWithEmailPassword, registerEmailPassword, requestPasswordReset, verifyEmailPasswordRegistration } from '../../services/accountAuthService';
 import { completeEntry, readableEntryError, searchBirthCities, type BirthCity } from '../../services/canvasAccess';
 import { meetsMinimumPasswordLength } from '../../lib/auth/passwordPolicy';
 import { STORE_RELEASE_CONFIG } from '../../lib/storeReleaseConfig';
@@ -113,7 +114,7 @@ class CanvasErrorBoundary extends React.Component<{ children: React.ReactNode },
 
 /** App-wide touches: no tap flash, no text selection, moving stars on the night buttons, silky-smooth mobile scrolling & 160ms tap feedback. */
 const APP_CSS = `
-:host{--nb-top-safe:max(env(safe-area-inset-top,0px),26px);}
+:host{--nb-top-safe:max(env(safe-area-inset-top,0px),38px);--nb-bot-safe:max(env(safe-area-inset-bottom,0px),18px);}
 .nbs,.h28-scroll,.nebo-chat-log{overflow-x:hidden!important;overscroll-behavior-x:none;overscroll-behavior-y:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;}
 .nbs:has(.ast-year-target){--year-edge:linear-gradient(to bottom,transparent calc(var(--nb-top-safe) + 45px),#000 calc(var(--nb-top-safe) + 56px));-webkit-mask-image:var(--year-edge);mask-image:var(--year-edge);}
 .nbs .ast-year-target,.nbs .year-locked{scroll-margin-top:calc(var(--nb-top-safe) + 56px);}
@@ -145,7 +146,7 @@ function fitToScreen(mount: HTMLElement): void {
   mount.style.setProperty('--nb-h', `${window.innerHeight / scale}px`);
 }
 
-const PLAN_BY_LABEL: ReadonlyArray<[RegExp, PremiumPlanId]> = [[/месяц/, 'premium_month'], [/3 месяца/, 'premium_quarter'], [/год/, 'premium_year']];
+const PLAN_BY_LABEL: ReadonlyArray<[RegExp, PremiumPlanId]> = [[/1\s*₽/, 'premium_month'], [/месяц/, 'premium_month'], [/3 месяца/, 'premium_quarter'], [/год/, 'premium_year']];
 const GIFT_BY_LABEL: ReadonlyArray<[RegExp, OneTimeProductId]> = [[/3 месяца/, 'gift_plus_3m'], [/год/, 'gift_plus_12m'], [/месяц/, 'gift_plus_1m']];
 const ONE_TIME_BY_KIND: Record<string, OneTimeProductId> = {
   spread: 'spread_3', spread3: 'spread_3', runes: 'spread_3', numbers: 'eso_month', esoteric60: 'eso_month', tips: 'tips_199', tips1: 'tips_199', tips3: 'tips_597', tips5: 'tips_995',
@@ -445,8 +446,60 @@ export default function CanvasApp() {
       instance.current = app;
       if (app) handlePendingTap?.();
     };
-    const handoff = (flow: string) => window.location.assign(`/?classic=${flow}`);
     let currentProfile: UserProfile | null = null;
+    let renderAccessRef: ((profile: UserProfile | null, startOverride?: 'auth' | 'entry' | 'email', initialToast?: string) => void) | null = null;
+    let signingOut = false;
+    const performCleanSignOut = async (mode: 'logout' | 'delete') => {
+      if (signingOut) return;
+      signingOut = true;
+      const activeProfile = currentProfile;
+      try {
+        if (mode === 'delete') {
+          await deleteCurrentAccount();
+        } else {
+          await logoutCurrentAccount();
+        }
+      } catch {
+        if (mode === 'delete') {
+          signingOut = false;
+          instance.current?.toast('Не получилось удалить аккаунт. Проверь интернет и попробуй ещё раз.');
+          return;
+        }
+      }
+      clearQueuedUserAppEvents();
+      void clearNativeNotifications();
+      if (activeProfile) {
+        clearLocalNatalChart(activeProfile);
+        clearNatalUnifiedReadingCache(String(activeProfile.id));
+      }
+      clearPersonalForecastSessionCache();
+      await Promise.allSettled([
+        clearAppSessionAndLocalData(),
+        clearNativeProviderCredentialState(),
+      ]);
+      writeBrowseNoChart(false);
+      try { window.sessionStorage.removeItem('nebo_premium_offer_session_v1'); } catch {}
+      setAuthSessionMode(mode === 'delete' ? 'deleted' : 'signed_out');
+      currentProfile = null;
+      signingOut = false;
+      if (cancelled) return;
+      renderAccessRef?.(
+        null,
+        'auth',
+        mode === 'delete' ? 'Аккаунт удалён' : 'Ты вышел из аккаунта',
+      );
+    };
+    const handoff = (flow: string) => {
+      if (flow === 'logout') {
+        void performCleanSignOut('logout');
+        return;
+      }
+      if (flow === 'delete') {
+        void performCleanSignOut('delete');
+        return;
+      }
+      window.location.assign(`/?classic=${flow}`);
+    };
     let afterPurchase: ((product: OneTimeProductId) => Promise<void>) | null = null;
     // Real RuStore checkout. Anything RuStore does not sell yet opens the working Plus screen.
     const buy = async (kind: string, label: string) => {
@@ -572,7 +625,8 @@ export default function CanvasApp() {
     };
     let renderBrowseNoChart: (profile: UserProfile | null) => void = () => undefined;
     let guestProfilePromise: Promise<UserProfile | null> | null = null;
-    const renderAccess = (profile: UserProfile | null, startOverride?: 'auth' | 'entry') => {
+    const renderAccess = (profile: UserProfile | null, startOverride?: 'auth' | 'entry' | 'email', initialToast?: string) => {
+      setCanvasReady(true);
       const cameIn = () => {
         writeBrowseNoChart(false);
         try { window.localStorage.setItem('nebo.canvas.tour', '1'); } catch { /* the hints are optional */ }
@@ -643,21 +697,47 @@ export default function CanvasApp() {
         },
         enter: (form: { d: number; m: number; y: number; noTime: boolean; time: string; city: string; pick: BirthCity | null; consent: boolean; name: string; gender: 'male' | 'female' | null }, app: CanvasInstance) => {
           const date = new Date(Date.UTC(form.y, form.m - 1, form.d));
-          if (date.getUTCDate() !== form.d || date.getTime() > Date.now()) { app.toast('Проверь дату рождения'); return; }
-          if (!form.noTime && !/^([01]\d|2[0-3]):[0-5]\d$/u.test(form.time)) { app.toast('Напиши время рождения или отметь, что не знаешь его'); return; }
-          if (!form.city.trim()) { app.toast('Напиши город рождения'); return; }
-          if (!form.name.trim()) { app.toast('Напиши, как тебя зовут'); return; }
-          if (!form.consent) { app.toast('Отметь согласие, без него мы не можем посчитать карту'); return; }
-          app.setState({ screen: 'calc', calcStep: 0 });
+          const badDate = date.getUTCDate() !== form.d || date.getTime() > Date.now();
+          const cleanName = form.name.trim();
+          const rawTime = form.time.trim();
+          const normTime = /^\d:[0-5]\d$/u.test(rawTime) ? `0${rawTime}` : rawTime;
+          const badTime = !form.noTime && !/^([01]\d|2[0-3]):[0-5]\d$/u.test(normTime);
+          const cleanCity = form.city.trim();
+          const fields: Record<string, boolean> = {};
+          const missing: string[] = [];
+          if (badDate) { fields.date = true; missing.push('дату рождения'); }
+          if (!cleanName) { fields.name = true; missing.push('имя'); }
+          if (badTime) { fields.time = true; missing.push('время рождения (или отметь «Не знаю время»)'); }
+          if (!cleanCity) { fields.city = true; missing.push('город рождения'); }
+          if (!form.consent) { fields.consent = true; missing.push('согласие на обработку данных'); }
+          if (missing.length > 0) {
+            const msg = missing.length === 1
+              ? (fields.date
+                ? 'Проверь дату рождения'
+                : fields.name
+                  ? 'Напиши, как тебя зовут'
+                  : fields.time
+                    ? 'Укажи время в формате ЧЧ:ММ или отметь «Не знаю время»'
+                    : fields.city
+                      ? 'Укажи город рождения'
+                      : 'Отметь согласие, без него мы не можем посчитать карту')
+              : `Осталось заполнить: ${missing.join(', ')}`;
+            const prevTick = Number((app.state as { entryErrTick?: number }).entryErrTick ?? 0);
+            app.setState({ entryErr: msg, entryErrFields: fields, entryErrTick: prevTick + 1 });
+            app.toast(msg);
+            return;
+          }
+          app.setState({ entryErr: '', entryErrFields: {}, screen: 'calc', calcStep: 0 });
           const steps = window.setInterval(() => app.setState({ calcStep: Math.min(4, Number((app.state as { calcStep?: number }).calcStep ?? 0) + 1) }), 900);
           const ensureAccount = guestProfilePromise
             ? guestProfilePromise.then((acc) => acc ?? profile ?? startGuestAccount())
             : (profile ? Promise.resolve(profile) : startGuestAccount());
           void ensureAccount.then((account) => completeEntry(account, {
-            name: form.name.trim(), gender: form.gender,
+            name: cleanName, gender: form.gender,
             birthDate: `${form.y}-${String(form.m).padStart(2, '0')}-${String(form.d).padStart(2, '0')}`,
-            birthTime: form.noTime ? '' : form.time, birthPlace: form.city.trim(), city: form.pick,
+            birthTime: form.noTime ? '' : normTime, birthPlace: cleanCity, city: form.pick,
           })).then(() => {
+            window.clearInterval(steps);
             try {
               if (!window.localStorage.getItem('nebo_premium_offer_seen_v1')) {
                 window.localStorage.setItem('nebo_premium_offer_pending_v1', '1');
@@ -666,8 +746,10 @@ export default function CanvasApp() {
             cameIn();
           }).catch((error) => {
             window.clearInterval(steps);
-            app.setState({ screen: 'entry' });
-            app.toast(readableEntryError(error));
+            const msg = readableEntryError(error);
+            const prevTick = Number((app.state as { entryErrTick?: number }).entryErrTick ?? 0);
+            app.setState({ screen: 'entry', entryErr: msg, entryErrTick: prevTick + 1 });
+            app.toast(msg);
           });
         },
       };
@@ -678,9 +760,15 @@ export default function CanvasApp() {
         <CanvasRoot
           key={`access-${startScreen}`}
           ref={(app: CanvasInstance | null) => {
+            instance.current = app;
             if (app && !(app as unknown as { accessReady?: boolean }).accessReady) {
               (app as unknown as { accessReady?: boolean }).accessReady = true;
               app.setState({ uname: firstName, ...(parts ? { d: parts.day, m: parts.month, y: parts.year, prefill: 'ya' } : {}) });
+              if (initialToast) {
+                window.setTimeout(() => {
+                  if (!cancelled) app.toast(initialToast);
+                }, 120);
+              }
             }
           }}
           access={access}
@@ -695,6 +783,7 @@ export default function CanvasApp() {
         />,
       );
     };
+    renderAccessRef = renderAccess;
     renderBrowseNoChart = (profile: UserProfile | null) => {
       setCanvasReady(true);
       if (initialWinter) {
@@ -788,9 +877,27 @@ export default function CanvasApp() {
             ref={attachCanvas}
             resolveApiUrl={apiUrl}
             noChart={true}
+            signIn={(method: 'yandex' | 'vk' | 'email' | 'auth', app?: CanvasInstance) => {
+              if (method === 'yandex' || method === 'vk') {
+                void authenticateWithProvider(method, 'login')
+                  .then((result) => {
+                    if (result) {
+                      writeBrowseNoChart(false);
+                      window.location.replace('/');
+                    }
+                  })
+                  .catch((error) => {
+                    const msg = readableAuthError(error);
+                    if (msg) app?.toast(msg);
+                  });
+                return;
+              }
+              writeBrowseNoChart(false);
+              renderAccess(activeProfile, method === 'email' ? 'email' : 'auth');
+            }}
             requestSetup={(reason?: string) => {
               writeBrowseNoChart(false);
-              const authReasons = new Set(['profile', 'signin', 'purchases', 'friends', 'chat']);
+              const authReasons = new Set(['signin', 'purchases', 'friends', 'chat']);
               const targetStart: 'auth' | 'entry' =
                 reason && authReasons.has(reason) && (!activeProfile || activeProfile.isGuest)
                   ? 'auth'
@@ -839,6 +946,20 @@ export default function CanvasApp() {
         </CanvasErrorBoundary>,
       );
       renderBrowseNow();
+      if (!profile?.isPremium) {
+        try {
+          const offerStillActive = window.localStorage.getItem('nebo_premium_1rub_redeemed_v1') !== '1';
+          const shownThisLaunch = window.sessionStorage.getItem('nebo_premium_offer_session_v1') === '1';
+          if (offerStillActive && !shownThisLaunch) {
+            window.setTimeout(() => {
+              if (!cancelled && instance.current && !instance.current.state.popup && instance.current.state.screen !== 'plus' && instance.current.state.account !== 'plus') {
+                try { window.sessionStorage.setItem('nebo_premium_offer_session_v1', '1'); } catch {}
+                instance.current.setState({ popup: 'premiumOffer' });
+              }
+            }, 1400);
+          }
+        } catch {}
+      }
       void loadNeboFeed().then((posts) => {
         if (cancelled) return;
         browseFeed = posts;
@@ -1279,7 +1400,16 @@ export default function CanvasApp() {
       // Canvas messages that stand for a real action.
       const toastAction = (text: string, app: CanvasInstance): boolean => {
         if (text === 'Откроем подписки в RuStore') { void openRuStoreSubscriptionManagement().catch(() => app.toast('Подписками можно управлять в приложении RuStore.')); return true; }
-        if (text === 'Откроем чат поддержки' || text === 'Спасибо, прочитаем') { handoff('settings'); return true; }
+        if (text === 'Откроем чат поддержки') {
+          const supportEmail = STORE_RELEASE_CONFIG.supportEmail;
+          if (supportEmail && !supportEmail.includes('[')) {
+            window.open(`mailto:${supportEmail}?subject=NEBO%20%D0%9F%D0%BE%D0%B4%D0%B4%D0%B5%D1%80%D0%B6%D0%BA%D0%B0`, '_blank');
+          } else {
+            window.open(STORE_RELEASE_CONFIG.termsUrl, '_blank', 'noopener');
+          }
+          return true;
+        }
+        if (text === 'Спасибо, прочитаем') { return false; }
         if (text === 'Спасибо! Отчёт ушёл разработчикам') reportClientError('canvas_error_screen', new Error('reported by user'));
         return false;
       };
@@ -1333,6 +1463,15 @@ export default function CanvasApp() {
           key="app"
           ref={attachCanvas}
           resolveApiUrl={apiUrl}
+          signIn={real ? ((method: 'yandex' | 'vk' | 'email' | 'auth', app?: CanvasInstance) => {
+            if (method === 'yandex' || method === 'vk') {
+              void authenticateWithProvider(method, 'login')
+                .then((result) => { if (result) window.location.replace('/'); })
+                .catch((error) => { const msg = readableAuthError(error); if (msg) app?.toast(msg); });
+              return;
+            }
+            renderAccess(loaded?.profile ?? null, method === 'email' ? 'email' : 'auth');
+          }) : undefined}
           handoff={real ? handoff : undefined}
           buy={real ? buy : undefined}
           vr={params.get('vr') ?? 'navN4'}
