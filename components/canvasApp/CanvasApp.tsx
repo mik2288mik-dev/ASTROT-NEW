@@ -518,8 +518,10 @@ export default function CanvasApp() {
           try { window.localStorage.setItem('nebo_premium_1rub_redeemed_v1', '1'); } catch {}
           app.setState({ account: 'plus', owned: true, introRedeemed: true });
           app.paid();
-        } else if (result.status === 'pending') app.toast('Оплата проверяется. Premium включится, как только RuStore её подтвердит.');
-        else if (result.status !== 'cancelled') app.toast('Оплата не прошла. Попробуй ещё раз.');
+        } else if (result.status === 'pending') {
+          app.setState({ popup: 'payPending' });
+          window.setTimeout(() => void resumePendingPurchases(String(profile.id)).catch(() => undefined), 3000);
+        } else if (result.status !== 'cancelled') app.toast('Оплата не прошла. Попробуй ещё раз.');
         return;
       }
       const result = await buyOneTimeProduct(String(profile.id), product as OneTimeProductId);
@@ -531,8 +533,14 @@ export default function CanvasApp() {
         await afterPurchase?.(product as OneTimeProductId);
         if (result.giftCode) app.setState({ giftCode: result.giftCode, popup: 'giftDone', payStage: 0 });
         else app.paid();
-      } else if (result.status === 'pending') app.toast('Оплата проверяется. Покупка появится, как только RuStore её подтвердит.');
-      else if (result.status !== 'cancelled') app.toast('Покупка сейчас недоступна. Попробуй позже.');
+      } else if (result.status === 'pending') {
+        if (String(product).startsWith('tips_')) {
+          app.setState({ popup: 'paid', paidWhat: 'tips', payStage: 0 });
+        } else {
+          app.setState({ popup: 'payPending', payStage: 0 });
+        }
+        window.setTimeout(() => void resumePendingPurchases(String(profile.id)).then(() => afterPurchase?.(product as OneTimeProductId)).catch(() => undefined), 3000);
+      } else if (result.status !== 'cancelled') app.toast('Покупка сейчас недоступна. Попробуй позже.');
     };
     // Notifications: the same native plumbing the old app uses.
     const notifyCleanup: Array<() => void> = [];
@@ -576,7 +584,18 @@ export default function CanvasApp() {
       };
       document.addEventListener('visibilitychange', onVisibility);
       notifyCleanup.push(() => document.removeEventListener('visibilitychange', onVisibility));
-      const offer = window.setTimeout(() => void offerNativeNotificationsOnce(accountId).then(refreshSettings), 4000);
+      const tryOfferNotif = () => {
+        if (cancelled) return;
+        const st = instance.current?.state as { coach?: number; tour?: boolean } | undefined;
+        let tourPending = false;
+        try { tourPending = window.localStorage.getItem('nebo.canvas.tour') === '1'; } catch {}
+        if (tourPending || (typeof st?.coach === 'number' && st.coach >= 0)) {
+          offer = window.setTimeout(tryOfferNotif, 2000);
+          return;
+        }
+        void offerNativeNotificationsOnce(accountId).then(refreshSettings);
+      };
+      let offer = window.setTimeout(tryOfferNotif, 4000);
       notifyCleanup.push(() => window.clearTimeout(offer));
     };
     const backListener = Capacitor.isNativePlatform()
