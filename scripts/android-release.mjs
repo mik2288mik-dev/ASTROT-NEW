@@ -283,8 +283,11 @@ if (target === 'inspect') {
   process.exit(0);
 }
 
-if (target === 'google-play-aab') {
-  loadEnvFiles(['GOOGLE_AUTH_WEB_CLIENT_ID', ...sharedAndroidAuthEnvNames]);
+if (target === 'google-play-aab' || target === 'google-play-conditional-aab') {
+  const conditional = target === 'google-play-conditional-aab';
+  process.env.NEBO_PLAY_GOOGLE_IDENTITY = conditional ? '1' : '0';
+  if (conditional) loadEnvFiles(['GOOGLE_AUTH_WEB_CLIENT_ID']);
+  loadEnvFiles(sharedAndroidAuthEnvNames);
   process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL = 'google_play';
   process.env.MOBILE_BUILD = '1';
   process.env.NEXT_PUBLIC_MOBILE_BUILD = '1';
@@ -301,8 +304,9 @@ if (target === 'google-play-aab') {
 }
 
 const task = rustoreTasks[target];
+process.env.NEBO_PLAY_GOOGLE_IDENTITY = '0';
 if (!task) {
-  fail('Usage: node scripts/android-release.mjs inspect|rustore-alpha-apk|rustore-alpha-aab|rustore-release-apk|rustore-release-aab|google-play-aab');
+  fail('Usage: node scripts/android-release.mjs inspect|rustore-alpha-apk|rustore-alpha-aab|rustore-release-apk|rustore-release-aab|google-play-aab|google-play-conditional-aab');
 }
 
 const config = loadRustoreConfig();

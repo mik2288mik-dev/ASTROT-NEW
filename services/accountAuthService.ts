@@ -99,7 +99,7 @@ function usesNativeAndroidProviderAuth(): boolean {
 }
 
 export function canUseGooglePlaySignIn(): boolean {
-  if (!usesNativeAndroidProviderAuth()) return false;
+  if (process.env.NEXT_PUBLIC_PLAY_GOOGLE_IDENTITY_ENABLED !== '1' || !usesNativeAndroidProviderAuth()) return false;
   try {
     return canUseAccountAuthProvider('google', resolveDistributionChannel());
   } catch {
@@ -107,6 +107,11 @@ export function canUseGooglePlaySignIn(): boolean {
     // channel to render. Google remains hidden until a valid channel exists.
     return false;
   }
+}
+
+async function getInstalledGoogleIdentityConfig(): Promise<{ webClientId?: string } | null> {
+  if (!canUseGooglePlaySignIn()) return null;
+  return Promise.resolve().then(() => nativeIdentityAuth.getGoogleSignInConfiguration()).catch(() => null);
 }
 
 function canUseProviderInCurrentChannel(provider: Provider): boolean {
@@ -361,16 +366,13 @@ export async function getAccountAuthCapabilities(): Promise<AccountAuthCapabilit
   });
   try {
     channel = resolveDistributionChannel();
-    const [response, googleBuildConfig] = await Promise.all([
-      apiFetch(
-        `/api/auth/capabilities?runtime=${runtime}&channel=${channel}`,
-        { headers: diagnosticTraceHeaders(traceId) },
-        AUTH_CAPABILITIES_TIMEOUT_MS,
-      ),
-      canUseGooglePlaySignIn()
-        ? Promise.resolve().then(() => nativeIdentityAuth.getGoogleSignInConfiguration()).catch(() => null)
-        : null,
-    ]);
+    const googleBuildConfig = await getInstalledGoogleIdentityConfig();
+    const featureQuery = googleBuildConfig?.webClientId ? '&nativeGoogle=available' : '';
+    const response = await apiFetch(
+      `/api/auth/capabilities?runtime=${runtime}&channel=${channel}${featureQuery}`,
+      { headers: diagnosticTraceHeaders(traceId) },
+      AUTH_CAPABILITIES_TIMEOUT_MS,
+    );
     if (!response.ok) throw await authError(response, 'AUTH_CAPABILITIES_UNAVAILABLE');
     const payload = await response.json().catch(() => ({}));
     const emailDelivery = payload?.emailDelivery === true || payload?.email === true;
@@ -467,6 +469,9 @@ export async function authenticateWithProvider(
     operation: purpose,
   });
   const promise = (async () => {
+    if (provider === 'google' && !(await getInstalledGoogleIdentityConfig())?.webClientId) {
+      throw new Error('AUTH_PROVIDER_NOT_AVAILABLE_IN_CHANNEL');
+    }
     const start = await postAuthJson<NativeProviderStart>(
       `/api/auth/provider/${provider}/start`,
       { purpose },

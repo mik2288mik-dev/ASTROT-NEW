@@ -20,13 +20,6 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
-# GoogleIdentityAuthHandler is present only in development/googlePlay and is
-# deliberately loaded by name so RuStore does not package Google auth classes.
--keep class ru.tvoygoroskop.app.auth.GoogleIdentityAuthHandler {
-    public <init>(...);
-    public *;
-}
-
 # MainActivity loads this flavor-only bridge and its entry point by name.
 -keep class ru.tvoygoroskop.app.rustore.RuStorePayBridge {
     public static void proceedIntent(android.content.Intent);

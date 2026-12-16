@@ -14,7 +14,8 @@ def releaseKeyPasswordValue = signingValue('RELEASE_KEY_PASSWORD')
 def releaseSigningReady = releaseStoreFileValue && releaseStorePasswordValue && releaseKeyAliasValue && releaseKeyPasswordValue
 def authValue = { String name -> (project.findProperty(name) ?: System.getenv(name) ?: '').toString().trim() }
 def buildConfigString = { String value -> '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"' }
-def googleAuthClientId = authValue('GOOGLE_AUTH_WEB_CLIENT_ID')
+def includeGoogleIdentity = System.getenv('NEBO_PLAY_GOOGLE_IDENTITY') == '1'
+def googleAuthClientId = includeGoogleIdentity ? authValue('GOOGLE_AUTH_WEB_CLIENT_ID') : ''
 def googleAuthHandlerClass = 'ru.tvoygoroskop.app.auth.GoogleIdentityAuthHandler'
 def yandexAndroidClientId = authValue('YANDEX_ANDROID_CLIENT_ID')
 def vkAndroidClientId = authValue('VK_ANDROID_CLIENT_ID')
@@ -38,7 +39,10 @@ def developmentPackageTaskRequested = gradle.startParameter.taskNames.any {
 if (releaseTaskRequested && !releaseSigningReady) {
     throw new GradleException('Release signing is required. Set RELEASE_STORE_FILE, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS and RELEASE_KEY_PASSWORD.')
 }
-if (releaseTaskRequested && gradle.startParameter.taskNames.any { it.toLowerCase().contains('googleplay') } && (googleAuthClientId.contains('_REQUIRED') || !(googleAuthClientId ==~ /[A-Za-z0-9_-]+[.]apps[.]googleusercontent[.]com/))) {
+if (includeGoogleIdentity && (!gradle.startParameter.taskNames || !gradle.startParameter.taskNames.every { it.toLowerCase().contains('googleplay') })) {
+    throw new GradleException('The conditional Google identity module is allowed only with an explicit Google Play build task.')
+}
+if (includeGoogleIdentity && releaseTaskRequested && (googleAuthClientId.contains('_REQUIRED') || !(googleAuthClientId ==~ /[A-Za-z0-9_-]+[.]apps[.]googleusercontent[.]com/))) {
     throw new GradleException('Google Play release requires GOOGLE_AUTH_WEB_CLIENT_ID from its Google Cloud project.')
 }
 if (developmentPackageTaskRequested) {
@@ -113,14 +117,14 @@ android {
             dimension 'distribution'
             buildConfigField 'String', 'DISTRIBUTION_CHANNEL', '"google_play"'
             buildConfigField 'String', 'GOOGLE_AUTH_SERVER_CLIENT_ID', buildConfigString(googleAuthClientId)
-            buildConfigField 'boolean', 'GOOGLE_AUTH_ENABLED', 'true'
-            buildConfigField 'String', 'OPTIONAL_IDENTITY_AUTH_HANDLER_CLASS', buildConfigString(googleAuthHandlerClass)
+            buildConfigField 'boolean', 'GOOGLE_AUTH_ENABLED', includeGoogleIdentity ? 'true' : 'false'
+            buildConfigField 'String', 'OPTIONAL_IDENTITY_AUTH_HANDLER_CLASS', buildConfigString(includeGoogleIdentity ? googleAuthHandlerClass : '')
         }
     }
     buildFeatures {
         buildConfig true
     }
-    sourceSets { googlePlay.java.srcDir 'src/googleAuth/java' }
+    if (includeGoogleIdentity) dynamicFeatures += [':google_identity']
     buildTypes {
         release {
             if (releaseSigningReady) {
@@ -153,6 +157,7 @@ def verifyMobileBuildMarker = { String expectedChannel ->
         marker.format != 2
         || marker.mobileBuild != true
         || marker.channel != expectedChannel
+        || (marker.googleIdentitySplit == true) != (expectedChannel == 'google_play' && includeGoogleIdentity)
         || !apiOrigin.startsWith('https://')
         || markerSourceCommit != currentSourceCommit.get()
         || markerVersionCode != appVersionCodeValue.toString()
@@ -195,9 +200,6 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation 'androidx.work:work-runtime:2.10.0'
-    googlePlayImplementation 'androidx.credentials:credentials:1.6.0'
-    googlePlayImplementation 'androidx.credentials:credentials-play-services-auth:1.6.0'
-    googlePlayImplementation 'com.google.android.libraries.identity.googleid:googleid:1.2.0'
     implementation 'com.yandex.android:authsdk:3.2.1'
     implementation 'com.vk.id:vkid:2.7.2'
     implementation 'com.my.tracker:mytracker-sdk:3.6.0'

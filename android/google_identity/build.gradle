@@ -1,0 +1,24 @@
+apply plugin: 'com.android.dynamic-feature'
+
+android {
+    namespace 'ru.tvoygoroskop.app.googleidentity'
+    compileSdk rootProject.ext.compileSdkVersion
+    defaultConfig { minSdkVersion rootProject.ext.minSdkVersion }
+    flavorDimensions += 'distribution'
+    productFlavors {
+        development { dimension 'distribution' }
+        telegram { dimension 'distribution' }
+        rustore { dimension 'distribution' }
+        googlePlay { dimension 'distribution' }
+    }
+    buildTypes {
+        release { proguardFiles 'proguard-rules.pro' }
+    }
+}
+
+dependencies {
+    implementation project(':app')
+    implementation 'androidx.credentials:credentials:1.6.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.6.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.2.0'
+}

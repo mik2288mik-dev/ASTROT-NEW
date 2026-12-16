@@ -1,4 +1,7 @@
 include ':app'
+if (System.getenv('NEBO_PLAY_GOOGLE_IDENTITY') == '1') {
+    include ':google_identity'
+}
 include ':capacitor-cordova-android-plugins'
 project(':capacitor-cordova-android-plugins').projectDir = new File('./capacitor-cordova-android-plugins/')
 

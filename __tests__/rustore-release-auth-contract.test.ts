@@ -102,6 +102,7 @@ describe('RuStore account-auth release contract', () => {
 
   it('requires a Web Client ID, never a Google secret, for the Google Play bundle', () => {
     const env = releaseEnvironment('google_play');
+    env.NEBO_PLAY_GOOGLE_IDENTITY = '1';
     delete env.GOOGLE_AUTH_WEB_CLIENT_ID;
     delete env.GOOGLE_AUTH_CLIENT_SECRET;
 
@@ -205,12 +206,15 @@ describe('RuStore account-auth release contract', () => {
   it('keeps Google native code and dependencies out of the RuStore variant', () => {
     const gradle = read('android/app/build.gradle');
     const plugin = read('android/app/src/main/java/ru/tvoygoroskop/app/auth/NativeIdentityAuthPlugin.java');
-    const googleHandler = read('android/app/src/googleAuth/java/ru/tvoygoroskop/app/auth/GoogleIdentityAuthHandler.java');
+    const googleHandler = read('android/google_identity/src/main/java/ru/tvoygoroskop/app/auth/GoogleIdentityAuthHandler.java');
     const googleCase = plugin.slice(plugin.indexOf('case "google"'), plugin.indexOf('case "yandex"'));
 
-    expect(gradle).toContain("googlePlayImplementation 'androidx.credentials:credentials:1.6.0'");
-    expect(gradle).toContain("googlePlayImplementation 'androidx.credentials:credentials-play-services-auth:1.6.0'");
-    expect(gradle).toContain("googlePlayImplementation 'com.google.android.libraries.identity.googleid:googleid:1.2.0'");
+    expect(gradle).not.toContain('androidx.credentials:credentials:1.6.0');
+    expect(read('android/google_identity/build.gradle')).toContain('androidx.credentials:credentials:1.6.0');
+    expect(gradle).not.toContain('androidx.credentials:credentials-play-services-auth:1.6.0');
+    expect(read('android/google_identity/build.gradle')).toContain('androidx.credentials:credentials-play-services-auth:1.6.0');
+    expect(gradle).not.toContain('com.google.android.libraries.identity.googleid:googleid:1.2.0');
+    expect(read('android/google_identity/build.gradle')).toContain('com.google.android.libraries.identity.googleid:googleid:1.2.0');
     expect(gradle).not.toMatch(/^\s*implementation\s+'(?:androidx\.credentials|com\.google\.android\.libraries\.identity\.googleid)/m);
     expect(googleCase).toContain('BuildConfig.DISTRIBUTION_CHANNEL');
     expect(googleCase).toContain('google_play');

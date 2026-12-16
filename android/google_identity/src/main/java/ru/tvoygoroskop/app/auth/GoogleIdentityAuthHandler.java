@@ -21,7 +21,7 @@ import androidx.credentials.exceptions.GetCredentialProviderConfigurationExcepti
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
 
-/** Google implementation packaged only in the Google Play flavor. */
+/** Google implementation delivered as an install-time split by Google Play outside RU. */
 public final class GoogleIdentityAuthHandler implements OptionalIdentityAuthDelegate {
     private static final String AUTH_CANCELLED = "AUTH_CANCELLED";
     private static final String AUTH_CONFIGURATION = "AUTH_CONFIGURATION";

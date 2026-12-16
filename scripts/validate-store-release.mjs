@@ -243,7 +243,7 @@ if (release) {
     'AUTH_RATE_LIMIT_SECRET',
     'APP_SESSION_SECRET',
   ];
-  if (channel === 'google_play') {
+  if (channel === 'google_play' && process.env.NEBO_PLAY_GOOGLE_IDENTITY === '1') {
     authProviderNames.push('GOOGLE_AUTH_WEB_CLIENT_ID');
     const webClientId = String(process.env.GOOGLE_AUTH_WEB_CLIENT_ID || '').trim();
     if (webClientId && !/^[\w-]+\.apps\.googleusercontent\.com$/.test(webClientId)) {

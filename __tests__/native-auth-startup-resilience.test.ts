@@ -47,10 +47,12 @@ function setNodeEnv(value: string): void {
 describe('native auth startup resilience', () => {
   const originalChannel = process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL;
   const originalNodeEnv = process.env.NODE_ENV;
+  const originalPlayFeature = process.env.NEXT_PUBLIC_PLAY_GOOGLE_IDENTITY_ENABLED;
 
   beforeEach(() => {
     jest.clearAllMocks();
     process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL = 'development';
+    delete process.env.NEXT_PUBLIC_PLAY_GOOGLE_IDENTITY_ENABLED;
     mockIsNativeAppRuntime.mockReturnValue(true);
     mockIsNativeAndroidRuntime.mockReturnValue(true);
     mockPersistNativeSessionResponse.mockResolvedValue(undefined);
@@ -60,6 +62,8 @@ describe('native auth startup resilience', () => {
     if (originalChannel === undefined) delete process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL;
     else process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL = originalChannel;
     setNodeEnv(originalNodeEnv);
+    if (originalPlayFeature === undefined) delete process.env.NEXT_PUBLIC_PLAY_GOOGLE_IDENTITY_ENABLED;
+    else process.env.NEXT_PUBLIC_PLAY_GOOGLE_IDENTITY_ENABLED = originalPlayFeature;
   });
 
   it('keeps compiled Android Yandex/VK visible while loading remote email capabilities', async () => {
@@ -119,12 +123,20 @@ describe('native auth startup resilience', () => {
 
   it('shows Google only after matching the configured Play native bridge to the server', async () => {
     process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL = 'google_play';
+    process.env.NEXT_PUBLIC_PLAY_GOOGLE_IDENTITY_ENABLED = '1';
     const webClientId = 'play-test.apps.googleusercontent.com';
     const availability = () => new Response(JSON.stringify({ google: true, googleWebClientId: webClientId }));
     expect(getLocalAccountAuthCapabilities()?.google).toBe(false);
     mockGoogleConfiguration.mockResolvedValue({ webClientId });
     mockApiFetch.mockResolvedValueOnce(availability());
     await expect(getAccountAuthCapabilities()).resolves.toMatchObject({ google: true });
+    expect(mockApiFetch.mock.calls[0][0]).toContain('&nativeGoogle=available');
+    mockGoogleConfiguration.mockResolvedValue({});
+    mockApiFetch.mockResolvedValueOnce(availability());
+    await expect(getAccountAuthCapabilities()).resolves.toMatchObject({ google: false });
+    expect(mockApiFetch.mock.calls[1][0]).not.toContain('nativeGoogle=');
+    await expect(authenticateWithProvider('google')).rejects.toThrow('AUTH_PROVIDER_NOT_AVAILABLE_IN_CHANNEL');
+    expect(mockNativeSignIn).not.toHaveBeenCalled();
     mockGoogleConfiguration.mockResolvedValue({ webClientId: 'different.apps.googleusercontent.com' });
     mockApiFetch.mockResolvedValueOnce(availability());
     await expect(getAccountAuthCapabilities()).resolves.toMatchObject({ google: false });
@@ -140,7 +152,9 @@ describe('native auth startup resilience', () => {
 
   it('starts the native account chooser from Play, completes proof, and persists the NEBO session', async () => {
     process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL = 'google_play';
+    process.env.NEXT_PUBLIC_PLAY_GOOGLE_IDENTITY_ENABLED = '1';
     const webClientId = 'play-test.apps.googleusercontent.com';
+    mockGoogleConfiguration.mockResolvedValue({ webClientId });
     mockNativeSignIn.mockResolvedValue({ idToken: 'signed-google-proof' });
     mockApiFetch.mockResolvedValueOnce(new Response(JSON.stringify({
       challengeId: 'first-play-challenge', provider: 'google', config: { webClientId, nonce: 'test-nonce' },
@@ -154,6 +168,16 @@ describe('native auth startup resilience', () => {
     }), 20_000);
     expect(mockPersistNativeSessionResponse).toHaveBeenCalledWith(expect.objectContaining({ accessToken: 'nebo-session' }));
     expect(mockSetAuthSessionMode).toHaveBeenCalledWith('account');
+  });
+
+  it('does not advertise or start Google in a default Google Play build', async () => {
+    process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL = 'google_play';
+    mockGoogleConfiguration.mockResolvedValue({ webClientId: 'play-test.apps.googleusercontent.com' });
+    mockApiFetch.mockResolvedValueOnce(new Response(JSON.stringify({ google: true, googleWebClientId: 'play-test.apps.googleusercontent.com' })));
+    await expect(getAccountAuthCapabilities()).resolves.toMatchObject({ google: false });
+    await expect(authenticateWithProvider('google')).rejects.toThrow('AUTH_PROVIDER_NOT_AVAILABLE_IN_CHANNEL');
+    expect(mockGoogleConfiguration).not.toHaveBeenCalled();
+    expect(mockNativeSignIn).not.toHaveBeenCalled();
   });
 
   it('retains remote discovery for browser OAuth and email configuration', async () => {

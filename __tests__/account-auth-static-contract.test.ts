@@ -40,7 +40,7 @@ describe('account identity and session contract', () => {
     expect(gate).toContain('emailPassword');
     expect(gate).toContain('emailDelivery');
     expect(settings).toContain('getAccountAuthCapabilities');
-    expect(capabilities).toContain('getAccountAuthCapabilities(runtime, channel)');
+    expect(capabilities).toContain('getAccountAuthCapabilities(runtime, channel,');
     expect(capabilities).toContain("runtime === 'native'");
   });
 

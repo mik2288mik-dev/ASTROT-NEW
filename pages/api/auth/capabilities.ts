@@ -37,8 +37,9 @@ function browserOriginReady(): boolean {
 export function getAccountAuthCapabilities(
   runtime: AccountAuthRuntime,
   channel: DistributionChannel = resolveDistributionChannel(),
+  googleModuleDeclared = true,
 ) {
-  const googleWebClientId = runtime === 'native' ? getGooglePlayNativeAuthClientId(channel) : '';
+  const googleWebClientId = runtime === 'native' && googleModuleDeclared ? getGooglePlayNativeAuthClientId(channel) : '';
   const providers = runtime === 'native'
     ? getNativeProviderAuthCapabilities(channel)
     : {
@@ -54,6 +55,7 @@ export function getAccountAuthCapabilities(
   const email = getEmailPasswordAuthCapabilities();
   return {
     ...providers,
+    google: !!googleWebClientId,
     ...(googleWebClientId ? { googleWebClientId } : {}),
     // `email` remains a compatibility alias for clients deployed before the
     // password-login and code-delivery capabilities were split.
@@ -79,7 +81,8 @@ export default function handler(req: NextApiRequest, res: NextApiResponse) {
     // The shared API may serve Telegram and both store builds. Its build-time
     // channel is not the native client's channel. Missing native metadata fails closed for Google.
     const channel = runtime === 'native' ? (nativeChannel ?? 'development') : serverChannel;
-    const capabilities = getAccountAuthCapabilities(runtime, channel);
+    // This is a display hint from NEBO's native split, not installation attestation or sign-in proof.
+    const capabilities = getAccountAuthCapabilities(runtime, channel, req.query.nativeGoogle === 'available');
     diagnostic.log('capability_check', 'ok', { httpStatus: 200, channel });
     return res.status(200).json(capabilities);
   } catch (error) {

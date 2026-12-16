@@ -1,0 +1,14 @@
+<manifest xmlns:dist="http://schemas.android.com/apk/distribution">
+    <dist:module dist:title="@string/nebo_google_identity_module">
+        <dist:delivery>
+            <dist:install-time>
+                <dist:conditions>
+                    <dist:user-countries dist:exclude="true">
+                        <dist:country dist:code="RU" />
+                    </dist:user-countries>
+                </dist:conditions>
+            </dist:install-time>
+        </dist:delivery>
+        <dist:fusing dist:include="false" />
+    </dist:module>
+</manifest>

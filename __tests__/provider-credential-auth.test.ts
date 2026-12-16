@@ -286,17 +286,17 @@ describe('native provider credential authentication', () => {
 
   it('serves Google only to Play Android discovery on the shared Telegram API', () => {
     process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL = 'telegram';
-    const responseFor = (runtime: 'native' | 'browser', channel?: string) => {
+    const responseFor = (runtime: 'native' | 'browser', channel?: string, moduleInstalled = true) => {
       const headers = channel ? { [CLIENT_RUNTIME_HEADER]: encodeURIComponent(JSON.stringify({ runtime, distributionChannel: channel })) } : {};
       const result = jest.fn();
       const res = { setHeader: jest.fn(), getHeader: jest.fn(), status: jest.fn().mockReturnValue({ json: result }) };
-      capabilitiesHandler({ method: 'GET', query: { runtime, channel: 'google_play' }, headers } as unknown as Parameters<typeof capabilitiesHandler>[0],
+      capabilitiesHandler({ method: 'GET', query: { runtime, channel: 'google_play', ...(moduleInstalled ? { nativeGoogle: 'available' } : {}) }, headers } as unknown as Parameters<typeof capabilitiesHandler>[0],
         res as unknown as Parameters<typeof capabilitiesHandler>[1]);
       expect(res.status).toHaveBeenCalledWith(200);
       return result.mock.calls[0][0];
     };
     expect(responseFor('native', 'google_play')).toMatchObject({ google: true, googleWebClientId: process.env.GOOGLE_AUTH_WEB_CLIENT_ID });
-    for (const payload of [responseFor('native', 'rustore'), responseFor('native'), responseFor('browser', 'google_play')]) {
+    for (const payload of [responseFor('native', 'rustore'), responseFor('native'), responseFor('native', 'google_play', false), responseFor('browser', 'google_play')]) {
       expect(payload.google).toBe(false);
       expect(payload).not.toHaveProperty('googleWebClientId');
     }
@@ -532,7 +532,7 @@ describe('native provider credential authentication', () => {
     expect(completeRoute).toContain("kind: 'native'");
     expect(completeRoute).not.toContain('setAppSessionCookie');
     expect(completeRoute).not.toContain("req.body?.native === false");
-    expect(capabilities).toContain('getAccountAuthCapabilities(runtime, channel)');
+    expect(capabilities).toContain('getAccountAuthCapabilities(runtime, channel,');
     expect(capabilities).toContain('PUBLIC_APP_ORIGIN');
     expect(implementation).not.toContain('PUBLIC_APP_ORIGIN');
     expect(implementation).toContain("'https://id.vk.ru/oauth2/auth'");
