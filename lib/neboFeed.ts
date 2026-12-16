@@ -277,7 +277,9 @@ function toNeboFeedPostFromRaw(
     emoji,
     kind,
     ...(ctaScreen ? { ctaScreen } : {}),
-    ...(raw.pushHighlight ? { pushHighlight: true, pushTitle: raw.pushTitle || raw.title, pushBody: raw.pushBody || raw.body.slice(0, 140) } : {}),
+    ...(raw.pushHighlight ? { pushHighlight: true } : {}),
+    ...(raw.pushTitle ? { pushTitle: raw.pushTitle } : {}),
+    ...(raw.pushBody ? { pushBody: raw.pushBody } : {}),
   };
 }
 
@@ -305,7 +307,9 @@ function toNeboFeedPostFromShort(
     emoji,
     kind: 'short',
     ...(ctaScreen ? { ctaScreen } : {}),
-    ...(short.pushHighlight ? { pushHighlight: true, pushTitle: short.pushTitle || short.title, pushBody: short.pushBody || short.body.slice(0, 140) } : {}),
+    ...(short.pushHighlight ? { pushHighlight: true } : {}),
+    ...(short.pushTitle ? { pushTitle: short.pushTitle } : {}),
+    ...(short.pushBody ? { pushBody: short.pushBody } : {}),
   };
 }
 

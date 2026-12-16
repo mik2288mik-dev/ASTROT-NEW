@@ -12,13 +12,13 @@ type ResponseData = { week?: WeekOverview; days?: MonthCalendarDay[]; copy?: Mon
 const weekdays = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
 const icons = [Heart, Wallet, BriefcaseBusiness, Zap, MessagesSquare];
 const colors = ['#d83a69','#16835d','#2878d6','#cc6600','#8252c8'];
-const labels = { good: 'Хороший день', hard: 'Непростой день', mixed: 'Смешанный день', neutral: 'Обычный день' };
+const labels = { good: 'Хороший день', hard: 'Непростой день', mixed: 'Смешанный день', neutral: 'Спокойный день' };
 const chartHints = [
-  'Чем выше линия, тем легче тебе говорить о чувствах и замечать, как к тебе относятся.',
-  'Чем выше линия, тем проще решить, за что стоит платить. В дни спада легче купить лишнее.',
-  'Чем выше линия, тем проще сосредоточиться и закончить начатое.',
-  'Чем выше линия, тем дольше тебе хватает сил. Там, где она опускается, привычные дела могут утомить быстрее.',
-  'Чем выше линия, тем легче тебе подобрать слова и понять собеседника.',
+  'Чем выше линия, тем теплее и легче идут дела в любви, встречах и отношениях с близкими.',
+  'Чем выше линия, тем удачнее дни для денег: проще заработать, выгодно договориться или получить приятный плюс. На спаде лучше придержать кошелёк.',
+  'Чем выше линия, тем проще сосредоточиться, сдвинуть важные дела и получить результат.',
+  'Чем выше линия, тем больше у тебя сил и бодрости. На спаде не загоняй себя и оставляй время на отдых.',
+  'Чем выше линия, тем легче тебя понимают, проще знакомиться, мириться и договариваться.',
 ];
 const css = `
 .nbs:has(.np){--edge:linear-gradient(to bottom,transparent calc(var(--nb-top-safe,26px) + 47px),#000 calc(var(--nb-top-safe,26px) + 60px),#000 calc(100% - 104px),transparent calc(100% - 80px));-webkit-mask-image:var(--edge);mask-image:var(--edge)}
@@ -55,17 +55,29 @@ const css = `
 .np .legend small{display:flex;align-items:center;gap:6px}
 .np i{display:inline-block;width:12px;height:12px;border-radius:50%;flex:none}
 .np.np-overlay{margin:0;font:400 16px/1.43 Onest,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-.np dialog{position:fixed;inset:0;margin:auto;padding:20px;width:min(394px,calc(100vw - 28px));height:fit-content;max-height:calc(100dvh - 48px);overflow:auto;overscroll-behavior:contain;box-sizing:border-box;font:inherit;box-shadow:0 12px 50px #06183e29}
-.np.dim dialog{background:#121e39}
-.np dialog .explanation{font-size:clamp(18px,5vw,20px);line-height:1.43;letter-spacing:-.02em}
-.np dialog h2{font-size:23px;margin:12px 0}
-.np dialog .over{min-height:24px;display:flex;align-items:center;gap:7px;font-size:15px}
-.np dialog details{margin:18px 0 -7px}
-.np dialog summary{padding:0;font-size:17px;font-weight:600}
-.np dialog details p{margin:3px 0 14px}
-.np dialog details p small{display:block;font-size:14px;margin-top:3px}
-.np dialog::backdrop{background:#07162b77;backdrop-filter:blur(4px)}
-.np .close{float:right;width:44px;margin:-9px -10px 0 0;display:grid;place-items:center}
+.np dialog{position:fixed;inset:0;margin:auto;padding:20px;width:min(394px,calc(100vw - 28px));height:fit-content;max-height:calc(100dvh - 48px);overflow:auto;overscroll-behavior:contain;box-sizing:border-box;font:inherit;box-shadow:0 20px 60px rgba(6,24,62,.24);border-radius:28px;border:0}
+.np dialog.tone-good{--day-accent:#16A34A;--day-pill-bg:rgba(22,163,74,.14);--day-pill-fg:#15803D;background:linear-gradient(180deg,#E2F7EC 0%,#F3FCF7 52%,#FFFFFF 100%)}
+.np dialog.tone-hard{--day-accent:#EA580C;--day-pill-bg:rgba(234,88,12,.14);--day-pill-fg:#C2410C;background:linear-gradient(180deg,#FFE8E1 0%,#FFF5F2 52%,#FFFFFF 100%)}
+.np dialog.tone-mixed{--day-accent:#CA8A04;--day-pill-bg:rgba(202,138,4,.16);--day-pill-fg:#92400E;background:linear-gradient(180deg,#FFF3CC 0%,#FFFBF0 52%,#FFFFFF 100%)}
+.np dialog.tone-neutral{--day-accent:#64748B;--day-pill-bg:rgba(100,116,139,.12);--day-pill-fg:#334155;background:linear-gradient(180deg,#EEF2F8 0%,#F7F9FC 52%,#FFFFFF 100%)}
+.np.dim dialog.tone-good{--day-accent:#4ADE80;--day-pill-bg:rgba(74,222,128,.18);--day-pill-fg:#86EFAC;background:linear-gradient(180deg,#123528 0%,#122238 56%,#121E39 100%)}
+.np.dim dialog.tone-hard{--day-accent:#FB923C;--day-pill-bg:rgba(251,146,60,.18);--day-pill-fg:#FDBA74;background:linear-gradient(180deg,#3A1F1B 0%,#1E1D35 56%,#121E39 100%)}
+.np.dim dialog.tone-mixed{--day-accent:#FACC15;--day-pill-bg:rgba(250,204,21,.18);--day-pill-fg:#FDE047;background:linear-gradient(180deg,#362C14 0%,#1D2136 56%,#121E39 100%)}
+.np.dim dialog.tone-neutral{--day-accent:#94A3B8;--day-pill-bg:rgba(148,163,184,.18);--day-pill-fg:#CBD5E1;background:linear-gradient(180deg,#1C2744 0%,#15213E 56%,#121E39 100%)}
+.np dialog .day-badge{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;background:var(--day-pill-bg);color:var(--day-pill-fg);font-size:12.5px;font-weight:700;margin-top:4px}
+.np dialog .explanation-card{margin-top:14px;padding:16px 17px;border-radius:20px;background:rgba(255,255,255,.92);border:1px solid rgba(15,23,42,.05);box-shadow:0 8px 24px -14px rgba(15,23,42,.16)}
+.np.dim dialog .explanation-card{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.09);box-shadow:none}
+.np dialog .explanation{margin:0;font-size:15.5px;line-height:1.58;font-weight:450;letter-spacing:-.01em;color:var(--ink)}
+.np dialog h2{font-size:23px;margin:8px 0 4px;line-height:1.14}
+.np dialog .over{min-height:24px;display:flex;align-items:center;gap:7px;font-size:14.5px;font-weight:700;color:var(--day-pill-fg,var(--blue))}
+.np dialog details{margin:16px 0 -6px;border-top-color:rgba(15,23,42,.07)}
+.np.dim dialog details{border-top-color:rgba(255,255,255,.10)}
+.np dialog summary{padding:0;font-size:15.5px;font-weight:600}
+.np dialog details p{margin:4px 0 12px;font-size:14.5px;line-height:1.45}
+.np dialog details p small{display:block;font-size:13px;margin-top:2px}
+.np dialog::backdrop{background:#07162b77;backdrop-filter:blur(6px)}
+.np dialog .close{float:right;width:32px;height:32px;min-height:32px;margin:-2px -2px 0 0;border-radius:50%;background:rgba(15,23,42,.07);display:grid;place-items:center;color:var(--ink)}
+.np.dim dialog .close{background:rgba(255,255,255,.12)}
 .np .progress{height:5px;border-radius:8px;background:var(--line);margin:14px 0 6px;position:relative}
 .np .progress i{background:var(--blue);position:absolute;top:-3px;transform:translateX(-50%)}
 `;
@@ -193,22 +205,23 @@ function Month({ props, month, today }: { props: Props; month: string; today: st
     </div>
     <div className="legend">{(Object.keys(labels) as Array<keyof typeof labels>).map(r =>
       <small key={r}><i className={r}/>{labels[r]}</small>)}</div>
-    <p className="hint">{props.premium ? 'Нажми на дату, чтобы узнать, почему у неё такой цвет.' : 'У смешанного дня есть и плюсы, и сложности. В обычный день ничего особенно не выделяется.'}</p>
+    <p className="hint">{props.premium ? 'Нажми на дату, чтобы узнать, почему у неё такой цвет.' : 'У смешанного дня есть и плюсы, и сложности. В спокойный день ничего особенно не выделяется.'}</p>
     {error && <p role="status">{error}</p>}
     {!props.premium && <ForecastButton theme={props.ctaTheme} onClick={props.openPlus}>Пояснения ко всем датам · Premium</ForecastButton>}
     {createPortal(<div className={'np np-overlay' + (props.dark ? ' dim' : '')}>
-    <dialog ref={dialog} aria-label={picked?.date || 'День'} onClose={() => pick(undefined)} onClick={e => {
+    <dialog ref={dialog} className={picked ? 'tone-' + picked.rating : ''} aria-label={picked?.date || 'День'} onClose={() => pick(undefined)} onClick={e => {
       if (e.target !== e.currentTarget) return;
       const rect = e.currentTarget.getBoundingClientRect();
       if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) dialog.current?.close();
      }}>
       {picked && <>
-        <button className="close" aria-label="Закрыть" onClick={() => dialog.current?.close()}><X size={21}/></button>
+        <button className="close" aria-label="Закрыть" onClick={() => dialog.current?.close()}><X size={17}/></button>
         <div className="over"><i className={picked.rating}/> {picked.date}</div>
         <h2>{labels[picked.rating]}</h2>
-        {props.preview && props.premium && <small>{props.editorialView ? 'Редакторский вариант' : 'Ответ Luna без правок'}</small>}
         {props.premium ? <>
-          <p className="explanation" aria-live="polite">{copy?.[picked.key]?.text || error || (props.preview ? 'Для этого месяца нет сохранённых пояснений.' : 'Готовим пояснения на весь месяц…')}</p>
+          <div className="explanation-card">
+            <p className="explanation" aria-live="polite">{copy?.[picked.key]?.text || error || (props.preview ? 'Для этого месяца нет сохранённых пояснений.' : 'Готовим пояснения на весь месяц…')}</p>
+          </div>
           <details key={picked.key}><summary>Планеты и аспекты<ChevronRight size={18}/></summary>
             {picked.aspects.length ? picked.aspects.map(f => <p key={f.id}>{factorLabel(f)}<small>До точного аспекта {f.orb.toLocaleString('ru-RU')}°</small></p>) :
               <p>В этот день нет достаточно точных аспектов к твоей карте.</p>}
@@ -227,7 +240,6 @@ export function PersonalPeriods(props: Props) {
   const showNext = props.premium && (dates.weekend || opened === dates.next);
   return <div className={'np' + (props.dark ? ' dim' : '')}>
     <style>{css}</style>
-    {props.preview && <small>{props.period === 'month' && props.premium ? (props.editorialView ? 'Редактура' : 'Ответ Luna') : 'Локальный просмотр'} · {props.premium ? 'Premium' : 'Бесплатно'} · {dayLabel(dates.today)}</small>}
     {props.period === 'week' ? <>
       <Week key={dates.week + props.premium} props={props} monday={dates.week} today={dates.today}/>
       {showNext ? <Week key={dates.next} props={props} monday={dates.next} today={dates.today} next/> :

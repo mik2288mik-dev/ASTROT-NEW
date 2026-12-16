@@ -1,8 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getPool } from './db';
+import { ensureAppPushSchema } from './appPush';
+import type { AppPushRoute } from './appPushLimits';
 import { getAutoFeedForDate, getCategoryEmoji, type NeboFeedPost } from './neboFeed';
 import { NEBO_FEED_COMMUNITY_SCHEMA_SQL } from './neboFeedCommunitySchema';
+import { buildFeedPushVariants, type FeedPushVariant } from './neboFeedPush';
 
 const ADMIN_FEED_SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS nebo_feed_admin_posts (
@@ -15,6 +18,17 @@ const ADMIN_FEED_SCHEMA_SQL = `
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
   CREATE INDEX IF NOT EXISTS nebo_feed_admin_posts_date_idx ON nebo_feed_admin_posts (date_key, time_msk DESC);
+  CREATE TABLE IF NOT EXISTS nebo_feed_push_log (
+    id BIGSERIAL PRIMARY KEY,
+    post_id TEXT NOT NULL,
+    app_push_id BIGINT NOT NULL,
+    audience TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    sent_by TEXT NOT NULL,
+    sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS nebo_feed_push_log_post_idx ON nebo_feed_push_log (post_id, sent_at DESC);
 `;
 
 let schemaReady: Promise<unknown> | null = null;
@@ -38,6 +52,17 @@ export interface AdminFeedCommentRow {
   createdAt: string;
 }
 
+export interface AdminFeedPushLogRow {
+  id: number;
+  postId: string;
+  appPushId: number;
+  audience: string;
+  title: string;
+  body: string;
+  sentAt: string;
+  delivered: number;
+}
+
 export interface AdminFeedItem {
   id: string;
   baseId: string;
@@ -51,6 +76,11 @@ export interface AdminFeedItem {
   imageUrl: string | null;
   emoji: string | null;
   pushHighlight: boolean;
+  pushTitle: string;
+  pushBody: string;
+  pushRoute: AppPushRoute;
+  pushVariants: FeedPushVariant[];
+  pushesSent: AdminFeedPushLogRow[];
   views: number;
   commentsCount: number;
   comments: AdminFeedCommentRow[];
@@ -153,9 +183,11 @@ export async function getAdminFeedDayView(dateKey: string): Promise<{
   let dbRows: AdminPostRow[] = [];
   const viewsMap = new Map<string, number>();
   const commentsMap = new Map<string, AdminFeedCommentRow[]>();
+  const pushLogMap = new Map<string, AdminFeedPushLogRow[]>();
 
   try {
     await ensureAdminFeedSchema();
+    await ensureAppPushSchema().catch(() => undefined);
     const adminRes = await getPool().query<AdminPostRow>(
       `SELECT post_id, date_key, time_msk, overrides_id, hidden, payload
          FROM nebo_feed_admin_posts
@@ -174,7 +206,7 @@ export async function getAdminFeedDayView(dateKey: string): Promise<{
 
     const idList = Array.from(allIds);
     if (idList.length) {
-      const [vRes, cRes] = await Promise.all([
+      const [vRes, cRes, pRes] = await Promise.all([
         getPool().query<{ post_id: string; view_count: number }>(
           'SELECT post_id, view_count FROM nebo_feed_view_totals WHERE post_id = ANY($1::text[])',
           [idList],
@@ -187,6 +219,24 @@ export async function getAdminFeedDayView(dateKey: string): Promise<{
             LIMIT 200`,
           [idList],
         ),
+        getPool().query<{
+          id: number;
+          post_id: string;
+          app_push_id: number;
+          audience: string;
+          title: string;
+          body: string;
+          sent_at: string;
+          delivered: number;
+        }>(
+          `SELECT l.id, l.post_id, l.app_push_id, l.audience, l.title, l.body, l.sent_at,
+                  (SELECT COUNT(*)::int FROM app_push_deliveries d WHERE d.message_id = l.app_push_id) AS delivered
+             FROM nebo_feed_push_log l
+            WHERE l.post_id = ANY($1::text[])
+            ORDER BY l.sent_at DESC
+            LIMIT 100`,
+          [idList],
+        ).catch(() => ({ rows: [] })),
       ]);
       for (const r of vRes.rows) viewsMap.set(r.post_id, Number(r.view_count) || 0);
       for (const r of cRes.rows) {
@@ -199,6 +249,20 @@ export async function getAdminFeedDayView(dateKey: string): Promise<{
           createdAt: new Date(r.created_at).toISOString(),
         });
         commentsMap.set(r.post_id, list);
+      }
+      for (const r of pRes.rows) {
+        const list = pushLogMap.get(r.post_id) ?? [];
+        list.push({
+          id: Number(r.id),
+          postId: r.post_id,
+          appPushId: Number(r.app_push_id),
+          audience: r.audience,
+          title: r.title,
+          body: r.body,
+          sentAt: new Date(r.sent_at).toISOString(),
+          delivered: Number(r.delivered) || 0,
+        });
+        pushLogMap.set(r.post_id, list);
       }
     }
   } catch {
@@ -217,6 +281,16 @@ export async function getAdminFeedDayView(dateKey: string): Promise<{
     const ov = overrideByAutoId.get(auto.id);
     const effective = ov ? ov.payload : auto;
     const comms = commentsMap.get(auto.id) ?? [];
+    const category = effective.category || auto.category;
+    const pushVariants = buildFeedPushVariants({
+      id: auto.id,
+      category,
+      title: effective.title,
+      body: effective.body,
+      pushTitle: effective.pushTitle || auto.pushTitle || null,
+      pushBody: effective.pushBody || auto.pushBody || null,
+    });
+    const leadPush = pushVariants[0];
     items.push({
       id: auto.id,
       baseId: auto.id,
@@ -224,12 +298,17 @@ export async function getAdminFeedDayView(dateKey: string): Promise<{
       hidden: Boolean(ov?.hidden),
       dateKey: effective.dateKey || dateKey,
       timeMsk: effective.timeMsk || auto.timeMsk,
-      category: effective.category || auto.category,
+      category,
       title: effective.title,
       body: effective.body,
       imageUrl: effective.imageUrl ?? null,
       emoji: effective.emoji ?? null,
       pushHighlight: Boolean(effective.pushHighlight),
+      pushTitle: leadPush.title,
+      pushBody: leadPush.body,
+      pushRoute: leadPush.route,
+      pushVariants,
+      pushesSent: pushLogMap.get(auto.id) ?? [],
       views: viewsMap.get(auto.id) ?? 0,
       commentsCount: comms.length,
       comments: comms,
@@ -239,6 +318,16 @@ export async function getAdminFeedDayView(dateKey: string): Promise<{
   for (const row of customRows) {
     const p = row.payload;
     const comms = commentsMap.get(row.post_id) ?? [];
+    const category = p.category || 'Редакция';
+    const pushVariants = buildFeedPushVariants({
+      id: row.post_id,
+      category,
+      title: p.title,
+      body: p.body,
+      pushTitle: p.pushTitle || null,
+      pushBody: p.pushBody || null,
+    });
+    const leadPush = pushVariants[0];
     items.push({
       id: row.post_id,
       baseId: row.post_id,
@@ -246,12 +335,17 @@ export async function getAdminFeedDayView(dateKey: string): Promise<{
       hidden: Boolean(row.hidden),
       dateKey: row.date_key,
       timeMsk: row.time_msk,
-      category: p.category || 'Редакция',
+      category,
       title: p.title,
       body: p.body,
       imageUrl: p.imageUrl ?? null,
       emoji: p.emoji ?? null,
       pushHighlight: Boolean(p.pushHighlight),
+      pushTitle: leadPush.title,
+      pushBody: leadPush.body,
+      pushRoute: leadPush.route,
+      pushVariants,
+      pushesSent: pushLogMap.get(row.post_id) ?? [],
       views: viewsMap.get(row.post_id) ?? 0,
       commentsCount: comms.length,
       comments: comms,
@@ -273,6 +367,8 @@ export async function saveAdminFeedPost(input: {
   imageUrl?: string | null;
   hidden?: boolean;
   pushHighlight?: boolean;
+  pushTitle?: string | null;
+  pushBody?: string | null;
 }): Promise<NeboFeedPost> {
   await ensureAdminFeedSchema();
   const dateKey = /^\d{4}-\d{2}-\d{2}$/.test(input.dateKey)
@@ -289,6 +385,8 @@ export async function saveAdminFeedPost(input: {
     : (typeof input.postId === 'string' && /^nebo-admin-[a-z0-9_-]+$/i.test(input.postId)
       ? input.postId
       : `nebo-admin-${Date.now().toString(36)}`);
+  const customPushTitle = typeof input.pushTitle === 'string' ? input.pushTitle.trim() : '';
+  const customPushBody = typeof input.pushBody === 'string' ? input.pushBody.trim() : '';
 
   const payload: NeboFeedPost = {
     id: overridesId || postId,
@@ -301,7 +399,9 @@ export async function saveAdminFeedPost(input: {
     imageUrl,
     emoji: imageUrl ? null : getCategoryEmoji(category),
     kind: 'editorial',
-    ...(input.pushHighlight ? { pushHighlight: true, pushTitle: title, pushBody: body.slice(0, 130) } : {}),
+    ...(input.pushHighlight ? { pushHighlight: true } : {}),
+    ...(customPushTitle ? { pushTitle: customPushTitle } : {}),
+    ...(customPushBody ? { pushBody: customPushBody } : {}),
   };
 
   await getPool().query(
@@ -327,4 +427,20 @@ export async function deleteAdminFeedPost(postId: string): Promise<void> {
 export async function deleteAdminFeedComment(commentId: number): Promise<void> {
   await ensureAdminFeedSchema();
   await getPool().query('DELETE FROM nebo_feed_comments WHERE id = $1', [commentId]);
+}
+
+export async function recordFeedPostPushSent(input: {
+  postId: string;
+  appPushId: number;
+  audience: string;
+  title: string;
+  body: string;
+  sentBy: string;
+}): Promise<void> {
+  await ensureAdminFeedSchema();
+  await getPool().query(
+    `INSERT INTO nebo_feed_push_log (post_id, app_push_id, audience, title, body, sent_by)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [input.postId, input.appPushId, input.audience, input.title, input.body, input.sentBy],
+  );
 }

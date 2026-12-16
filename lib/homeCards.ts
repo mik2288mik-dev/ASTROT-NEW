@@ -1,6 +1,6 @@
-export const HOME_CARD_INTERNAL_TARGETS = ['today', 'week', 'month', 'year2027', 'zodiac', 'natal', 'compatibility', 'matrix', 'saved', 'premium', 'encyclopedia', 'settings', 'support'] as const;
+export const HOME_CARD_INTERNAL_TARGETS = ['today', 'week', 'month', 'year2027', 'zodiac', 'natal', 'compatibility', 'matrix', 'saved', 'premium', 'encyclopedia', 'settings', 'support', 'astrologer', 'tarot', 'poster'] as const;
 export type HomeCardInternalTarget = typeof HOME_CARD_INTERNAL_TARGETS[number];
-export const HOME_BANNER_TARGETS: readonly HomeCardInternalTarget[] = ['year2027', 'week', 'month', 'compatibility', 'natal', 'premium', 'zodiac', 'matrix'];
+export const HOME_BANNER_TARGETS: readonly HomeCardInternalTarget[] = ['year2027', 'week', 'month', 'compatibility', 'natal', 'premium', 'zodiac', 'matrix', 'astrologer', 'tarot', 'poster'];
 export type HomeCardAction = { kind: 'internal'; target: HomeCardInternalTarget } | { kind: 'external'; url: string };
 export type HomeCard = {
   schemaVersion: 1;
@@ -97,7 +97,7 @@ export function parseHomeCard(input: unknown): HomeCard {
   const startsAt = date(item.startsAt, 'Начало показа');
   const endsAt = date(item.endsAt, 'Конец показа');
   if (startsAt && endsAt && Date.parse(endsAt) <= Date.parse(startsAt)) return invalid('Конец показа должен быть позже начала.');
-  const badge = item.badge ? text(item.badge, 'Метка', 24) : undefined;
+  const badge = item.badge ? text(item.badge, 'Метка', 36) : undefined;
   return {
     schemaVersion: 1, title: text(item.title, 'Заголовок', item.layout === 'banner' ? 45 : 80),
     caption: text(item.caption, 'Подпись', item.layout === 'banner' ? 52 : 220, false),

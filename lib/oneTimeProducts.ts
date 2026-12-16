@@ -10,6 +10,8 @@ export type OneTimeProductId =
   | 'season_ahead'
   | 'questions_10'
   | 'questions_3'
+  | 'astro_unlimited_7d'
+  | 'astro_unlimited_30d'
   | 'person_reading'
   | 'poster_sky'
   | 'eso_year'
@@ -27,6 +29,7 @@ export type OneTimeProductId =
 export type OneTimeGrant =
   | { kind: 'eso_days'; days: number }
   | { kind: 'season_days'; days: number }
+  | { kind: 'astro_days'; days: number }
   | { kind: 'credit'; credit: 'spread' | 'questions' | 'person' | 'poster'; amount: number }
   | { kind: 'unlock'; unlock: 'natal' | 'year' }
   | { kind: 'gift_code'; days: number; months: number }
@@ -60,14 +63,24 @@ export const ONE_TIME_PRODUCTS: Record<OneTimeProductId, OneTimeProduct> = {
     image: '/assets/shop/gift.webp', grant: { kind: 'season_days', days: 90 },
   },
   questions_10: {
-    id: 'questions_10', consumable: true, priceRub: 390,
-    title: '10 вопросов о карте', text: 'Ответы по твоей карте, не сгорают',
+    id: 'questions_10', consumable: true, priceRub: 149, originalPriceRub: 290,
+    title: '10 вопросов Астрологу NEBO', text: 'Ответы по твоей карте и расклады в чате, не сгорают',
     image: '/assets/shop/gift.webp', grant: { kind: 'credit', credit: 'questions', amount: 10 },
   },
   questions_3: {
     id: 'questions_3', consumable: true, priceRub: 49, originalPriceRub: 99,
-    title: '3 вопроса о карте', text: 'Три вопроса по твоей карте, не сгорают',
+    title: '3 вопроса Астрологу NEBO', text: 'Три вопроса по твоей карте, не сгорают',
     image: '/assets/shop/gift.webp', grant: { kind: 'credit', credit: 'questions', amount: 3 },
+  },
+  astro_unlimited_7d: {
+    id: 'astro_unlimited_7d', consumable: true, priceRub: 199,
+    title: 'Безлимитный чат с Астрологом · 7 дней', text: 'Вопросы по карте, календарю и расклады прямо в чате без дневного лимита 5/день (до 60 сообщений в сутки)',
+    image: '/assets/shop/gift.webp', grant: { kind: 'astro_days', days: 7 },
+  },
+  astro_unlimited_30d: {
+    id: 'astro_unlimited_30d', consumable: true, priceRub: 490, originalPriceRub: 790,
+    title: 'Безлимитный чат с Астрологом · 30 дней', text: 'Личный астролог в кармане на целый месяц без дневного лимита 5/день (до 60 сообщений в сутки)',
+    image: '/assets/shop/gift.webp', grant: { kind: 'astro_days', days: 30 },
   },
   person_reading: {
     id: 'person_reading', consumable: true, priceRub: 49, originalPriceRub: 290,
@@ -146,6 +159,8 @@ export type PurchasesSnapshot = {
   esoUntil: string | null;
   /** ISO date until which the 3-month season forecast is open without Plus. */
   seasonAheadUntil?: string | null;
+  /** ISO date until which unlimited Astrologer NEBO chat pass is active. */
+  astroUntil?: string | null;
   spreadCredits: number;
   natalFull?: boolean;
   yearAhead?: boolean;

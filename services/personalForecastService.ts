@@ -178,8 +178,13 @@ function isStoredResult(value: unknown): value is PersonalForecastClientResult {
     }
   }
 
+  const serverPromptVersion = typeof forecast.meta?.promptVersion === 'string'
+    && /^personal-forecast-feed\.v\d+/i.test(forecast.meta.promptVersion)
+    ? forecast.meta.promptVersion
+    : undefined;
   return isPersonalForecastPackage(forecast, {
     redactedSectionIds: result.lockedSectionIds,
+    promptVersion: serverPromptVersion,
   });
 }
 
@@ -280,13 +285,16 @@ export function selectActiveReadyPersonalForecast(
 function buildUrl(input: {
   period: PersonalForecastPeriod;
   periodKey: string;
+  omitPromptVersion?: boolean;
 }): string {
   const params = new URLSearchParams({
     period: input.period,
     periodKey: input.periodKey,
     contractVersion: PERSONAL_FORECAST_CONTRACT_VERSION,
-    promptVersion: PERSONAL_FORECAST_PROMPT_VERSION,
   });
+  if (!input.omitPromptVersion) {
+    params.set('promptVersion', PERSONAL_FORECAST_PROMPT_VERSION);
+  }
   return `/api/content/forecast/personal?${params.toString()}`;
 }
 
@@ -313,13 +321,22 @@ async function fetchCached(input: {
     stage: 'cache_request', status: 'start', period: input.period, attempt: input.attempt,
   });
   try {
-    const response = await apiFetch(buildUrl(input), {
+    let response = await apiFetch(buildUrl(input), {
       method: 'GET',
       headers: {
         ...getTelegramInitDataHeaders(),
         ...diagnosticTraceHeaders(input.traceId),
       },
     });
+    if (response.status === 400) {
+      response = await apiFetch(buildUrl({ ...input, omitPromptVersion: true }), {
+        method: 'GET',
+        headers: {
+          ...getTelegramInitDataHeaders(),
+          ...diagnosticTraceHeaders(input.traceId),
+        },
+      });
+    }
     // The API uses 204 for an empty, valid cache and older deployments used
     // 404. Both mean the caller must begin generation.
     if (response.status === 404 || response.status === 204) {
@@ -371,7 +388,7 @@ async function generate(input: {
   logForecastDiagnostic('INFO', input.traceId, {
     stage: 'generation_request', status: 'start', period: input.period,
   });
-  const response = await apiFetch(buildUrl(input), {
+  let response = await apiFetch(buildUrl(input), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -383,6 +400,20 @@ async function generate(input: {
       periodKey: input.periodKey,
     }),
   });
+  if (response.status === 400) {
+    response = await apiFetch(buildUrl({ ...input, omitPromptVersion: true }), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getTelegramInitDataHeaders(),
+        ...diagnosticTraceHeaders(input.traceId),
+      },
+      body: JSON.stringify({
+        period: input.period,
+        periodKey: input.periodKey,
+      }),
+    });
+  }
   if (response.status !== 202) {
     if (!response.ok) throw await parseError(response);
     const payload = await response.json().catch(() => null);

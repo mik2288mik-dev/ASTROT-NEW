@@ -1,5 +1,6 @@
 import { parseHomeCard, safeHomeCardUrl, selectPublishedHomeCards } from '../lib/homeCards';
 import { homeBannerPresets } from '../lib/homeBannerPresets';
+import { isBannerHiddenToday, isBannerMutedForMonth, recordBannerDismiss } from '../lib/bannerDismissals';
 import { homeCardFixture } from './fixtures/homeCard';
 
 describe('home cards content contract', () => {
@@ -40,9 +41,10 @@ describe('published home cards schedule and audience', () => {
 
 describe('home banner rotation', () => {
   const startsAt = '2026-12-11T21:00:00Z';
-  const rows = homeBannerPresets.slice(0, 2).map((card, i) => ({
-    id: i + 1, body: JSON.stringify({ ...card, startsAt }),
-  })).reverse();
+  const rows = [
+    { id: 1, body: JSON.stringify({ ...homeBannerPresets[0], audience: 'all', order: 1, rotationDays: 3, startsAt }) },
+    { id: 2, body: JSON.stringify({ ...homeBannerPresets[2], audience: 'all', order: 2, rotationDays: 2, startsAt }) },
+  ].reverse();
   const read = (stamp: string) => selectPublishedHomeCards(rows, true, Date.parse(stamp));
   it('uses the CMS order, stays for 3 and 2 Moscow days and wraps without a refresh advancing the cycle', () => {
     expect(read('2026-12-11T20:59Z').cards).toEqual([]);
@@ -53,10 +55,39 @@ describe('home banner rotation', () => {
     expect(read('2026-12-16T21:00Z').cards[0].id).toBe(1);
     expect(read('2026-12-16T21:00Z').cards[0].id).toBe(1);
   });
+  it('validates all 7 daily free+premium promo banner presets and supports 2-close 30-day mute', () => {
+    expect(homeBannerPresets).toHaveLength(14);
+    for (const preset of homeBannerPresets) {
+      expect(() => parseHomeCard(preset)).not.toThrow();
+      expect(preset.rotationDays).toBe(1);
+    }
+    const freeBanners = homeBannerPresets.filter((p) => p.audience === 'free');
+    const premiumBanners = homeBannerPresets.filter((p) => p.audience === 'premium');
+    expect(freeBanners).toHaveLength(7);
+    expect(premiumBanners).toHaveLength(7);
+    // Free banners include ruble pricing; premium banners contain no price
+    for (const b of freeBanners) expect(b.badge).toMatch(/₽/);
+    for (const b of premiumBanners) expect(b.badge || '').not.toMatch(/₽/);
+
+    const sample = freeBanners[0];
+    const day1 = Date.parse('2026-12-15T12:00:00Z');
+    const day2 = day1 + 86_400_000;
+    const day31 = day1 + 31 * 86_400_000;
+    // 1st dismiss hides today only, not muted for month
+    const first = recordBannerDismiss(sample, day1);
+    expect(first.mutedForMonth).toBe(false);
+    expect(isBannerHiddenToday(sample, day1)).toBe(true);
+    expect(isBannerMutedForMonth(sample, day2)).toBe(false);
+    // 2nd dismiss on same banner mutes for 30 days
+    const second = recordBannerDismiss(sample, day2);
+    expect(second.mutedForMonth).toBe(true);
+    expect(isBannerMutedForMonth(sample, day2 + 10 * 86_400_000)).toBe(true);
+    expect(isBannerMutedForMonth(sample, day31 + 86_400_000)).toBe(false);
+  });
   it('skips expired or wrong-tier offers and preserves ordinary cards', () => {
     const data = [...rows,
-      { id: 3, body: JSON.stringify({ ...homeBannerPresets[2], audience: 'premium', order: 0 }) },
-      { id: 4, body: JSON.stringify({ ...homeBannerPresets[3], endsAt: startsAt, order: 0 }) },
+      { id: 3, body: JSON.stringify({ ...homeBannerPresets[4], audience: 'premium', order: 0 }) },
+      { id: 4, body: JSON.stringify({ ...homeBannerPresets[6], endsAt: startsAt, order: 0 }) },
       { id: 5, body: JSON.stringify(homeCardFixture({ audience: 'all', startsAt: null, endsAt: null })) },
     ];
     expect(selectPublishedHomeCards(data, false, Date.parse(startsAt)).cards.map(c => c.id)).toEqual([1, 5]);

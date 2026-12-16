@@ -1,25 +1,33 @@
 import { getNeboCoreVoice, withCoreVoiceVersion } from './voice/core';
+import { withoutLongDash } from './voice/punctuation';
 import { hasCoreVoiceViolation } from './voice/validators';
 import { getPersonalForecastToneViolationCodes } from './personalForecastTone';
 import type { MonthCalendarDay } from './canvasApp/monthCalendar';
 import { monthDaySignature } from './canvasApp/monthCalendar';
 
-export const MONTH_COPY_VERSION = withCoreVoiceVersion('calendar-month-v5');
-export const MONTH_CALCULATION_VERSION = 'close-aspects-msk-v1';
+export const MONTH_COPY_VERSION = withCoreVoiceVersion('calendar-month-v8');
+export const MONTH_CALCULATION_VERSION = 'close-aspects-msk-v2';
 
 export function buildMonthCopyRequest(days: MonthCalendarDay[], language: 'ru' | 'en' = 'ru') {
   return {
     instructions: [
-      getNeboCoreVoice(language),
-      language === 'en' ? 'Write in plain English.' : 'Пиши по-русски на «ты». Человек нажал на число в календаре и хочет понять, почему у него такой цвет дня.',
-      'Для каждой даты напиши маленькое личное наблюдение. Что сегодня получается у тебя легче, что труднее и почему? Одно или два предложения, 12-32 слова. Говори как хороший знакомый в переписке. Сразу покажи одну узнаваемую ситуацию, в которой человек замечает разницу. Оставь место для выбора. Не предсказывай событий и не придумывай подробности жизни, отношения или работу.',
-      'Читатель видит дату и цвет над текстом, а названия планет, аспекты и точность под стрелкой. Не повторяй их. Смысл аспекта покажи через то, что человек делает, говорит, замечает или чувствует. Например, вместо «инициатива сталкивается с препятствиями» скажи «Когда тебе отвечают „позже“, хочется ещё раз объяснить, почему для тебя это срочно». Не копируй пример.',
-      'Без абстракций и намёков. «Решимость», «напор», «препятствия», «первый контакт», «симпатии», «поддержка», «напряжение», «энергия», «фон», «ресурс», «баланс», «опора», «ритм» оставь за кадром. Без советов, заголовков, списков, вводных слов, гороскопа, тире. Слова «может», «скорее», «вероятно», «возможно» не более одного на карточку.',
-      'Цвет уже вычислен. good: скажи, что идёт легко. hard: в чём подвох, спокойно и без приговора. mixed: обязательно покажи и что получится проще, и что может помешать, на одном живом примере. neutral: прямо объясни, что сегодня ничего заметно не меняет привычный ход дел, без выдуманного настроения.',
-      'При интерпретации учитывай, какая планета движется и чего касается в натальной карте. Чем меньше orb и больше weight, тем точнее аспект. Долгие аспекты могут повторяться. Каждый день ищи другую сторону или ситуацию. Выдели, что изменилось по сравнению с соседними днями. Карточка должна быть понятна сама по себе. Проверь, что разные даты не звучат одинаково.',
+      language === 'en'
+        ? 'Write in lively, warm, plain English.'
+        : 'Ты живой, добрый и наблюдательный личный астролог NEBO. Пользователь открыл свой календарь месяца и нажал на дату, чтобы прочитать понятный, тёплый и содержательный разбор, почему этот день зелёный, красный, жёлтый или белый.',
+      'Пиши живо, тепло и по-человечески - как человек другу, БЕЗ сухой ИИшности, канцелярщины и обрывков из одной строчки! Объём для каждой даты: 3-4 полноценных живых предложения (38-68 слов). Покажи, как этот день ощущается на деле (в настроении, общении, делах или отношениях), чтобы текст читался с интересом и реально объяснял цвет дня. Без предсказаний конкретных событий и без сухих советов-инструкций «для каких дел подходит день».',
+      'Пользователь уже видит цвет дня сверху, а планеты и аспекты - внизу под стрелочкой. Поэтому в самом тексте НИКОГДА не называй планеты, Луну, аспекты или астрологию - переводи их сразу в понятную человеческую жизнь.',
+      'Не используй казённые и роботские слова: «препятствия», «решимость», «напор», «первый контакт», «симпатии расходятся», «собственный выбор», «задевают», «умерять», «заострять», «провоцируют», «требует сдержанности», «поддержка», «напряжение», «энергия», «фон», «ресурс», «баланс», «опора», «ритм», «настроишь», «прислушайся». Длинное тире «—» строго запрещено (только короткий дефис -, запятая, двоеточие или точка). Слова «может / возможно / вероятно / скорее» - не больше одного на карточку.',
+      'Ориентиры по цвету (бери живую человеческую интонацию и глубину, НЕ копируй фразы между днями):\n- good (зелёный): объясни живо, почему день реально удачный и лёгкий - где люди идут навстречу, почему легко договариваться, откуда приходят ясность и хорошее настроение.\n- hard (красный): спокойно и без пугалок покажи, где сегодня тонкое место - почему слова звучат острее, откуда берётся спешка, усталость или нетерпение, и как это чувствуется в общении и делах.\n- mixed (жёлтый): обязательно раскрой ОБЕ стороны живо - что сегодня реально получается и радует, а какая мелочь или спешка рядом может слегка подпортить ход.\n- neutral (белый): спокойно и по-человечески опиши ровный день без перекосов, но РАЗНЫМИ живыми формулировками для разных белых дат (не под копирку!).',
+      'Соседние даты и дни одного цвета ОБЯЗАТЕЛЬНО должны звучать по-разному - каждый раз ищи свежий ракурс, другой заход и свои живые образы под конкретные аспекты дня.',
       'Для каждой даты верни только её aspectIds из входных aspects, без изменения регистра. Для good и hard обязательно включи ведущую сторону, для mixed обе стороны, для neutral пустой массив. Верни все даты ровно по одному разу, в исходном порядке.',
     ].join('\n\n'),
-    input: JSON.stringify({ days: days.map(day => ({ date: day.key, rating: day.rating, aspects: day.aspects })) }),
+    input: JSON.stringify({
+      days: days.map(day => ({
+        date: day.key,
+        rating: day.rating,
+        aspects: day.aspects.map(({ id, planet, point, angle, tone }) => ({ id, planet, point, angle, tone })),
+      })),
+    }),
     schemaName: 'nebo_month_calendar',
     schema: {
       type: 'object' as const, additionalProperties: false as const, required: ['days'],
@@ -28,7 +36,7 @@ export function buildMonthCopyRequest(days: MonthCalendarDay[], language: 'ru' |
           date: { type: 'string', enum: days.map(day => day.key) }, text: { type: 'string' }, aspectIds: { type: 'array', items: { type: 'string' } },
         } } } },
     },
-    maxOutputTokens: 9000,
+    maxOutputTokens: 13000,
     reasoningEffort: 'medium' as const,
     verbosity: 'medium' as const,
     store: false,
@@ -37,7 +45,7 @@ export function buildMonthCopyRequest(days: MonthCalendarDay[], language: 'ru' |
 
 const hedges = /(?:^|[^\p{L}])(?:может(?: быть)?|возможно|вероятно|скорее всего|might|may|perhaps|probably)(?![\p{L}])/giu;
 const reportLead = /^(?:в этот день[, ]+)?(?:по карте|по расч[её]ту|расч[её]т показал|карта показывает|важно отметить|нет оснований|следует отметить|можно отметить)(?![\p{L}])/iu;
-const rejectedCopy = /выдохн|больше тепла|напряж[её]нн\p{L}*\s+связ|внутренн\p{L}*\s+опор|энерги\p{L}*\s+дня|[—–]|[<>]/iu;
+const rejectedCopy = /напряж[её]нн\p{L}*\s+связ|внутренн\p{L}*\s+опор|энерги\p{L}*\s+дня|препятстви\p{L}*\s+(?:задева|меша|сталкив|провоцир)|сталкива\p{L}*\s+с\s+препятстви|перв\p{L}*\s+контакт|собственн\p{L}*\s+выбор|симпати\p{L}*\s+расход|умеря\p{L}*\s+напор|лишн\p{L}*\s+напор|[<>]/iu;
 
 export function validateMonthCopy(raw: unknown, days: MonthCalendarDay[]) {
   const values = (raw as { days?: unknown })?.days;
@@ -48,10 +56,14 @@ export function validateMonthCopy(raw: unknown, days: MonthCalendarDay[]) {
   for (const row of values) {
     const day = expected.get(row?.date);
     if (!day || output[day.key]) throw new Error('MONTH_COPY_DATE_INVALID');
-    const text = typeof row.text === 'string' ? row.text.trim() : '';
-    if (text.length < 24 || text.length > 260 || /[\r\n]/u.test(text) || /(?<![\p{L}])(?:меркури|юпитер|венер[аыу]|сатурн|марс[ауе]?\s|солнц[ае]|лун[аеуы](?![\p{L}])|трин(?![\p{L}])|секстил|квадратур|оппозиц|орбис)/iu.test(text) || rejectedCopy.test(text) || reportLead.test(text)
-      || (text.match(hedges)?.length ?? 0) > 1 || hasCoreVoiceViolation(text) || getPersonalForecastToneViolationCodes(text).some(code =>
-        code !== 'IRRITATION' || (day.rating !== 'hard' && day.rating !== 'mixed'))) throw new Error('MONTH_COPY_TEXT_INVALID');
+    const text = typeof row.text === 'string' ? withoutLongDash(row.text).replace(/–/g, '-').trim() : '';
+    const allowedHardToneCodes = new Set(['IRRITATION', 'CONFLICT', 'DIFFICULT_CONVERSATION', 'OVERLOAD', 'WARNING_LED']);
+    const isHardOrMixed = day.rating === 'hard' || day.rating === 'mixed';
+    const badTone = getPersonalForecastToneViolationCodes(text).filter(
+      (code) => !(isHardOrMixed && allowedHardToneCodes.has(code)),
+    );
+    if (text.length < 24 || text.length > 600 || /[\r\n]/u.test(text) || /(?<![\p{L}])(?:меркури|юпитер|венер[аыу]|сатурн|марс[ауе]?\s|солнц[ае]|лун[аеуы](?![\p{L}])|трин(?![\p{L}])|секстил|квадратур|оппозиц|орбис)/iu.test(text) || rejectedCopy.test(text) || reportLead.test(text)
+      || (text.match(hedges)?.length ?? 0) > 2 || hasCoreVoiceViolation(text) || badTone.length > 0) throw new Error('MONTH_COPY_TEXT_INVALID');
     const ids = row.aspectIds;
     if (!Array.isArray(ids) || new Set(ids).size !== ids.length || ids.some(id => !day.aspects.some(aspect => aspect.id === id))) throw new Error('MONTH_COPY_EVIDENCE_INVALID');
     const tones = new Set(day.aspects.filter(aspect => ids.includes(aspect.id)).map(aspect => aspect.tone));

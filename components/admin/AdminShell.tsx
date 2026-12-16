@@ -169,7 +169,7 @@ export function AdminShell({ me, section, range, onNavigate, onRange, onLogout }
           {current.key === 'money' && <BillingSection onSelectUser={openPerson} />}
           {current.key === 'quality' && <QualitySection source={sourceKey} />}
           {current.key === 'content' && <ContentSection me={me} onSelectUser={openPerson} />}
-          {current.key === 'feed' && <FeedSection canEdit={me.permissions.includes('content.edit')} />}
+          {current.key === 'feed' && <FeedSection canEdit={me.permissions.includes('content.edit')} canSendPush={me.permissions.includes('push.send')} />}
           {current.key === 'stories' && <StoriesSection canEdit={me.permissions.includes('content.edit')} canPublish={me.permissions.includes('content.publish')} />}
           {current.key === 'ai' && <AiSection />}
           {current.key === 'notifications' && <CommsSection mode="notifications" onSelectUser={openPerson} />}

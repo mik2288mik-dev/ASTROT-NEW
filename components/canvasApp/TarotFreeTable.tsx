@@ -28,6 +28,7 @@ import {
   type TemplateSlot,
 } from '../../lib/tarotFreeTable';
 import { tarotFeedback } from '../../lib/tarotSensory';
+import { apiFetch } from '../../services/apiClient';
 
 export type TarotFreeTableUserContext = {
   hasChart: boolean;
@@ -230,6 +231,18 @@ export default function TarotFreeTable({
   const [dealOriginByUid, setDealOriginByUid] = useState<Record<string, FlyingOrigin>>({});
   const [flippingUids, setFlippingUids] = useState<Record<string, number>>({});
   const [stackFlick, setStackFlick] = useState(0);
+  const [fullscreenCard, setFullscreenCard] = useState<TableCardItem | null>(null);
+  const [fsSpinY, setFsSpinY] = useState(0);
+  const [fsTiltX, setFsTiltX] = useState(0);
+  const [fsScale, setFsScale] = useState(1);
+  const [fsSnapping, setFsSnapping] = useState(false);
+  const fsDragRef = useRef<{
+    pts: Map<number, { x: number; y: number }>;
+    startX: number;
+    startY: number;
+    baseY: number;
+    pinchStartDist: number;
+  }>({ pts: new Map(), startX: 0, startY: 0, baseY: 0, pinchStartDist: 0 });
 
   const tableRef = useRef<HTMLDivElement | null>(null);
   const stackRef = useRef<HTMLButtonElement | null>(null);
@@ -1026,7 +1039,7 @@ export default function TarotFreeTable({
         followUp: m.followUp,
         answer: m.answer,
       }));
-      const resp = await fetch('/api/content/oracle/interpret', {
+      const resp = await apiFetch('/api/content/oracle/interpret', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -2365,20 +2378,63 @@ export default function TarotFreeTable({
               <>
                 {/* Opened face-up card Apple/Telegram inspector */}
                 <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
-                  <img
-                    src={getCardFaceUrl(selectedCard.card)}
-                    alt={selectedCard.card.name}
-                    style={{
-                      width: 62,
-                      height: 93,
-                      borderRadius: 10,
-                      objectFit: 'cover',
-                      border: `1px solid ${isLightCloth ? 'rgba(35,26,15,0.14)' : 'rgba(255,255,255,0.22)'}`,
-                      boxShadow: '0 12px 24px -10px rgba(0,0,0,0.65)',
-                      transform: selectedCard.reversed ? 'rotate(180deg)' : 'none',
-                      flex: 'none',
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFsSpinY(0);
+                      setFsTiltX(0);
+                      setFsScale(1);
+                      setFsSnapping(false);
+                      setFullscreenCard(selectedCard);
                     }}
-                  />
+                    aria-label="Открыть карту на весь экран"
+                    title="Увеличить карту на весь экран"
+                    style={{
+                      position: 'relative',
+                      padding: 0,
+                      border: 0,
+                      background: 'transparent',
+                      cursor: 'pointer',
+                      flex: 'none',
+                      borderRadius: 10,
+                    }}
+                  >
+                    <img
+                      src={getCardFaceUrl(selectedCard.card)}
+                      alt={selectedCard.card.name}
+                      style={{
+                        display: 'block',
+                        width: 66,
+                        height: 100,
+                        borderRadius: 10,
+                        objectFit: 'cover',
+                        border: `1px solid ${isLightCloth ? 'rgba(35,26,15,0.14)' : 'rgba(255,255,255,0.22)'}`,
+                        boxShadow: '0 12px 24px -10px rgba(0,0,0,0.65)',
+                        transform: selectedCard.reversed ? 'rotate(180deg)' : 'none',
+                      }}
+                    />
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        position: 'absolute',
+                        right: 4,
+                        bottom: 4,
+                        width: 22,
+                        height: 22,
+                        borderRadius: '50%',
+                        background: 'rgba(12,10,36,0.72)',
+                        color: '#FFE29A',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backdropFilter: 'blur(6px)',
+                      }}
+                    >
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+                      </svg>
+                    </span>
+                  </button>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                       <div>
@@ -2535,6 +2591,181 @@ export default function TarotFreeTable({
               </>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Fullscreen Pure 3D Spinning Card Viewer (face + back snap, pinch-to-zoom) */}
+      {fullscreenCard && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={fullscreenCard.card.name}
+          onClick={() => setFullscreenCard(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 96,
+            background: 'linear-gradient(175deg,#120D33 0%,#231763 55%,#140F38 100%)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: 'calc(env(safe-area-inset-top, 18px) + 14px) 18px 28px',
+            boxSizing: 'border-box',
+            overflow: 'hidden',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+            }}
+          >
+            <strong style={{ fontSize: 17, fontWeight: 700, color: '#FFE29A' }}>
+              {fullscreenCard.card.roman ? `${fullscreenCard.card.roman} · ` : ''}{fullscreenCard.card.name}
+            </strong>
+            <button
+              type="button"
+              onClick={() => setFullscreenCard(null)}
+              aria-label="Закрыть"
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: '50%',
+                border: '1px solid rgba(255,255,255,0.22)',
+                background: 'rgba(255,255,255,0.12)',
+                color: '#FFFFFF',
+                fontSize: 20,
+                lineHeight: 1,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              ×
+            </button>
+          </div>
+
+          <div
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => {
+              const st = fsDragRef.current;
+              try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+              st.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+              setFsSnapping(false);
+              if (st.pts.size === 1) {
+                st.startX = e.clientX;
+                st.startY = e.clientY;
+                st.baseY = fsSpinY;
+              } else if (st.pts.size === 2) {
+                const [a, b] = Array.from(st.pts.values());
+                st.pinchStartDist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+              }
+            }}
+            onPointerMove={(e) => {
+              const st = fsDragRef.current;
+              if (!st.pts.has(e.pointerId)) return;
+              st.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+              if (st.pts.size >= 2) {
+                const [a, b] = Array.from(st.pts.values());
+                const dist = Math.hypot(a.x - b.x, a.y - b.y);
+                const nextScale = Math.max(1, Math.min(2.1, dist / Math.max(1, st.pinchStartDist)));
+                setFsScale(nextScale);
+              } else {
+                const dx = e.clientX - st.startX;
+                const dy = e.clientY - st.startY;
+                setFsSpinY(st.baseY + dx * 0.85);
+                setFsTiltX(Math.max(-16, Math.min(16, -dy * 0.1)));
+              }
+            }}
+            onPointerUp={(e) => {
+              const st = fsDragRef.current;
+              st.pts.delete(e.pointerId);
+              if (st.pts.size === 0) {
+                setFsSnapping(true);
+                setFsSpinY((cur) => Math.round(cur / 180) * 180);
+                setFsTiltX(0);
+                setFsScale(1);
+              }
+            }}
+            onPointerCancel={(e) => {
+              const st = fsDragRef.current;
+              st.pts.delete(e.pointerId);
+              if (st.pts.size === 0) {
+                setFsSnapping(true);
+                setFsSpinY((cur) => Math.round(cur / 180) * 180);
+                setFsTiltX(0);
+                setFsScale(1);
+              }
+            }}
+            style={{
+              flex: 1,
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              perspective: 1200,
+              touchAction: 'none',
+              cursor: 'grab',
+            }}
+          >
+            <div
+              style={{
+                width: 'min(82vw, 316px)',
+                aspectRatio: '108 / 172',
+                position: 'relative',
+                transformStyle: 'preserve-3d',
+                transform: `scale(${fsScale}) rotateX(${fsTiltX}deg) rotateY(${fsSpinY}deg)`,
+                transition: fsSnapping ? 'transform 0.42s cubic-bezier(.22,1.2,.36,1)' : 'none',
+              }}
+            >
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  borderRadius: 20,
+                  overflow: 'hidden',
+                  backfaceVisibility: 'hidden',
+                  WebkitBackfaceVisibility: 'hidden',
+                  boxShadow: '0 28px 60px -16px rgba(0,0,0,0.82)',
+                  border: '1.5px solid rgba(255,232,175,0.6)',
+                }}
+              >
+                <img
+                  src={getCardFaceUrl(fullscreenCard.card)}
+                  alt={fullscreenCard.card.name}
+                  draggable={false}
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'cover',
+                    display: 'block',
+                    transform: fullscreenCard.reversed ? 'rotate(180deg)' : 'none',
+                  }}
+                />
+              </div>
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  borderRadius: 20,
+                  overflow: 'hidden',
+                  backfaceVisibility: 'hidden',
+                  WebkitBackfaceVisibility: 'hidden',
+                  transform: 'rotateY(180deg)',
+                  boxShadow: '0 28px 60px -16px rgba(0,0,0,0.82)',
+                  border: `1.5px solid ${backTheme.border}`,
+                  background: `${backTheme.bg} url(${backTheme.image}) center / 100% 100% no-repeat`,
+                }}
+              />
+            </div>
+          </div>
+          <div style={{ height: 12 }} />
         </div>
       )}
 

@@ -20,10 +20,10 @@ it('uses the NEBO Today voice, saved chart, date calculation and complete readin
   writer.mockResolvedValue({content:JSON.stringify({title:'A new offer',body:'An unexpected offer may arrive. Its details may change after a conversation.',closing:'Good luck'})});
   const result=await generatePersonalForecastPackage(input);
   expect(writer).toHaveBeenCalledTimes(1);
-  expect(writer.mock.calls[0][0].instructions).toContain('добрый астролог NEBO');
-  expect(writer.mock.calls[0][0].instructions).toContain('title, body, closing, do, dont, why и theme');
+  expect(writer.mock.calls[0][0].instructions).toContain('личный астролог NEBO');
+  expect(writer.mock.calls[0][0].instructions).toContain('title, alternate_title, body, closing, do, dont, why и theme');
   const data=JSON.parse(writer.mock.calls[0][0].input);
-  expect(data.day_brief.main_events).toEqual([]);
+  expect(data.day_signals.key_influences).toEqual([]);
   expect(data.saved_natal_calculation).toBeUndefined();
   expect(data.selected_date.start).toBe('2026-07-26');
   expect(data.recent_history).toEqual([]);
@@ -162,4 +162,37 @@ it('removes long dashes from every displayed forecast field even if the writer i
     why: [{fact: 'One - detail', meaning: 'More - room'}],
   });
   expect(JSON.stringify(result)).not.toContain('\u2014');
+});
+
+it('rewrites dry infinitive checklist do/dont into warm human astrologer advice', async () => {
+  writer
+    .mockResolvedValueOnce({content: JSON.stringify({
+      title: 'Твоя волна',
+      body: 'Похоже, ты сегодня особенно тонко чувствуешь людей и сразу понимаешь, с кем хочется быть рядом.',
+      closing: '',
+      do: ['Принять приглашение на встречу', 'Показать симпатию без лишних намёков'],
+      dont: [],
+      why: [],
+      theme: 'friends',
+    })})
+    .mockResolvedValueOnce({content: JSON.stringify({
+      title: 'Твоя волна',
+      body: 'Похоже, ты сегодня особенно тонко чувствуешь людей и сразу понимаешь, с кем хочется быть рядом.',
+      closing: '',
+      do: [
+        'Если тебя сегодня пригласят на встречу, соглашайся смело - вечер получится тёплым',
+        'Сегодня отличный день, чтобы показать свою симпатию прямо и без лишних намёков',
+      ],
+      dont: [],
+      why: [],
+      theme: 'friends',
+    })});
+  const result = await generatePersonalForecastPackage(input);
+  expect(writer).toHaveBeenCalledTimes(2);
+  const retryData = JSON.parse(writer.mock.calls[1][0].input);
+  expect(retryData.retry_feedback).toContain('сухой чек-лист в инфинитиве');
+  expect(result.overview.dayNotes?.do).toEqual([
+    'Если тебя сегодня пригласят на встречу, соглашайся смело - вечер получится тёплым',
+    'Сегодня отличный день, чтобы показать свою симпатию прямо и без лишних намёков',
+  ]);
 });

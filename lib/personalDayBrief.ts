@@ -52,7 +52,7 @@ const HOUSE_AREA: Record<number, string> = {
   1: 'ты сам: внешний вид, самочувствие, как ты себя подаёшь',
   2: 'что ты ценишь, чем владеешь и насколько уверенно распоряжаешься своим',
   3: 'общение, короткие поездки, интересы и учёба',
-  4: 'дом: быт, ремонт, семейные дела, отдых дома',
+  4: 'близкие люди, душевный уют, внутреннее спокойствие и личная жизнь',
   5: 'удовольствия: свидания, флирт, хобби, дети, развлечения',
   6: 'будни: домашние дела, самочувствие, сон и режим',
   7: 'отношения с другими людьми и общение один на один',
@@ -119,26 +119,58 @@ export function buildPersonalDayBrief(natal: NatalChartDataV2, window: PersonalF
   if (natal.chartQuality?.ascendantReliable && natal.angles?.ascendant) targets.push({ key: 'ascendant', longitude: natal.angles.ascendant.longitude, house: 1 });
   if (natal.chartQuality?.anglesAvailable && natal.angles?.mc) targets.push({ key: 'mc', longitude: natal.angles.mc.longitude, house: 10 });
 
-  const found = TRANSIT_KEYS.flatMap((transit) => {
-    const longitude = noon[transit].longitude;
-    return targets.flatMap((target) => {
+  type FoundBriefAspect = {
+    transit: TransitKey;
+    target: { key: string; longitude: number; house: number | null };
+    type: (typeof ASPECT_DEFS)[number]['type'];
+    tone: (typeof ASPECT_DEFS)[number]['tone'];
+    orb: number;
+    angle: number;
+    score: number;
+    peakHour: number | null;
+  };
+  const found: FoundBriefAspect[] = TRANSIT_KEYS.flatMap((transit): FoundBriefAspect[] => {
+    return targets.flatMap((target): FoundBriefAspect[] => {
+      // For the fast-moving Moon, scan the whole waking day (07:00-23:00) so today's real lunar trigger is never missed at noon!
+      if (transit === 'moon') {
+        let best: { hour: number; def: (typeof ASPECT_DEFS)[number]; orb: number } | null = null;
+        for (const sample of moonByHour) {
+          const gap = gapOf(sample.longitude, target.longitude);
+          for (const item of ASPECT_DEFS) {
+            const orb = Math.abs(gap - item.angle);
+            if (orb <= Math.min(item.orb, 3.2) && (!best || orb < best.orb)) {
+              best = { hour: sample.hour, def: item, orb };
+            }
+          }
+        }
+        if (!best) return [];
+        const tightness = 1 - best.orb / Math.min(best.def.orb, 3.2);
+        const score = (0.55 + tightness) * TRANSIT_RU.moon.weight * NATAL_RU[target.key].weight;
+        return [{ transit, target, type: best.def.type, tone: best.def.tone, orb: Number(best.orb.toFixed(1)), angle: best.def.angle, score, peakHour: best.hour }];
+      }
+      const longitude = noon[transit].longitude;
       const gap = gapOf(longitude, target.longitude);
       const def = ASPECT_DEFS.map((item) => ({ item, orb: Math.abs(gap - item.angle) })).filter(({ item, orb }) => orb <= item.orb).sort((a, b) => a.orb - b.orb)[0];
       if (!def) return [];
       const tightness = 1 - def.orb / def.item.orb;
       const score = (0.35 + tightness) * TRANSIT_RU[transit].weight * NATAL_RU[target.key].weight;
-      return [{ transit, target, type: def.item.type, tone: def.item.tone, orb: Number(def.orb.toFixed(1)), angle: def.item.angle, score }];
+      return [{ transit, target, type: def.item.type, tone: def.item.tone, orb: Number(def.orb.toFixed(1)), angle: def.item.angle, score, peakHour: null }];
     });
   }).sort((a, b) => b.score - a.score);
 
-  // A slow planet is background: it stays for weeks, so it never crowds out what is specific to this day.
+  // Separate today's unique fast triggers (Moon across the day) from multi-day fast planets and slow background.
+  const moonEvents = found.filter((item) => item.transit === 'moon').slice(0, 2);
   const slow = new Set<TransitKey>(['jupiter', 'saturn', 'uranus', 'neptune', 'pluto']);
-  const chosen = [...found.filter((item) => !slow.has(item.transit)).slice(0, 3), ...found.filter((item) => slow.has(item.transit)).slice(0, 1)];
+  const fastOther = found.filter((item) => item.transit !== 'moon' && !slow.has(item.transit)).slice(0, 2);
+  const slowOther = found.filter((item) => slow.has(item.transit)).slice(0, 1);
+  const chosen = [...moonEvents, ...fastOther, ...slowOther];
 
   const events = chosen.map((item) => {
-    const peak = item.transit === 'moon'
-      ? [...moonByHour].sort((a, b) => Math.abs(gapOf(a.longitude, item.target.longitude) - item.angle) - Math.abs(gapOf(b.longitude, item.target.longitude) - item.angle))[0].hour
-      : null;
+    const peak = item.peakHour !== null
+      ? item.peakHour
+      : item.transit === 'moon'
+        ? [...moonByHour].sort((a, b) => Math.abs(gapOf(a.longitude, item.target.longitude) - item.angle) - Math.abs(gapOf(b.longitude, item.target.longitude) - item.angle))[0].hour
+        : null;
     return {
       what: `${TRANSIT_RU[item.transit].name}: ${ASPECT_RU[item.type].name}, ${NATAL_RU[item.target.key].name}`,
       planet_is_about: TRANSIT_RU[item.transit].about,

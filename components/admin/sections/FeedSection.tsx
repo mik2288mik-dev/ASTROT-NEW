@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Calendar, ChevronLeft, ChevronRight, Eye, EyeOff, MessageSquare, Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { Bell, Calendar, ChevronLeft, ChevronRight, Eye, EyeOff, MessageSquare, Pencil, Plus, RefreshCw, Send, Sparkles, Trash2, Upload } from 'lucide-react';
 import { adminFetch } from '../../../services/admin2Service';
+import { APP_PUSH_BODY_MAX, APP_PUSH_TITLE_MAX, type AppPushRoute } from '../../../lib/appPushLimits';
 
 interface AdminFeedComment {
   id: number;
@@ -8,6 +9,24 @@ interface AdminFeedComment {
   authorName: string;
   body: string;
   createdAt: string;
+}
+
+interface FeedPushVariant {
+  style: string;
+  title: string;
+  body: string;
+  route: AppPushRoute;
+}
+
+interface AdminFeedPushLogRow {
+  id: number;
+  postId: string;
+  appPushId: number;
+  audience: string;
+  title: string;
+  body: string;
+  sentAt: string;
+  delivered: number;
 }
 
 interface AdminFeedItem {
@@ -23,6 +42,11 @@ interface AdminFeedItem {
   imageUrl: string | null;
   emoji: string | null;
   pushHighlight: boolean;
+  pushTitle: string;
+  pushBody: string;
+  pushRoute: AppPushRoute;
+  pushVariants: FeedPushVariant[];
+  pushesSent: AdminFeedPushLogRow[];
   views: number;
   commentsCount: number;
   comments: AdminFeedComment[];
@@ -43,6 +67,13 @@ const CATEGORIES = [
   'Нумерология',
 ];
 
+const PUSH_ROUTES: Array<[AppPushRoute, string]> = [
+  ['today', 'Главная и лента NEBO'],
+  ['horoscope', 'Гороскоп по знакам'],
+  ['compatibility', 'Совместимость'],
+  ['natal', 'Натальная карта'],
+];
+
 function mskTodayKey(): string {
   return new Date(Date.now() + 3 * 3_600_000).toISOString().slice(0, 10);
 }
@@ -51,6 +82,14 @@ function shiftDateKey(dateKey: string, delta: number): string {
   const dt = new Date(`${dateKey}T12:00:00Z`);
   dt.setUTCDate(dt.getUTCDate() + delta);
   return dt.toISOString().slice(0, 10);
+}
+
+function fmtSentAt(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
+  } catch {
+    return iso;
+  }
 }
 
 function compressImageFile(file: File): Promise<string> {
@@ -79,7 +118,7 @@ function compressImageFile(file: File): Promise<string> {
   });
 }
 
-export function FeedSection({ canEdit }: { canEdit: boolean }) {
+export function FeedSection({ canEdit, canSendPush = false }: { canEdit: boolean; canSendPush?: boolean }) {
   const [dateKey, setDateKey] = useState<string>(mskTodayKey);
   const [items, setItems] = useState<AdminFeedItem[]>([]);
   const [gallery, setGallery] = useState<string[]>([]);
@@ -99,8 +138,20 @@ export function FeedSection({ canEdit }: { canEdit: boolean }) {
   const [formBody, setFormBody] = useState<string>('');
   const [formImg, setFormImg] = useState<string>('');
   const [formPush, setFormPush] = useState<boolean>(false);
+  const [formPushTitle, setFormPushTitle] = useState<string>('');
+  const [formPushBody, setFormPushBody] = useState<string>('');
   const [showGallery, setShowGallery] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
+
+  // Per-post push drawer state
+  const [pushPostId, setPushPostId] = useState<string | null>(null);
+  const [pushTitle, setPushTitle] = useState<string>('');
+  const [pushBody, setPushBody] = useState<string>('');
+  const [pushRoute, setPushRoute] = useState<AppPushRoute>('today');
+  const [pushSendAt, setPushSendAt] = useState<string>('');
+  const [pushTtlHours, setPushTtlHours] = useState<number>(48);
+  const [pushVariantIdx, setPushVariantIdx] = useState<number>(0);
+  const [pushBusy, setPushBusy] = useState<boolean>(false);
 
   const loadDay = useCallback(async (targetDate: string) => {
     setLoading(true);
@@ -122,6 +173,77 @@ export function FeedSection({ canEdit }: { canEdit: boolean }) {
     void loadDay(dateKey);
   }, [dateKey, loadDay]);
 
+  const openPushDrawer = (item: AdminFeedItem) => {
+    if (pushPostId === item.id) {
+      setPushPostId(null);
+      return;
+    }
+    const first = item.pushVariants?.[0];
+    setPushPostId(item.id);
+    setPushVariantIdx(0);
+    setPushTitle((first?.title || item.pushTitle || item.title).slice(0, APP_PUSH_TITLE_MAX));
+    setPushBody((first?.body || item.pushBody || item.body).slice(0, APP_PUSH_BODY_MAX));
+    setPushRoute(first?.route || item.pushRoute || 'today');
+    setPushSendAt('');
+    setPushTtlHours(48);
+    setError('');
+    setNotice('');
+  };
+
+  const applyPushVariant = (item: AdminFeedItem, idx: number) => {
+    const v = item.pushVariants?.[idx];
+    if (!v) return;
+    setPushVariantIdx(idx);
+    setPushTitle(v.title.slice(0, APP_PUSH_TITLE_MAX));
+    setPushBody(v.body.slice(0, APP_PUSH_BODY_MAX));
+    setPushRoute(v.route);
+  };
+
+  const sendFeedPush = async (item: AdminFeedItem, audience: 'all' | 'me') => {
+    const cleanTitle = pushTitle.trim();
+    const cleanBody = pushBody.trim();
+    if (!cleanTitle || !cleanBody) {
+      setError('Заполни заголовок и текст пуша');
+      return;
+    }
+    if (audience === 'all') {
+      const whenLabel = pushSendAt ? `запланировать на ${pushSendAt.replace('T', ' ')}` : 'отправить прямо сейчас';
+      const confirmed = window.confirm(`Отправить пуш по новости ВСЕМ пользователям Android (${whenLabel})?\n\n${cleanTitle}\n${cleanBody}`);
+      if (!confirmed) return;
+    }
+    setPushBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await adminFetch('/api/admin/v2/feed-push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          postId: item.id,
+          title: cleanTitle,
+          body: cleanBody,
+          route: pushRoute,
+          audience,
+          sendAt: pushSendAt ? new Date(pushSendAt).toISOString() : null,
+          ttlHours: pushTtlHours,
+        }),
+      });
+      setNotice(
+        audience === 'me'
+          ? 'Тестовый пуш по новости отправлен тебе. Телефон заберёт его при следующем опросе (обычно до пары часов, или в «Входящих» сразу).'
+          : pushSendAt
+            ? 'Пуш по новости запланирован для всех пользователей Android.'
+            : 'Пуш по новости отправлен всем пользователям Android! Телефоны покажут его в канале «NEBO · Новости» и во «Входящих».',
+      );
+      if (audience === 'all') setPushPostId(null);
+      await loadDay(dateKey);
+    } catch (err: any) {
+      setError(err?.message || 'Не удалось отправить пуш по новости');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
   const openNewPost = () => {
     setEditingPostId(null);
     setOverridesId(null);
@@ -133,6 +255,8 @@ export function FeedSection({ canEdit }: { canEdit: boolean }) {
     setFormBody('');
     setFormImg('');
     setFormPush(false);
+    setFormPushTitle('');
+    setFormPushBody('');
     setShowGallery(false);
     setEditorOpen(true);
   };
@@ -152,6 +276,8 @@ export function FeedSection({ canEdit }: { canEdit: boolean }) {
     setFormBody(item.body);
     setFormImg(item.imageUrl || '');
     setFormPush(Boolean(item.pushHighlight));
+    setFormPushTitle(item.pushTitle || '');
+    setFormPushBody(item.pushBody || '');
     setShowGallery(false);
     setEditorOpen(true);
   };
@@ -180,6 +306,8 @@ export function FeedSection({ canEdit }: { canEdit: boolean }) {
           imageUrl: formImg.trim() || null,
           hidden: false,
           pushHighlight: formPush,
+          pushTitle: formPushTitle.trim() || null,
+          pushBody: formPushBody.trim() || null,
         }),
       });
       setEditorOpen(false);
@@ -210,6 +338,8 @@ export function FeedSection({ canEdit }: { canEdit: boolean }) {
           imageUrl: item.imageUrl,
           hidden: !item.hidden,
           pushHighlight: item.pushHighlight,
+          pushTitle: item.pushTitle,
+          pushBody: item.pushBody,
         }),
       });
       setNotice(item.hidden ? 'Пост снова показан в ленте' : 'Пост скрыт из ленты');
@@ -254,6 +384,7 @@ export function FeedSection({ canEdit }: { canEdit: boolean }) {
 
   const totalViews = items.reduce((sum, x) => sum + x.views, 0);
   const totalComments = items.reduce((sum, x) => sum + x.commentsCount, 0);
+  const totalPushesSent = items.reduce((sum, x) => sum + (x.pushesSent?.filter((p) => p.audience === 'all').length || 0), 0);
   const visibleCount = items.filter((x) => !x.hidden).length;
 
   return (
@@ -303,6 +434,10 @@ export function FeedSection({ canEdit }: { canEdit: boolean }) {
           <div style={{ fontSize: 12, opacity: 0.7 }}>Комментарии</div>
           <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4 }}>{totalComments}</div>
         </div>
+        <div className="adm-card" style={{ padding: 14 }}>
+          <div style={{ fontSize: 12, opacity: 0.7 }}>Пушей отправлено всем</div>
+          <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4 }}>{totalPushesSent}</div>
+        </div>
       </div>
 
       {error ? <div className="adm-card" style={{ padding: 12, borderColor: '#dc2626', color: '#dc2626' }}>{error}</div> : null}
@@ -339,6 +474,30 @@ export function FeedSection({ canEdit }: { canEdit: boolean }) {
             Текст новости (пустая строка делит превью и «Читать дальше» как в Telegram)
             <textarea rows={5} value={formBody} onChange={(e) => setFormBody(e.target.value)} placeholder="Первый абзац виден сразу, второй откроется по тапу..." required style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--adm-border, #d8dde8)', resize: 'vertical' }} />
           </label>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, padding: 12, borderRadius: 10, background: 'rgba(91, 70, 246, 0.05)', border: '1px solid rgba(91, 70, 246, 0.14)' }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+              <span>Заголовок пуша (необязательно, до {APP_PUSH_TITLE_MAX})</span>
+              <input
+                type="text"
+                maxLength={APP_PUSH_TITLE_MAX}
+                value={formPushTitle}
+                onChange={(e) => setFormPushTitle(e.target.value)}
+                placeholder="Если пусто - подберётся автоматически"
+                style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid var(--adm-border, #d8dde8)' }}
+              />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+              <span>Текст пуша (необязательно, до {APP_PUSH_BODY_MAX})</span>
+              <input
+                type="text"
+                maxLength={APP_PUSH_BODY_MAX}
+                value={formPushBody}
+                onChange={(e) => setFormPushBody(e.target.value)}
+                placeholder="Короткий цепляющий тизер для шторки телефона"
+                style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid var(--adm-border, #d8dde8)' }}
+              />
+            </label>
+          </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <input type="text" value={formImg} onChange={(e) => setFormImg(e.target.value)} placeholder="Ссылка на картинку (/assets/nebo-feed/...) или загрузи файл" style={{ flex: 1, minWidth: 220, padding: '7px 10px', borderRadius: 8, border: '1px solid var(--adm-border, #d8dde8)' }} />
@@ -384,66 +543,221 @@ export function FeedSection({ canEdit }: { canEdit: boolean }) {
         <div className="adm-card" style={{ padding: 20 }}>На {dateKey} постов пока нет. Нажми «Написать новость», чтобы добавить свой пост.</div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {items.map((item) => (
-            <div key={item.id} className="adm-card" style={{ padding: 14, opacity: item.hidden ? 0.55 : 1, display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                {item.imageUrl ? (
-                  <img src={item.imageUrl} alt="" style={{ width: 92, height: 68, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }} />
-                ) : null}
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: 12, opacity: 0.8 }}>
-                    <strong>{item.timeMsk} МСК</strong>
-                    <span>· {item.category}</span>
-                    <span style={{ padding: '2px 7px', borderRadius: 999, background: item.source === 'custom' ? '#dbeafe' : item.source === 'override' ? '#fef3c7' : '#f1f5f9', color: '#111827' }}>
-                      {item.source === 'custom' ? 'Свой пост' : item.source === 'override' ? 'Отредактирован' : 'Авто'}
-                    </span>
-                    {item.hidden ? <span style={{ padding: '2px 7px', borderRadius: 999, background: '#fee2e2', color: '#991b1b' }}>Скрыт</span> : null}
-                    {item.pushHighlight ? <span style={{ padding: '2px 7px', borderRadius: 999, background: '#dcfce7', color: '#166534' }}>Пуш-повод</span> : null}
+          {items.map((item) => {
+            const broadcastSends = (item.pushesSent || []).filter((p) => p.audience === 'all');
+            const totalDelivered = broadcastSends.reduce((acc, p) => acc + (p.delivered || 0), 0);
+            const pushOpen = pushPostId === item.id;
+            return (
+              <div key={item.id} className="adm-card" style={{ padding: 14, opacity: item.hidden ? 0.55 : 1, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+                  {item.imageUrl ? (
+                    <img src={item.imageUrl} alt="" style={{ width: 92, height: 68, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }} />
+                  ) : null}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: 12, opacity: 0.85 }}>
+                      <strong>{item.timeMsk} МСК</strong>
+                      <span>· {item.category}</span>
+                      <span style={{ padding: '2px 7px', borderRadius: 999, background: item.source === 'custom' ? '#dbeafe' : item.source === 'override' ? '#fef3c7' : '#f1f5f9', color: '#111827' }}>
+                        {item.source === 'custom' ? 'Свой пост' : item.source === 'override' ? 'Отредактирован' : 'Авто'}
+                      </span>
+                      {item.hidden ? <span style={{ padding: '2px 7px', borderRadius: 999, background: '#fee2e2', color: '#991b1b' }}>Скрыт</span> : null}
+                      {item.pushHighlight ? <span style={{ padding: '2px 7px', borderRadius: 999, background: '#ede9fe', color: '#5b21b6' }}>Главный повод</span> : null}
+                      {broadcastSends.length > 0 ? (
+                        <span style={{ padding: '2px 8px', borderRadius: 999, background: '#dcfce7', color: '#166534', fontWeight: 600 }}>
+                          Пуш отправлен ({totalDelivered} дост.)
+                        </span>
+                      ) : null}
+                    </div>
+                    <h3 style={{ margin: '6px 0 4px', fontSize: 16 }}>{item.title}</h3>
+                    <p style={{ margin: 0, fontSize: 14, lineHeight: 1.45, whiteSpace: 'pre-line' }}>{item.body}</p>
+                    {item.pushTitle ? (
+                      <div style={{ marginTop: 8, padding: '7px 10px', borderRadius: 10, background: 'rgba(91, 70, 246, 0.06)', border: '1px solid rgba(91, 70, 246, 0.14)', fontSize: 12.5, lineHeight: 1.4 }}>
+                        <span style={{ fontWeight: 700, color: '#5b46f6', marginRight: 6 }}>Готовый пуш:</span>
+                        <strong>{item.pushTitle}</strong>
+                        <span style={{ opacity: 0.78 }}> - {item.pushBody}</span>
+                      </div>
+                    ) : null}
                   </div>
-                  <h3 style={{ margin: '6px 0 4px', fontSize: 16 }}>{item.title}</h3>
-                  <p style={{ margin: 0, fontSize: 14, lineHeight: 1.45, whiteSpace: 'pre-line' }}>{item.body}</p>
                 </div>
-              </div>
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 8, borderTop: '1px solid var(--adm-border, #e5e7eb)' }}>
-                <div style={{ display: 'flex', gap: 14, fontSize: 13 }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Eye size={15} /> {item.views} просм.</span>
-                  <button type="button" className="adm-btn" style={{ padding: '3px 9px', fontSize: 12 }} onClick={() => setOpenComments((s) => ({ ...s, [item.id]: !s[item.id] }))}>
-                    <MessageSquare size={14} style={{ marginRight: 4, verticalAlign: 'middle' }} />
-                    Комментарии: {item.commentsCount}
-                  </button>
-                </div>
-                {canEdit ? (
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    <button type="button" className="adm-btn" onClick={() => openEditPost(item)}><Pencil size={14} /> Править</button>
-                    <button type="button" className="adm-btn" onClick={() => void toggleHide(item)}>
-                      {item.hidden ? <><Eye size={14} /> Показать</> : <><EyeOff size={14} /> Скрыть</>}
+                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 8, borderTop: '1px solid var(--adm-border, #e5e7eb)' }}>
+                  <div style={{ display: 'flex', gap: 14, fontSize: 13 }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Eye size={15} /> {item.views} просм.</span>
+                    <button type="button" className="adm-btn" style={{ padding: '3px 9px', fontSize: 12 }} onClick={() => setOpenComments((s) => ({ ...s, [item.id]: !s[item.id] }))}>
+                      <MessageSquare size={14} style={{ marginRight: 4, verticalAlign: 'middle' }} />
+                      Комментарии: {item.commentsCount}
                     </button>
-                    {item.source !== 'auto' ? (
-                      <button type="button" className="adm-btn" onClick={() => void removeCustomOrReset(item)}>
-                        <Trash2 size={14} /> {item.source === 'custom' ? 'Удалить' : 'Сбросить правку'}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {canSendPush && !item.hidden ? (
+                      <button
+                        type="button"
+                        className={pushOpen ? 'adm-btn' : 'adm-btn adm-btn--primary'}
+                        onClick={() => openPushDrawer(item)}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                      >
+                        <Bell size={14} /> {pushOpen ? 'Скрыть пуш' : 'Отправить пуш'}
                       </button>
+                    ) : null}
+                    {canEdit ? (
+                      <>
+                        <button type="button" className="adm-btn" onClick={() => openEditPost(item)}><Pencil size={14} /> Править</button>
+                        <button type="button" className="adm-btn" onClick={() => void toggleHide(item)}>
+                          {item.hidden ? <><Eye size={14} /> Показать</> : <><EyeOff size={14} /> Скрыть</>}
+                        </button>
+                        {item.source !== 'auto' ? (
+                          <button type="button" className="adm-btn" onClick={() => void removeCustomOrReset(item)}>
+                            <Trash2 size={14} /> {item.source === 'custom' ? 'Удалить' : 'Сбросить правку'}
+                          </button>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+
+                {/* Inline push composer for this news item */}
+                {pushOpen && canSendPush ? (
+                  <div style={{ padding: 14, borderRadius: 12, background: 'rgba(91, 70, 246, 0.05)', border: '1px solid rgba(91, 70, 246, 0.22)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <strong style={{ fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <Bell size={15} /> Пуш-уведомление по этой новости
+                      </strong>
+                      {item.pushVariants && item.pushVariants.length > 1 ? (
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                          <span style={{ fontSize: 12, opacity: 0.7, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <Sparkles size={13} /> Вариант:
+                          </span>
+                          {item.pushVariants.map((v, idx) => (
+                            <button
+                              key={`${v.style}-${idx}`}
+                              type="button"
+                              className={pushVariantIdx === idx ? 'adm-btn adm-btn--primary' : 'adm-btn'}
+                              style={{ padding: '3px 9px', fontSize: 12 }}
+                              onClick={() => applyPushVariant(item, idx)}
+                            >
+                              {v.style}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+
+                    {/* Live Android notification preview */}
+                    <div style={{ padding: '10px 12px', borderRadius: 14, background: '#111827', color: '#f9fafb', boxShadow: '0 4px 14px rgba(15, 23, 42, 0.16)', maxWidth: 420 }}>
+                      <div style={{ fontSize: 11, color: '#a5b4fc', fontWeight: 600, marginBottom: 3 }}>NEBO · Новости · сейчас</div>
+                      <div style={{ fontSize: 14, fontWeight: 700, lineHeight: 1.3 }}>{pushTitle || 'Заголовок пуша'}</div>
+                      <div style={{ fontSize: 12.5, color: '#e5e7eb', lineHeight: 1.4, marginTop: 2 }}>{pushBody || 'Текст уведомления'}</div>
+                    </div>
+
+                    <div style={{ display: 'grid', gap: 10 }}>
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+                        <span>Заголовок <span style={{ opacity: 0.6 }}>({pushTitle.length}/{APP_PUSH_TITLE_MAX})</span></span>
+                        <input
+                          type="text"
+                          maxLength={APP_PUSH_TITLE_MAX}
+                          value={pushTitle}
+                          onChange={(e) => setPushTitle(e.target.value)}
+                          style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--adm-border, #d8dde8)', background: '#fff' }}
+                        />
+                      </label>
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+                        <span>Текст <span style={{ opacity: 0.6 }}>({pushBody.length}/{APP_PUSH_BODY_MAX})</span></span>
+                        <textarea
+                          rows={2}
+                          maxLength={APP_PUSH_BODY_MAX}
+                          value={pushBody}
+                          onChange={(e) => setPushBody(e.target.value)}
+                          style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--adm-border, #d8dde8)', background: '#fff', resize: 'vertical' }}
+                        />
+                      </label>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.5 }}>
+                          Что откроется по тапу
+                          <select
+                            value={pushRoute}
+                            onChange={(e) => setPushRoute(e.target.value as AppPushRoute)}
+                            style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid var(--adm-border, #d8dde8)', background: '#fff' }}
+                          >
+                            {PUSH_ROUTES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                          </select>
+                        </label>
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.5 }}>
+                          Когда отправить (пусто = сейчас)
+                          <input
+                            type="datetime-local"
+                            value={pushSendAt}
+                            onChange={(e) => setPushSendAt(e.target.value)}
+                            style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid var(--adm-border, #d8dde8)', background: '#fff' }}
+                          />
+                        </label>
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.5 }}>
+                          Актуально, часов
+                          <input
+                            type="number"
+                            min={1}
+                            max={168}
+                            value={pushTtlHours}
+                            onChange={(e) => setPushTtlHours(Number(e.target.value) || 48)}
+                            style={{ padding: '7px 10px', borderRadius: 8, border: '1px solid var(--adm-border, #d8dde8)', background: '#fff' }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        className="adm-btn adm-btn--primary"
+                        disabled={pushBusy || !pushTitle.trim() || !pushBody.trim()}
+                        onClick={() => void sendFeedPush(item, 'all')}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                      >
+                        <Send size={14} /> {pushBusy ? 'Отправляем...' : pushSendAt ? 'Запланировать всем' : 'Отправить пуш всем'}
+                      </button>
+                      <button
+                        type="button"
+                        className="adm-btn"
+                        disabled={pushBusy || !pushTitle.trim() || !pushBody.trim()}
+                        onClick={() => void sendFeedPush(item, 'me')}
+                      >
+                        Тест себе
+                      </button>
+                      <button type="button" className="adm-btn" onClick={() => setPushPostId(null)}>Закрыть</button>
+                    </div>
+
+                    {item.pushesSent && item.pushesSent.length > 0 ? (
+                      <div style={{ borderTop: '1px solid rgba(91, 70, 246, 0.16)', paddingTop: 8, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+                        <strong style={{ opacity: 0.78 }}>История отправок по этой новости:</strong>
+                        {item.pushesSent.map((p) => (
+                          <div key={p.id} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, opacity: 0.85 }}>
+                            <span>{fmtSentAt(p.sentAt)}</span>
+                            <span>· {p.audience === 'all' ? 'Всем' : 'Тест себе'}</span>
+                            <span>· «{p.title}»</span>
+                            <span>· доставлено: {p.delivered}</span>
+                          </div>
+                        ))}
+                      </div>
                     ) : null}
                   </div>
                 ) : null}
-              </div>
 
-              {openComments[item.id] ? (
-                <div style={{ padding: 10, borderRadius: 10, background: 'rgba(15,23,42,.04)', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {item.comments.length === 0 ? (
-                    <div style={{ fontSize: 13, opacity: 0.7 }}>Комментариев пока нет.</div>
-                  ) : item.comments.map((c) => (
-                    <div key={c.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
-                      <div><strong>{c.authorName}:</strong> {c.body}</div>
-                      {canEdit ? (
-                        <button type="button" className="adm-btn" style={{ padding: '2px 7px', fontSize: 12 }} onClick={() => void removeComment(c.id)}>Удалить</button>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          ))}
+                {openComments[item.id] ? (
+                  <div style={{ padding: 10, borderRadius: 10, background: 'rgba(15,23,42,.04)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {item.comments.length === 0 ? (
+                      <div style={{ fontSize: 13, opacity: 0.7 }}>Комментариев пока нет.</div>
+                    ) : item.comments.map((c) => (
+                      <div key={c.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
+                        <div><strong>{c.authorName}:</strong> {c.body}</div>
+                        {canEdit ? (
+                          <button type="button" className="adm-btn" style={{ padding: '2px 7px', fontSize: 12 }} onClick={() => void removeComment(c.id)}>Удалить</button>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

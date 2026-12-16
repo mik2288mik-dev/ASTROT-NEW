@@ -30,8 +30,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const [sun, moon, venus, mars, mercury, ascendant] = snapshot.values;
       const chart = { positions: { sun: { longitude: sun }, moon: { longitude: moon }, venus: { longitude: venus }, mars: { longitude: mars }, mercury: { longitude: mercury } },
         angles: { ascendant: { longitude: ascendant } }, chartQuality: { ascendantReliable: Number.isFinite(ascendant) } };
+      const liveMap = snapshot.liveByDay && typeof snapshot.liveByDay === 'object' ? snapshot.liveByDay : null;
       const sample = req.query.sample === '1' ? snapshot.qaFirst : req.query.sample === '2' ? snapshot.qaSecond
-        : req.query.sample === '3' ? snapshot.qaDay : snapshot;
+        : req.query.sample === '3' ? snapshot.qaDay
+          : (liveMap && liveMap[dates.today]) || snapshot;
       return res.json({ chart, today: sample?.day === dates.today ? {
         dayTitle: sample.title, horoText: sample.text, theme: sample.notes?.theme,
         yes: sample.notes?.do, no: sample.notes?.dont,

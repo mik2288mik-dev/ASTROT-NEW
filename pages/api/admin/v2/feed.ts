@@ -48,6 +48,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         imageUrl: typeof body.imageUrl === 'string' ? body.imageUrl : null,
         hidden: Boolean(body.hidden),
         pushHighlight: Boolean(body.pushHighlight),
+        pushTitle: typeof body.pushTitle === 'string' ? body.pushTitle : null,
+        pushBody: typeof body.pushBody === 'string' ? body.pushBody : null,
       });
       await recordAdminAction({
         req,
