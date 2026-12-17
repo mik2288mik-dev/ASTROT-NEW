@@ -57,6 +57,8 @@ export type CanvasRealData = {
   yearAhead?: boolean;
   astroUntil?: string | null;
   natalFull?: boolean;
+  spreadCredits?: number;
+  pendingSpreadKind?: 'tarot' | 'runes';
   questionCredits?: number;
   personCredits?: number;
   posterCredits?: number;

@@ -1341,3 +1341,55 @@ describe('Card of the Day and home Rune tile layout', () => {
     expect(rune.proof.hash).toMatch(/^[a-f0-9]{64}$/i);
   });
 });
+
+test('a gifted credit opens the selected Tarot and Rune draw without another purchase or an included-quota debit', async () => {
+  jest.useFakeTimers();
+  try {
+    const Component = loadCanvasComponent();
+    for (const kind of ['tarot','runes'] as const) {
+      let release!: (v: unknown) => void;
+      const useOracleCredit = jest.fn(() => new Promise(resolve => { release = resolve; }));
+      const buy = jest.fn();
+      const markUse = jest.fn();
+      const done = jest.fn();
+      const inst = new Component({ start:kind, account:'free', vr:'navN4', homeNov:'true', forecastCover:'photo',
+        real:{account:'free',me:{name:'Локальная проверка',sign:'Рыбы',nat:[]},spreadCredits:1, people:[], purchases:[],friends:[]},
+        oracle:{needsPayment:()=>true,markUse}, buy, useOracleCredit });
+      const open = inst.renderVals()[kind].go;
+      open(); open();
+      expect(useOracleCredit).toHaveBeenCalledTimes(1);
+      expect(useOracleCredit).toHaveBeenCalledWith(kind, 'three', inst);
+      expect(inst.state.screen).not.toBe(kind==='tarot' ? 'tarotDeck' : 'runeDeck');
+      release({spreadId:'three',done});
+      await Promise.resolve();
+      expect(inst.state.screen).toBe(kind==='tarot' ? 'tarotDeck' : 'runeDeck');
+      expect(done).toHaveBeenCalledTimes(1);
+      expect(markUse).not.toHaveBeenCalled();
+      expect(buy).not.toHaveBeenCalled();
+      expect(inst.renderVals()[kind].preProof.shortHash).toMatch(/^#[a-f0-9]{10}$/);
+    }
+  } finally { jest.useRealTimers(); }
+});
+
+test('included spreads run first, and a pending debit is retried even when the displayed balance reaches zero', async () => {
+  jest.useFakeTimers();
+  try {
+    const Component = loadCanvasComponent();
+    const used = jest.fn();
+    const useOracleCredit = jest.fn(async () => ({spreadId:'three',done:jest.fn()}));
+    const real = {account:'free',me:{name:'Локальная проверка',sign:'Рыбы',nat:[]},spreadCredits:1,people:[],purchases:[],friends:[]};
+    const available = new Component({start:'tarot',account:'free',vr:'navN4', homeNov:'true', forecastCover:'photo',
+      real,oracle:{needsPayment:()=>false,markUse:used},useOracleCredit});
+    available.renderVals().tarot.go();
+    expect(available.state.screen).toBe('tarotDeck');
+    expect(used).toHaveBeenCalledWith('tarot');
+    expect(useOracleCredit).not.toHaveBeenCalled();
+    const resumed = new Component({start:'runes',account:'free',vr:'navN4', homeNov:'true', forecastCover:'photo',
+      real:{...real,spreadCredits:0,pendingSpreadKind:'runes'},oracle:{needsPayment:()=>true,markUse:used},useOracleCredit});
+    expect(resumed.renderVals().runes.cta).toBe('Продолжить расклад');
+    resumed.renderVals().runes.go();
+    await Promise.resolve();
+    expect(resumed.state.screen).toBe('runeDeck');
+    expect(useOracleCredit).toHaveBeenCalledTimes(1);
+  } finally { jest.useRealTimers(); }
+});

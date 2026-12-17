@@ -42,6 +42,7 @@ import { useAndroidUpdateGate } from '../../services/useAndroidUpdateGate';
 import { useAppTelemetry, useTelemetrySection } from '../../services/useAppTelemetry';
 import { captureAppTrace } from '../../services/appTelemetryClient';
 import { canvasCheckoutEvent, canvasTraceView, type CanvasTraceSnapshot, type CanvasTraceView } from '../../lib/canvasApp/telemetry';
+import { clearOracleCreditOperation, readOracleCreditOperation, startOracleCreditOperation, type OracleCreditKind } from '../../services/oracleCreditOperation';
 import { reportClientError } from '../../services/clientErrorReport';
 import { buildCalculationProof } from '../../lib/natalCalculationProof';
 import { hasEsoAccess } from '../../lib/oneTimeProducts';
@@ -94,6 +95,8 @@ type CanvasInstance = {
   setState: (patch: Record<string, unknown>) => void;
   lastVals?: { bar?: { back?: boolean }; back?: () => void; pop?: { close?: () => void } };
   paid: () => void;
+  isOracleDrawSelection: (kind: OracleCreditKind) => boolean;
+  beginPurchasedOracle: (kind: OracleCreditKind) => void;
   toast: (text: string) => void;
 };
 const CanvasRoot = Component as unknown as React.ComponentType<Record<string, unknown> & { ref?: React.Ref<CanvasInstance> }>;
@@ -612,13 +615,20 @@ export default function CanvasApp() {
         } else if (result.status !== 'cancelled') app.toast('Оплата не прошла. Попробуй ещё раз.');
         return;
       }
+      const oracleKind = kind === 'runes' ? 'runes' : kind === 'spread' ? 'tarot' : null;
+      const fromOracleSelection = oracleKind && app.isOracleDrawSelection(oracleKind);
       const result = await buyOneTimeProduct(String(profile.id), product as OneTimeProductId);
       if (result.status === 'completed') {
-        if (product === 'spread_one' || product === 'spread_3') {
-          const opened = await spendSpreadCredit(String(profile.id)).catch(() => false);
-          if (!opened) { app.toast('Не получилось открыть купленный расклад. Проверь интернет.'); return; }
-        }
         await afterPurchase?.(product as OneTimeProductId);
+        if (product === 'spread_one' || product === 'spread_3') {
+          if (cancelled || instance.current !== app || String(currentProfile?.id) !== String(profile.id)) return;
+          if (fromOracleSelection && oracleKind && app.isOracleDrawSelection(oracleKind)) app.beginPurchasedOracle(oracleKind);
+          else {
+            app.setState({ popup: null, payStage: 0 });
+            app.toast('Расклады добавлены. Их можно использовать в Таро или рунах.');
+          }
+          return;
+        }
         if (result.giftCode) app.setState({ giftCode: result.giftCode, popup: 'giftDone', payStage: 0 });
         else app.paid();
       } else if (result.status === 'pending') {
@@ -1408,7 +1418,7 @@ export default function CanvasApp() {
         const snapshot = await refreshPurchases(String(loaded.profile.id));
         esoAccess = hasEsoAccess(snapshot);
         natalOwned = Boolean(snapshot.natalFull);
-        productState = { natalFull: natalOwned, yearAhead: Boolean(snapshot.yearAhead), astroUntil: snapshot.astroUntil ?? null, questionCredits: snapshot.questionCredits ?? 0, personCredits: snapshot.personCredits ?? 0, posterCredits: snapshot.posterCredits ?? 0, posterPreview: posterSample(), posterPreviews: posterSamples() };
+        productState = { natalFull: natalOwned, yearAhead: Boolean(snapshot.yearAhead), astroUntil: snapshot.astroUntil ?? null, spreadCredits: snapshot.spreadCredits ?? 0, pendingSpreadKind: readOracleCreditOperation(String(loaded.profile.id))?.kind, questionCredits: snapshot.questionCredits ?? 0, personCredits: snapshot.personCredits ?? 0, posterCredits: snapshot.posterCredits ?? 0, posterPreview: posterSample(), posterPreviews: posterSamples() };
         purchases = buildCanvasPurchases(loaded.profile, snapshot);
         if (!cancelled) renderNow();
       };
@@ -1446,6 +1456,39 @@ export default function CanvasApp() {
           app.setState({ popup: 'paid', paidWhat: 'poster' });
         } catch {
           app.toast('Не получилось сохранить файл постера. Попробуй ещё раз.');
+        }
+      };
+
+      const useOracleCredit = async (kind: OracleCreditKind, spreadId: string, app: CanvasInstance) => {
+        const userId = String(loaded?.profile.id || '');
+        if (!userId || loaded?.profile.isGuest || app !== instance.current) return false;
+        const pending = startOracleCreditOperation(userId, kind, spreadId);
+        if (pending.kind !== kind) {
+          app.toast(pending.kind === 'tarot' ? 'Сначала продолжи расклад Таро.' : 'Сначала продолжи расклад рун.');
+          return false;
+        }
+        try {
+          const used = await spendSpreadCredit(userId, pending.id);
+          if (cancelled || app !== instance.current || String(loaded?.profile.id) !== userId) return false;
+          if (!used) {
+            clearOracleCreditOperation(userId, pending.id);
+            await reloadPurchases().catch(() => undefined);
+            renderNow();
+            app.toast('Расклады закончились. Проверь остаток в магазине.');
+            return false;
+          }
+          productState = { ...productState, pendingSpreadKind: pending.kind };
+          renderNow();
+          return { spreadId: pending.spreadId, done: () => {
+            clearOracleCreditOperation(userId, pending.id);
+            void reloadPurchases().then(renderNow).catch(() => undefined);
+          }};
+        } catch {
+          if (!cancelled) {
+            productState = { ...productState, pendingSpreadKind: pending.kind };
+            renderNow();
+          }
+          throw new Error('SPREAD_CREDIT_STATUS_UNKNOWN');
         }
       };
       afterPurchase = async (product) => {
@@ -1635,6 +1678,7 @@ export default function CanvasApp() {
           guestCheckout={Boolean(loaded?.profile.isGuest)}
           handoff={real ? handoff : undefined}
           buy={real ? buy : undefined}
+          useOracleCredit={real ? useOracleCredit : undefined}
           vr={params.get('vr') ?? 'navN4'}
           homeNov={params.get('homeNov') ?? 'true'}
           forecastCover={params.get('forecastCover') ?? 'photo'}

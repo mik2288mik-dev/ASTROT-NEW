@@ -33,6 +33,12 @@ export const ONE_TIME_PURCHASES_SCHEMA_SQL = `
     spread_credits INTEGER NOT NULL DEFAULT 0 CHECK (spread_credits >= 0),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
+  CREATE TABLE IF NOT EXISTS spread_credit_operations (
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    operation_id UUID NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, operation_id)
+  );
   CREATE TABLE IF NOT EXISTS plus_gift_codes (
     code TEXT PRIMARY KEY,
     days INTEGER NOT NULL,
@@ -282,6 +288,37 @@ export async function consumeSpreadCredit(userId: string, pool: Pool = getPool()
   return Boolean(result.rows[0]);
 }
 
+/** A confirmed reading spends exactly once across retries; no checkout participates. */
+export async function consumeSpreadCreditOnce(userId: string, operationId: string, pool: Pool = getPool()): Promise<boolean> {
+  await ensureOneTimePurchasesSchema(pool);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const claim = await client.query(
+      `INSERT INTO spread_credit_operations (user_id, operation_id) VALUES ($1, $2)
+       ON CONFLICT (user_id, operation_id) DO NOTHING RETURNING operation_id`,
+      [userId, operationId],
+    );
+    if (!claim.rows[0]) {
+      await client.query('COMMIT');
+      return true;
+    }
+    const debit = await client.query(
+      `UPDATE user_product_state SET spread_credits = spread_credits - 1, updated_at = NOW()
+       WHERE user_id = $1 AND spread_credits > 0 RETURNING spread_credits`,
+      [userId],
+    );
+    if (!debit.rows[0]) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+    await client.query('COMMIT');
+    return true;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally { client.release(); }
+}
 export class RedeemError extends Error {
   constructor(readonly code: 'CODE_NOT_FOUND' | 'CODE_ALREADY_USED' | 'CODE_EXPIRED' | 'CODE_LIMIT_REACHED') {
     super(code);
