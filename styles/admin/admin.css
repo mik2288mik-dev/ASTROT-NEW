@@ -161,7 +161,9 @@
 .adm-barlist-value small { margin-left: 6px; color: var(--adm-muted); font-weight: 500; }
 
 /* Charts */
-.adm-chart { display: grid; gap: 8px; }
+.adm-chart { display: grid; gap: 8px; min-width: 0; }
+.adm-chart-footnote { margin: 0; color: var(--adm-muted); font-size: 12px; }
+.adm-chart .adm-chips { flex-wrap: wrap; }
 .adm-chart svg { display: block; max-width: 100%; overflow: visible; }
 .adm-chart-summary { color: var(--adm-muted); font-size: 13px; }
 .adm-chart-summary strong { color: var(--adm-ink); font-size: 18px; }
@@ -324,6 +326,8 @@
 }
 @media (max-width: 639px) {
   .adm-card-head { flex-wrap: wrap; }
+  .adm-time-chart-card .adm-card-action { flex: 1 1 100%; min-width: 0; max-width: 100%; }
+  .adm-time-chart-card .adm-segmented { display: flex; width: 100%; }
   .adm-title p { display: none; }
   .adm-title h1 { font-size: 17px; }
   .adm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -343,3 +347,58 @@
   .adm-nav, .adm-scrim, .adm-bar { transition: none; }
   .adm-spin { animation: none; }
 }
+
+/* Overview dashboard: separate metric cards, independent charts, one scale per panel. */
+.adm-dashboard { --dash-ink:#192a44; --dash-muted:#526581; --dash-line:#e2eaf5; gap:16px; }
+.adm-dashboard-heading { display:flex; align-items:flex-end; justify-content:space-between; gap:15px; padding:3px 1px 5px; }
+.adm-dashboard-heading h2 { margin:2px 0 2px; color:var(--dash-ink); font-size:clamp(23px,3vw,32px); line-height:1.04; letter-spacing:-.04em; }
+.adm-dashboard-heading p { margin:5px 0 0; color:var(--dash-muted); font-size:13px; }
+.adm-dashboard-heading p.adm-dashboard-kicker { color:#2860a2; font-size:10px; font-weight:800; letter-spacing:.13em; }
+.adm-dashboard-period { position:relative; font-size:12px; color:#415471; }
+.adm-dashboard-period summary, .adm-dashboard-exact summary { cursor:pointer; font-weight:650; color:#285286; padding:6px 0; }
+.adm-dashboard-period div { position:absolute; z-index:12; right:0; width:min(440px,calc(100vw - 42px)); display:grid; gap:5px; padding:12px; border:1px solid var(--dash-line); border-radius:12px; color:var(--dash-muted); background:#fff; box-shadow:0 12px 28px #17314f1b; }
+.adm-dashboard-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:13px; }
+.adm-dashboard-kpi { min-width:0; min-height:126px; background:#fff; border:1px solid var(--dash-line); border-radius:16px; padding:14px; box-shadow:0 3px 13px #122d4e09; color:var(--dash-ink); }
+.adm-dashboard-kpi-top { display:flex; gap:8px; align-items:center; font-size:12px; font-weight:690; line-height:1.2; color:#405577; }
+.adm-dashboard-kpi-icon { display:grid; place-items:center; flex:0 0 28px; height:28px; border-radius:9px; color:#235ccc; background:#edf3ff; }
+.adm-dashboard-kpi-icon.purple { color:#7a44bc; background:#f3ecfd; }
+.adm-dashboard-kpi-icon.mint { color:#137273; background:#e9f8f6; }
+.adm-dashboard-kpi-value { display:flex; align-items:baseline; gap:7px; flex-wrap:wrap; margin-top:10px; }
+.adm-dashboard-kpi-value strong { color:var(--dash-ink); font-size:clamp(24px,3vw,34px); line-height:1; font-variant-numeric:tabular-nums; letter-spacing:-.045em; }
+.adm-dashboard-delta { border-radius:6px; padding:4px 6px; font-size:10px; font-weight:750; color:#4e6078; background:#eef2f8; line-height:1; }
+.adm-dashboard-delta[data-direction=higher] { color:#15624d; background:#e3f5ed; }
+.adm-dashboard-delta[data-direction=lower] { color:#962e4a; background:#fcebf0; }
+.adm-dashboard-kpi p { margin:7px 0 0; font-size:11px; line-height:1.25; color:var(--dash-muted); }
+.adm-dashboard-chart-grid { display:grid; gap:15px; grid-template-columns:minmax(0,1.14fr) minmax(0,1fr); align-items:stretch; }
+.adm-dashboard-chart-card { min-width:0; border-color:var(--dash-line); border-radius:18px; box-shadow:0 3px 15px #122d4e09; }
+.adm-dashboard-chart-card .adm-card-head { margin-bottom:9px; }
+.adm-dashboard-chart-card .adm-card-head h2 { font-size:17px; color:var(--dash-ink); }
+.adm-dashboard-plot { min-width:0; }
+.adm-dashboard-plot-head { display:flex; justify-content:space-between; font-size:11px; font-weight:600; color:var(--dash-muted); padding:0 2px; }
+.adm-dashboard-plot-svg { display:block; max-width:100%; overflow:visible; margin:-5px 0 -12px; }
+.adm-dashboard-axis { fill:#4e6182; font-size:10.5px; font-family:inherit; }
+.adm-dashboard-legend { display:flex; flex-wrap:wrap; gap:7px 14px; min-height:28px; align-items:center; padding:3px 0; font-size:11px; color:#364e71; }
+.adm-dashboard-legend span { display:inline-flex; align-items:center; gap:6px; }
+.adm-dashboard-legend i { width:13px; height:4px; display:inline-block; border-radius:3px; }
+.adm-dashboard-tooltip { display:flex; flex-wrap:wrap; align-items:center; min-height:37px; gap:7px 13px; padding:5px 8px; border-radius:8px; background:#f3f6fc; color:#4f6180; font-size:11px; }
+.adm-dashboard-tooltip strong { color:#233858; font-weight:720; }
+.adm-dashboard-tooltip b { padding:0 4px; font-size:13px; font-variant-numeric:tabular-nums; }
+.adm-dashboard-chart-nav { display:inline-flex; gap:3px; margin-left:auto; }
+.adm-dashboard-chart-nav button { border:1px solid #d6e0ef; border-radius:6px; min-width:28px; min-height:26px; padding:0 3px; background:#fff; color:#294a76; font-size:19px; line-height:1; cursor:pointer; }
+.adm-dashboard-exact { margin-top:3px; font-size:12px; }
+.adm-dashboard-exact .adm-table-wrap { max-height:330px; overflow:auto; }
+.adm-dashboard-chart-note { margin:4px 0 0; min-height:15px; font-size:11px; line-height:1.4; color:#526581; }
+@media (max-width: 1030px) and (min-width: 761px) { .adm-dashboard-kpi { padding:12px; } .adm-dashboard-kpi-top {font-size:11px;} .adm-dashboard-chart-grid {grid-template-columns:repeat(2,minmax(0,1fr));} }
+@media (max-width: 760px) {
+  .adm-dashboard {gap:12px;}
+  .adm-dashboard-heading {align-items:flex-start; flex-direction:column; gap:4px;}
+  .adm-dashboard-period div {position:static;}
+  .adm-dashboard-kpis {grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px;}
+  .adm-dashboard-kpi {min-height:105px; padding:10px; border-radius:13px;}
+  .adm-dashboard-kpi-value {margin-top:7px;}
+  .adm-dashboard-chart-grid {grid-template-columns:minmax(0,1fr); gap:12px;}
+  .adm-dashboard-plot-svg {max-height:250px;}
+  .adm-dashboard-chart-card {border-radius:14px;}
+}
+
+.adm-dashboard-tooltip-values { display:flex; flex-wrap:wrap; gap:3px 8px; }

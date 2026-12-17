@@ -6,7 +6,7 @@ import { AdminLogin } from '../../components/admin/AdminLogin';
 import { AdminShell, SECTION_KEYS, type AdminSectionKey } from '../../components/admin/AdminShell';
 import { Loading } from '../../components/admin/ui';
 
-const RANGE_KEYS: AdminRangeKey[] = ['today', 'yesterday', '7d', '30d', 'month', '90d'];
+const RANGE_KEYS: AdminRangeKey[] = ['today', 'yesterday', '7d', '30d', 'month', '60d', '90d'];
 const LOGIN_NOTICES: Record<string, string> = {
   expired: 'Ссылка для входа уже использована или устарела. Запроси новую.',
   failed: 'Не получилось войти по ссылке. Запроси новую.',

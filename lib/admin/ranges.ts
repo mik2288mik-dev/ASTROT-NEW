@@ -1,7 +1,7 @@
 import { formatInTimeZone } from 'date-fns-tz';
 import { moscowDayStart, moscowDaysBack, moscowMonthStart, type Period } from '../productMetrics';
 
-export const RANGE_KEYS = ['today', 'yesterday', '7d', '30d', 'month', '90d'] as const;
+export const RANGE_KEYS = ['today', 'yesterday', '7d', '30d', 'month', '60d', '90d'] as const;
 export type RangeKey = typeof RANGE_KEYS[number];
 export type AdminRange = Period & { key: RangeKey; label: string; previous: Period; days: number };
 
@@ -24,11 +24,10 @@ export function resolveRange(raw: unknown, now = new Date()): AdminRange {
   if (key === 'month') {
     const start = moscowMonthStart(now);
     const days = Math.max(1, Math.round((today.getTime() - start.getTime()) / 86_400_000) + 1);
-    const previousStart = moscowMonthStart(new Date(start.getTime() - 86_400_000));
     return { key, start, end: now, days, label: `Этот месяц, с ${dm(start)}`,
-      previous: { start: previousStart, end: new Date(previousStart.getTime() + (now.getTime() - start.getTime())) } };
+      previous: { start: new Date(start.getTime() - (now.getTime() - start.getTime())), end: start } };
   }
-  const days = key === '30d' ? 30 : key === '90d' ? 90 : 7;
+  const days = key === '30d' ? 30 : key === '60d' ? 60 : key === '90d' ? 90 : 7;
   const start = moscowDaysBack(now, days - 1);
   const length = now.getTime() - start.getTime();
   return { key, start, end: now, days, label: `${days} дней, ${dm(start)} – ${dm(now)}`,

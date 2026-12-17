@@ -1,3 +1,4 @@
+import type { CanvasCheckoutPhase } from '../lib/canvasApp/telemetry';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { PremiumPlanId } from '../lib/premiumPricing';
 import { canUseRuStorePay } from '../lib/distributionChannel';
@@ -545,7 +546,7 @@ async function validateWithBackend(
 }
 
 /** The native SDK returns an identifier only; Premium is granted exclusively by the backend. */
-async function performRuStorePayment(profile: UserProfile, planId: PremiumPlanId): Promise<PaymentResult> {
+async function performRuStorePayment(profile: UserProfile, planId: PremiumPlanId, onCheckoutStart?: () => void): Promise<PaymentResult> {
   const nativeBridge = bridge();
   const requestedProductId = getRuStoreProductId(planId);
   if (!nativeBridge) return { status: 'unavailable', reason: 'RUSTORE_PAY_NOT_AVAILABLE' };
@@ -645,6 +646,7 @@ async function performRuStorePayment(profile: UserProfile, planId: PremiumPlanId
           startedAt: Date.now(),
         });
         try {
+          onCheckoutStart?.();
           purchase = await withBoundedTimeout(
             nativeBridge.purchase({ productId, appUserId: canonicalUserId, orderId }),
             RUSTORE_PURCHASE_RESULT_TIMEOUT_MS,
@@ -834,7 +836,7 @@ function paymentResultFromRestore(results: PaymentResult[]): PaymentResult | nul
     || null;
 }
 
-export function requestRuStorePayment(profile: UserProfile, planId: PremiumPlanId): Promise<PaymentResult> {
+export function requestRuStorePayment(profile: UserProfile, planId: PremiumPlanId, onCanvasCheckout?: (phase: CanvasCheckoutPhase) => void): Promise<PaymentResult> {
   const canonicalUserId = isValidUserId(profile.id) ? String(profile.id).trim() : '';
   const key = paymentOperationKey(canonicalUserId);
   const current = inFlightPayments.get(key);
@@ -843,6 +845,8 @@ export function requestRuStorePayment(profile: UserProfile, planId: PremiumPlanI
   if (settledHandoff) return Promise.resolve(settledHandoff);
 
   const startedAt = Date.now();
+  let checkoutObserved = false;
+  const reportPhase = (phase: CanvasCheckoutPhase) => { try { onCanvasCheckout?.(phase); } catch { /* telemetry never changes purchase behavior */ } };
   const source = (async () => {
     const activeRestore = canonicalUserId ? inFlightRestores.get(canonicalUserId) : null;
     if (activeRestore) {
@@ -851,8 +855,12 @@ export function requestRuStorePayment(profile: UserProfile, planId: PremiumPlanI
       // tap. Only a completed empty restore may proceed to a new checkout.
       if (restored) return restored;
     }
-    return performRuStorePayment(profile, planId);
+    return performRuStorePayment(profile, planId, onCanvasCheckout ? () => {
+      if (checkoutObserved) return;
+      checkoutObserved = true; reportPhase('started');
+    } : undefined);
   })().then((result) => {
+    if (checkoutObserved) reportPhase(result.status === 'completed' ? 'succeeded' : result.status === 'cancelled' ? 'cancelled' : result.status === 'pending' ? 'pending' : 'failed');
     rememberSettledPaymentResultHandoff(key, result);
     return result;
   }).finally(() => {

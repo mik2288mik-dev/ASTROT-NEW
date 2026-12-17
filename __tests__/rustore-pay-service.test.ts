@@ -192,9 +192,11 @@ describe('RuStore Pay client service', () => {
       .mockResolvedValueOnce(response({ identities: [{ provider: 'email' }] }))
       .mockResolvedValueOnce(response({ purchaseActive: true, entitlement }));
 
+    const checkoutObserver=jest.fn();
+    const duplicateObserver=jest.fn();
     try {
-      const checkout = service.requestRuStorePayment({ id: 42 } as never, 'premium_month');
-      const duplicateCheckout = service.requestRuStorePayment({ id: 42 } as never, 'premium_year');
+      const checkout = service.requestRuStorePayment({ id: 42 } as never, 'premium_month', checkoutObserver);
+      const duplicateCheckout = service.requestRuStorePayment({ id: 42 } as never, 'premium_year', duplicateObserver);
       await jest.advanceTimersByTimeAsync(service.RUSTORE_PURCHASE_RESULT_TIMEOUT_MS);
       await expect(checkout).resolves.toEqual({
         status: 'pending',
@@ -208,7 +210,7 @@ describe('RuStore Pay client service', () => {
       expect(stored.size).toBe(1);
       recoveredPurchase.orderId = nativeBridge.purchase.mock.calls[0][0].orderId;
 
-      const stalledRecovery = service.requestRuStorePayment({ id: 42 } as never, 'premium_year');
+      const stalledRecovery = service.requestRuStorePayment({ id: 42 } as never, 'premium_year', duplicateObserver);
       await jest.advanceTimersByTimeAsync(service.RUSTORE_RESTORE_TIMEOUT_MS);
       await expect(stalledRecovery).resolves.toEqual({
         status: 'pending',
@@ -218,13 +220,15 @@ describe('RuStore Pay client service', () => {
       expect(nativeBridge.purchase).toHaveBeenCalledTimes(1);
       expect(stored.size).toBe(1);
 
-      await expect(service.requestRuStorePayment({ id: 42 } as never, 'premium_year')).resolves.toEqual({
+      await expect(service.requestRuStorePayment({ id: 42 } as never, 'premium_year', duplicateObserver)).resolves.toEqual({
         status: 'completed',
         entitlement,
       });
       expect(nativeBridge.getPurchases).toHaveBeenCalledTimes(2);
       expect(nativeBridge.purchase).toHaveBeenCalledTimes(1);
       expect(stored.size).toBe(0);
+      expect(checkoutObserver.mock.calls).toEqual([['started'],['pending']]);
+      expect(duplicateObserver).not.toHaveBeenCalled();
     } finally {
       jest.useRealTimers();
       Reflect.deleteProperty(global, 'window');
