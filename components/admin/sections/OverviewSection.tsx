@@ -64,7 +64,7 @@ export function OverviewSection({range,source,onNavigate}:{
     measure==='firstObserved'?coverage.get(point.day)?.firstObservedAccounts??null:measure==='revenueRub'&&point.unpricedPeriods?null:point[measure]}));
 
   return <div className="adm-stack adm-dashboard" aria-busy={busy}>
-    {error&&<ErrorBox error={error} onRetry={reload}/>}
+    {Boolean(error)&&<ErrorBox error={error} onRetry={reload}/>}
     <section className="adm-dashboard-heading">
       <div><p className="adm-dashboard-kicker">АНАЛИТИКА NEBO</p><h2>Пульс приложения</h2><p>{data.range.label} · московское время</p></div>
       {data.previousRange&&<details className="adm-dashboard-period"><summary>Сравнение с прошлым периодом</summary>
