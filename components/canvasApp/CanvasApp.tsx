@@ -127,6 +127,18 @@ const APP_CSS = `
 .nbs,.h28-scroll,.nebo-chat-log{overflow-x:hidden!important;overscroll-behavior-x:none;overscroll-behavior-y:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;}
 .nbs[data-screen="profile"] ~ [data-social-bar] .nebo-top-title{left:50%;right:auto;transform:translateX(-50%);top:calc(var(--nb-top-safe) + 6px);min-height:40px;padding:0 18px;white-space:nowrap;line-height:1;border:1px solid rgba(255,255,255,.92);border-radius:999px;background:rgba(255,255,255,.82);box-shadow:0 4px 16px rgba(15,20,42,.12),inset 0 1px 0 rgba(255,255,255,.95);backdrop-filter:blur(16px) saturate(155%);-webkit-backdrop-filter:blur(16px) saturate(155%);}
 .nbs[data-screen="profile"][data-dark="true"] ~ [data-social-bar] .nebo-top-title{background:rgba(34,36,46,.86);border-color:rgba(255,255,255,.18);box-shadow:0 5px 16px rgba(0,0,0,.32);}
+/* The draw and the result have different layout constraints. Keep scrolling off the 3D card. */
+.nb-day-card[data-layout="fan"] .nb-day-card-stage{position:absolute!important;left:50%;top:50%;height:330px!important;margin:0!important;transform:translate(-50%,-50%);}
+.nb-day-card[data-layout="fan"] .v2-fair-bottom{bottom:max(16px,var(--nb-bot-safe,18px));}
+.nb-day-card[data-layout="face"]{--nb-day-card-face-h:clamp(128px,calc(var(--nb-h,844px)*.37),315px);}
+.nb-day-card[data-layout="face"] .nb-day-card-stage{height:calc(var(--nb-day-card-face-h) + 22px)!important;}
+.nb-day-card[data-layout="face"] .nb-day-card-face{height:var(--nb-day-card-face-h)!important;width:calc(var(--nb-day-card-face-h)*.6667)!important;margin-left:calc(var(--nb-day-card-face-h)*-.33335)!important;}
+.nb-day-card-details{flex:1 1 0;min-height:0;}
+.nb-day-card-reading{flex:1 1 auto;min-height:0;width:100%;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;}
+.nb-day-card-reading p+p{margin-top:8px!important;}
+.nb-day-card-reading:focus-visible{outline:2px solid rgba(255,244,214,.9);outline-offset:-2px;border-radius:8px;}
+.nb-day-card-details>.nb-day-card-actions,.nb-day-card-details>.v2-fair-trigger{flex:none;}
+.nb-day-card-details>.nb-day-card-actions{padding-top:4px!important;}
 .nbs:has(.ast-year-target){--year-edge:linear-gradient(to bottom,transparent calc(var(--nb-top-safe) + 45px),#000 calc(var(--nb-top-safe) + 56px));-webkit-mask-image:var(--year-edge);mask-image:var(--year-edge);}
 .nbs .ast-year-target,.nbs .year-locked{scroll-margin-top:calc(var(--nb-top-safe) + 56px);}
 .h28-post,.h28-card,.ast-card,.n29-card,.g-card{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}

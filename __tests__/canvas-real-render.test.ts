@@ -1301,3 +1301,43 @@ describe('Canvas settings, welcome and guest checkout screens', () => {
     expect(buy).toHaveBeenCalledTimes(1);
   });
 });
+
+
+describe('Card of the Day and home Rune tile layout', () => {
+  const guestReal = {
+    account: 'free', signIdx: 11,
+    me: { name: 'Гость', sign: 'Рыбы', nat: [], chartMissing: false },
+    friends: [], people: [], purchases: [], feed: [],
+  };
+
+  test('the centering layout is for the three-card fan, with full proof preserved after reveal', () => {
+    const Component = loadCanvasComponent();
+    const app = new Component({ start: 'card', account: 'guest', real: guestReal });
+    const first = app.renderVals().card;
+    expect(first).toMatchObject({ on: true, fan: true, face: false, layout: 'fan' });
+    expect(first.backs).toHaveLength(3);
+    app.setState({ card: 2 });
+    const face = app.renderVals().card;
+    expect(face).toMatchObject({ fan: false, face: true, layout: 'face' });
+    face.openProof();
+    expect(app.renderVals().card.proofOpen).toBe(true);
+    expect(app.renderVals().card.proof.hash).toMatch(/^[a-f0-9]{64}$/i);
+
+    const [[, , nodes]] = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'lib/canvasApp/template.json'), 'utf8'));
+    const overlay = nodes.find((node: any) => node[1]?.value === '{{ card.on }}')[2][0];
+    const declaration = JSON.stringify(overlay);
+    expect(overlay[1]['data-layout']).toBe('{{ card.layout }}');
+    expect(declaration).toContain('"class":"nb-day-card-reading"');
+    expect(declaration).toContain('"onClick":"{{ card.openProof }}"');
+  });
+
+  test('home Rune tile uses the plain draw instruction while Rune proof remains unchanged', () => {
+    const Component = loadCanvasComponent();
+    const app = new Component({ start: 'today', account: 'guest', real: guestReal, vr: 'navN4', homeNov: 'true' });
+    expect(app.renderVals().t.runeTileSub).toBe('Выбери 1 из 3 камней');
+    app.renderVals().dayRune.open();
+    const rune = app.renderVals().runeCard;
+    expect(rune.fan).toBe(true);
+    expect(rune.proof.hash).toMatch(/^[a-f0-9]{64}$/i);
+  });
+});
