@@ -24,7 +24,7 @@ function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] 
   useEffect(() => {
     const element = ref.current;
     if (!element || typeof ResizeObserver !== 'function') return;
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(260, Math.round(entry.contentRect.width))));
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(160, Math.round(entry.contentRect.width))));
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
@@ -38,91 +38,118 @@ function roundedTop(x: number, base: number, w: number, h: number): string {
 }
 
 /** Daily columns for one measure, with a tooltip and an optional table. */
-export function DailyBars({ points, unit, format = fmt, label, average = false }: {
-  points: Array<{ day: string; value: number }>; unit: string; format?: (v: number) => string; label: string;
+export function DailyBars({ points, unit, format = fmt, label, average = false, periodIsPartial = false, initialDisplay }: {
+  points: Array<{ day: string; value: number | null }>; unit: string; format?: (v: number) => string; label: string;
+  periodIsPartial?: boolean; initialDisplay?: 'line' | 'bars' | 'table';
   /** People per day cannot be summed (the same person comes on many days): show the daily average. */
   average?: boolean;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
-  const [table, setTable] = useState(false);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [display, setDisplay] = useState<'line' | 'bars' | 'table' | null>(initialDisplay ?? null);
+  const mode = display ?? (points.length > 30 ? 'line' : 'bars');
+  const firstDay = points[0]?.day;
+  const lastDay = points.at(-1)?.day;
+  useEffect(() => { setHover(null); setSelected(null); }, [firstDay, lastDay]);
   const height = 220;
-  const left = 40;
+  const maxData = Math.max(0, ...points.flatMap((p) => p.value == null ? [] : [p.value]));
+  const left = Math.min(82, Math.max(34, format(niceMax(maxData)).length * 7 + 10));
   const bottom = 26;
   const top = 12;
   const plotW = width - left - 8;
   const plotH = height - top - bottom;
-  const max = niceMax(Math.max(0, ...points.map((p) => p.value)));
+  const max = niceMax(maxData);
   const step = plotW / Math.max(1, points.length);
-  const barW = Math.max(3, Math.min(28, step - 2));
+  const barW = Math.min(28, step * 0.72);
   const y = (value: number) => top + plotH - (value / max) * plotH;
   const labelEvery = Math.max(1, Math.ceil(points.length / Math.max(2, Math.floor(plotW / 64))));
-  const total = points.reduce((sum, p) => sum + p.value, 0);
-  const active = hover == null ? null : points[hover];
+  const covered = points.filter(p => p.value != null).length;
+  const total = points.reduce((sum, p) => sum + (p.value ?? 0), 0);
+  const activeIndex = hover ?? selected;
+  const active = activeIndex == null ? null : points[activeIndex];
+  const xFor = (index: number) => left + (index + 0.5) * step;
+  const line = points.map((point, index) => point.value == null ? '' : `${index === 0 || points[index - 1].value == null ? 'M' : 'L'}${xFor(index)},${y(point.value)}`).join(' ');
+  if (!points.length || !covered) return <p className="adm-muted">За этот период данных нет.</p>;
 
   return (
     <div className="adm-chart" ref={ref}>
       <div className="adm-chart-summary">
-        <span>{active ? `${dayLabel(active.day, true)}: ` : average ? `В среднем за день, ${points.length} дн.: ` : `Всего за ${points.length} дн.: `}</span>
-        <strong>{format(active ? active.value : average ? total / Math.max(1, points.length) : total)}</strong> <span>{unit}</span>
+        <span>{active ? `${dayLabel(active.day, true)}: ` : average ? `Среднее за дни с данными (${covered}): ` : `Всего за дни с данными (${covered}): `}</span>
+        <strong>{active ? (active.value == null ? 'Нет данных' : format(active.value)) : format(average ? total / covered : total)}</strong> {active?.value !== null ? <span>{unit}</span> : null}
       </div>
-      {table ? (
+      {periodIsPartial || covered < points.length ? <p className="adm-chart-footnote">{periodIsPartial ? 'Текущий день ещё не закончился. ' : ''}{covered < points.length ? 'Пробелы означают, что источник не прислал данных, а не ноль.' : ''}</p> : null}
+      <div className="adm-chips" role="group" aria-label="Вид графика">
+        <button type="button" aria-pressed={mode === 'line'} onClick={() => setDisplay('line')}>Линия</button>
+        <button type="button" aria-pressed={mode === 'bars'} onClick={() => setDisplay('bars')}>Столбики</button>
+        <button type="button" aria-pressed={mode === 'table'} onClick={() => setDisplay('table')}>Таблица</button>
+      </div>
+      {mode === 'table' ? (
         <div className="adm-table-wrap"><table className="adm-table">
-          <thead><tr><th>День</th><th className="num">{label}</th></tr></thead>
-          <tbody>{[...points].reverse().map((p) => <tr key={p.day}><td>{dayLabel(p.day, true)}</td><td className="num">{format(p.value)}</td></tr>)}</tbody>
+          <caption className="sr-only">{label} по дням</caption><thead><tr><th scope="col">День</th><th scope="col" className="num">{label}</th></tr></thead>
+          <tbody>{[...points].reverse().map((p) => <tr key={p.day}><td>{dayLabel(p.day, true)}</td><td className="num">{p.value == null ? 'Нет данных' : format(p.value)}</td></tr>)}</tbody>
         </table></div>
       ) : (
-        <svg width={width} height={height} role="img" aria-label={`${label} по дням`} onMouseLeave={() => setHover(null)}>
+        <svg width={width} height={height} role="img" aria-label={`${label} по дням, ${unit || 'рубли'}`} onMouseLeave={() => setHover(null)}>
           {[0, 0.5, 1].map((part) => (
             <g key={part}>
               <line x1={left} x2={width - 8} y1={y(max * part)} y2={y(max * part)} className={part === 0 ? 'adm-axis' : 'adm-grid'} />
               <text x={left - 8} y={y(max * part) + 4} textAnchor="end" className="adm-tick">{format(max * part)}</text>
             </g>
           ))}
+          {mode === 'line' ? <path d={line} fill="none" stroke="#2267a7" strokeWidth="2" /> : null}
+          {mode === 'line' && active && activeIndex != null && active.value != null ? <circle cx={xFor(activeIndex)} cy={y(active.value)} r="4" fill="#2267a7" /> : null}
           {points.map((p, i) => {
             const x = left + i * step + (step - barW) / 2;
-            const h = Math.max(p.value > 0 ? 2 : 0, top + plotH - y(p.value));
+            const h = p.value == null ? 0 : Math.max(p.value > 0 ? 2 : 0, top + plotH - y(p.value));
+            const isolated = points[i-1]?.value == null && points[i+1]?.value == null;
+            const displayLabel = i === points.length - 1 || (i % labelEvery === 0 && i < points.length - Math.max(1,Math.floor(labelEvery/2)));
             return (
               <g key={p.day}>
-                {p.value > 0 ? (
-                  <path className={`adm-bar ${hover === i ? 'is-active' : ''}`} d={roundedTop(x, top + plotH, barW, h)} />
+                {mode === 'line' && isolated && p.value != null ? <circle cx={xFor(i)} cy={y(p.value)} r="3" fill="#2267a7" /> : null}
+                {mode === 'bars' && p.value != null && p.value > 0 ? (
+                  <path className={`adm-bar ${activeIndex === i ? 'is-active' : ''}`} d={roundedTop(x, top + plotH, barW, h)} />
                 ) : null}
-                {i % labelEvery === 0 || i === points.length - 1
+                {displayLabel
                   ? <text x={x + barW / 2} y={height - 8} textAnchor="middle" className="adm-tick">{dayLabel(p.day)}</text> : null}
                 <rect x={left + i * step} y={top} width={step} height={plotH} fill="transparent"
-                  onMouseEnter={() => setHover(i)} onClick={() => setHover(i)} />
+                  onMouseEnter={() => setHover(i)} onClick={() => setSelected(i)} />
               </g>
             );
           })}
         </svg>
       )}
-      <button type="button" className="adm-link" onClick={() => setTable((v) => !v)}>{table ? 'Показать графиком' : 'Показать таблицей'}</button>
+      {mode !== 'table' && points.length > 1 ? <div className="adm-chips" role="group" aria-label="День на графике">
+        <button type="button" disabled={selected === 0} onClick={() => setSelected(i => i == null ? points.length-1 : Math.max(0,i-1))}>Предыдущий день</button>
+        <button type="button" disabled={selected === points.length-1} onClick={() => setSelected(i => i == null ? 0 : Math.min(points.length-1,i+1))}>Следующий день</button>
+        {selected != null && <button type="button" onClick={() => setSelected(null)}>Показать итог</button>}
+      </div> : null}
     </div>
   );
 }
 
-/** Steps of a path: how many people reached each step and how many were lost before it. */
-export function Funnel({ steps }: { steps: Array<{ key: string; label: string; hint?: string; count: number }> }) {
-  const first = steps[0]?.count || 0;
-  if (!first) return <p className="adm-muted">В этом периоде новых людей не было.</p>;
-  return (
-    <ol className="adm-funnel">
-      {steps.map((step, index) => {
-        const previous = index > 0 ? steps[index - 1].count : step.count;
-        const lost = Math.max(0, previous - step.count);
-        return (
-          <li key={step.key}>
-            <div className="adm-funnel-row">
-              <span className="adm-funnel-label">{step.label}{step.hint ? <small>{step.hint}</small> : null}</span>
-              <span className="adm-funnel-value"><strong>{fmt(step.count)}</strong> <small>{share(step.count, first)}</small></span>
-            </div>
-            <div className="adm-funnel-track"><span style={{ width: `${step.count ? Math.max(1, (step.count / first) * 100) : 0}%` }} /></div>
-            {index > 0 && lost > 0 ? <p className="adm-funnel-lost">потеряли {fmt(lost)} ({share(lost, previous)} от прошлого шага)</p> : null}
-          </li>
-        );
-      })}
-    </ol>
-  );
+/** Horizontal composition. Independent stages cannot prove ordered conversion or loss. */
+export function Funnel({ steps, denominator, unit='Аккаунтов' }: {unit?:string; steps: Array<{ key: string; label: string; hint?: string; count: number; eligible?: number }>; denominator?: number }) {
+  const [table,setTable] = useState(false);
+  if (!steps.length || !steps.some(step => step.count > 0)) return <p className="adm-muted">За этот период событий нет.</p>;
+  const max = Math.max(1,...steps.map(step=>step.count));
+  const ratio = (step: typeof steps[number]) => step.eligible === 0 ? 'ещё нет закрытых суток' : share(step.count,step.eligible ?? denominator ?? 0);
+  return <div className="adm-chart">
+    <div className="adm-chips" role="group" aria-label="Вид распределения">
+      <button type="button" aria-pressed={!table} onClick={()=>setTable(false)}>Горизонтальные полосы</button>
+      <button type="button" aria-pressed={table} onClick={()=>setTable(true)}>Таблица этапов</button>
+    </div>
+    {table ? <div className="adm-table-wrap"><table className="adm-table">
+      <caption className="sr-only">{unit} на каждом этапе</caption>
+      <thead><tr><th scope="col">Этап</th><th scope="col" className="num">{unit}</th>{denominator ? <th scope="col" className="num">Доля группы</th> : null}</tr></thead>
+      <tbody>{steps.map(step=><tr key={step.key}><th scope="row">{step.label}</th><td className="num">{fmt(step.count)}</td>{denominator ? <td className="num">{ratio(step)}</td> : null}</tr>)}</tbody>
+    </table></div> :
+      <ol className="adm-funnel">{steps.map(step=><li key={step.key}>
+        <div className="adm-funnel-row"><span className="adm-funnel-label">{step.label}{step.hint ? <small>{step.hint}</small> : null}</span>
+          <span className="adm-funnel-value"><strong>{fmt(step.count)}</strong>{denominator ? <small>{ratio(step)}</small> : null}</span></div>
+        <div className="adm-funnel-track" aria-hidden="true"><span style={{width:step.count ? (Math.max(1,step.count/max*100) + '%') : '0%'}} /></div>
+      </li>)}</ol>}
+  </div>;
 }
 
 /** Day-N retention as columns with the share written on each. */

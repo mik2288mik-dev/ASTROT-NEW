@@ -38,6 +38,9 @@ import { buyOneTimeProduct, canBuyOneTimeProducts, redeemPlusCode, refreshPurcha
 import { openRuStoreSubscriptionManagement, restoreRuStorePurchases } from '../../services/rustorePayService';
 import { requestStoreReviewNow } from '../../services/rustoreReview';
 import { useAndroidUpdateGate } from '../../services/useAndroidUpdateGate';
+import { useAppTelemetry, useTelemetrySection } from '../../services/useAppTelemetry';
+import { captureAppTrace } from '../../services/appTelemetryClient';
+import { canvasCheckoutEvent, canvasTraceView, type CanvasTraceSnapshot, type CanvasTraceView } from '../../lib/canvasApp/telemetry';
 import { reportClientError } from '../../services/clientErrorReport';
 import { buildCalculationProof } from '../../lib/natalCalculationProof';
 import { hasEsoAccess } from '../../lib/oneTimeProducts';
@@ -200,7 +203,17 @@ async function loadReading({ profile, chart }: LoadedAccount): Promise<NatalUnif
  * cannot touch it and it renders exactly as on the canvas.
  * Sign-in, payment, logout and account deletion are handed to the old screens.
  */
+function CanvasTrace({ account, view }: { account: string | null; view: CanvasTraceView }) {
+  useAppTelemetry(account, view.screen, true, false);
+  useTelemetrySection(view.screen,view.detail);
+  useEffect(() => {
+    if (view.screen === 'paywall') captureAppTrace('product_event', {event_name:'paywall_view',label:'Открыт экран Premium',source:'canvas'}, 'paywall');
+  }, [view.screen,view.detail]);
+  return null;
+}
+
 export default function CanvasApp() {
+  const [canvasTrace, setCanvasTrace] = useState<{account:string|null;view:CanvasTraceView}|null>(null);
   const host = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<CanvasInstance | null>(null);
   const androidUpdate = useAndroidUpdateGate();
@@ -440,6 +453,17 @@ export default function CanvasApp() {
     window.addEventListener('resize', onResize);
 
     const params = new URLSearchParams(window.location.search);
+    // Preview URLs and dev runs must never produce live observations.
+    const traceEnabled = process.env.NODE_ENV === 'production' && window.location.pathname === '/'
+      && !['preview','feedPreview','promoPreview','start','popup','asOf','sample','account'].some(key=>params.has(key));
+    const updateTrace = (accountId: string | null | undefined, snap: CanvasTraceSnapshot) => {
+      if (!traceEnabled || cancelled) return;
+      const view=canvasTraceView(snap);
+      if(!view) return;
+      const account=accountId ?? null;
+      setCanvasTrace(previous=>previous?.account===account && previous.view.screen===view.screen && previous.view.detail===view.detail ? previous : {account,view});
+    };
+    updateTrace(null,{screen:'splash'});
     // The canvas splash holds the screen while the account loads.
     root = createRoot(mount);
     root.render(<CanvasRoot key="loading" start="splash" hold />);
@@ -513,7 +537,10 @@ export default function CanvasApp() {
       const product = kind === 'gift' ? GIFT_BY_LABEL.find(([pattern]) => pattern.test(label))?.[1] : ONE_TIME_BY_KIND[kind];
       if (!canBuyOneTimeProducts() || (!planLabel && !product)) { handoff('pay'); return; }
       if (planLabel) {
-        const result = await requestRuStorePayment(profile, planLabel);
+        const result = await requestRuStorePayment(profile, planLabel, traceEnabled ? (phase) => {
+          if (!cancelled && String(currentProfile?.id) === String(profile.id))
+            captureAppTrace('product_event',canvasCheckoutEvent(phase),'paywall');
+        } : undefined);
         if (result.status === 'completed') {
           try { window.localStorage.setItem('nebo_premium_1rub_redeemed_v1', '1'); } catch {}
           app.setState({ account: 'plus', owned: true, introRedeemed: true });
@@ -781,6 +808,7 @@ export default function CanvasApp() {
       root?.render(
         <CanvasRoot
           key={`access-${startScreen}`}
+          onTelemetryView={(snap: CanvasTraceSnapshot) => updateTrace(profile?.id==null ? null : String(profile.id),snap)}
           ref={(app: CanvasInstance | null) => {
             instance.current = app;
             if (app && !(app as unknown as { accessReady?: boolean }).accessReady) {
@@ -895,6 +923,7 @@ export default function CanvasApp() {
       renderBrowseNow = () => root?.render(
         <CanvasErrorBoundary>
           <CanvasRoot
+            onTelemetryView={(snap: CanvasTraceSnapshot) => updateTrace(activeProfile?.id==null ? null : String(activeProfile.id),snap)}
             key="browse"
             ref={attachCanvas}
             resolveApiUrl={apiUrl}
@@ -1483,6 +1512,7 @@ export default function CanvasApp() {
         <CanvasErrorBoundary>
         <CanvasRoot
           key="app"
+          onTelemetryView={real ? (snap: CanvasTraceSnapshot) => updateTrace(loaded?.profile.id==null ? null : String(loaded.profile.id),snap) : undefined}
           ref={attachCanvas}
           resolveApiUrl={apiUrl}
           signIn={real ? ((method: 'yandex' | 'vk' | 'email' | 'auth', app?: CanvasInstance) => {
@@ -1727,6 +1757,7 @@ export default function CanvasApp() {
   return (
     <>
       <div ref={host} />
+      {canvasTrace && <CanvasTrace account={canvasTrace.account} view={feedOpen ? {screen:'dashboard',detail:'feed'} : freeTableOpen ? {screen:'tarot',detail:'table'} : canvasTrace.view} />}
       <WinterAtmosphere active={winterMode} />
       <NeboFeedSheet
         open={feedOpen}

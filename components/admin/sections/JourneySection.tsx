@@ -36,24 +36,24 @@ export function JourneySection({ range, source, onOpenPerson }: { range: AdminRa
   return (
     <div className="adm-stack" aria-busy={busy}>
       {error ? <ErrorBox error={error} onRetry={reload} /> : null}
-      <p className="adm-period-note">{data.range.label}. Считаются люди, которые впервые открыли приложение в этот период.</p>
+      <p className="adm-period-note">{data.range.label}. К каждому блоку относится своя подпись источника и периода.</p>
 
-      <Card title="Путь от первого запуска до оплаты" hint="Сколько людей дошли до каждого шага и сколько потерялись по дороге">
-        <Funnel steps={funnel} />
+      <Card title="Что сделали новые аккаунты" hint="Аккаунты созданы в выбранном периоде; действия учтены до его конца. Это независимые этапы, не строгая цепочка.">
+        <Funnel steps={funnel} denominator={funnel[0]?.count} />
       </Card>
 
-      <Card title="Откуда открывают экран оплаты" hint="Место в приложении, где человек нажал на Premium, и сколько из них оплатили">
+      <Card title="Откуда открывают экран оплаты" hint="Где показали Premium и сколько потом оплатили до конца того же периода. Один покупатель может попасть в несколько строк.">
         <BarList items={data.paywallPlaces} empty="В этом периоде экран оплаты не открывали." />
       </Card>
 
-      <Card title="Первое знакомство" hint="Экраны, которые человек видит сразу после установки">
+      <Card title="Первое знакомство" hint="Только попытки с полученными событиями онбординга. Незавершённая попытка не означает, что человек уже ушёл.">
         {onboarding.attempts ? (
           <>
-            <p className="adm-muted">Начали {onboarding.attempts}, дошли до конца {onboarding.finished} ({share(onboarding.finished, onboarding.attempts)}).
-              {worst && worst.leftHere ? ` Чаще всего уходят на шаге «${worst.label}».` : ''}</p>
+            <p className="adm-muted">Зафиксировано попыток: {onboarding.attempts}. Дошли до конца {onboarding.finished} ({share(onboarding.finished, onboarding.attempts)}).
+              {worst && worst.leftHere ? ` Чаще всего последним видели шаг «${worst.label}».` : ''}</p>
             <div className="adm-table-wrap">
               <table className="adm-table">
-                <thead><tr><th>Шаг</th><th className="num">Дошли</th><th className="num">Ушли на этом шаге</th><th className="num">Сколько смотрят</th></tr></thead>
+                <thead><tr><th>Шаг</th><th className="num">Дошли</th><th className="num">Последний видимый шаг</th><th className="num">Сколько смотрят</th></tr></thead>
                 <tbody>
                   {onboarding.steps.map((step) => (
                     <tr key={step.step}>
@@ -67,7 +67,7 @@ export function JourneySection({ range, source, onOpenPerson }: { range: AdminRa
               </table>
             </div>
           </>
-        ) : <Empty text="Подробные шаги знакомства появятся, когда люди поставят новую версию приложения." />}
+        ) : <Empty text="За этот период не получено событий онбординга." />}
       </Card>
 
       <Card title="Сколько ждут" hint="«Обычно» это половина случаев быстрее, половина дольше. «Долго» это самые медленные 10%.">
@@ -76,7 +76,7 @@ export function JourneySection({ range, source, onOpenPerson }: { range: AdminRa
         <h3 className="adm-subhead">Ответы ИИ</h3>
         <WaitTable rows={waits.ai} empty="Запросов к ИИ в этом периоде не было (или сервер ещё не записывает их, обнови сервер)." />
         <h3 className="adm-subhead">Загрузки на телефоне</h3>
-        <WaitTable rows={waits.screens} empty="Появится, когда люди поставят новую версию приложения." />
+        <WaitTable rows={waits.screens} empty="В периоде нет полученных данных с устройств." />
       </Card>
 
       <Card title="Что читают" hint="Блоки на экранах: сколько людей их видели и сколько секунд обычно на них смотрят">
@@ -116,7 +116,7 @@ export function JourneySection({ range, source, onOpenPerson }: { range: AdminRa
               </li>
             ))}
           </ul>
-        ) : <Empty text="Таких нет, все новые получили карту." />}
+        ) : <Empty text="Не найдено людей, подходящих под эту выборку." />}
       </Card>
     </div>
   );

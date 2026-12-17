@@ -11,43 +11,52 @@ import { aiScenarioLabel } from '../aiScenarioLabels';
 type Queryable = Pick<PoolClient, 'query'>;
 const n = (value: unknown) => Number(value || 0);
 
-export type FunnelStep = { key: string; label: string; hint: string; count: number };
+export type FunnelStep = { key: string; label: string; hint: string; count: number; eligible?: number };
 
-/**
- * People who first launched in the period, followed through the product.
- * Each step counts people who reached it at any time after their first launch.
- */
+/** Independent outcomes of the new-account cohort, observed only before the report closes. */
 export async function collectProductFunnel(period: Period, db: Queryable = getPool()): Promise<FunnelStep[]> {
   const result = await db.query(
-    `WITH fresh AS (SELECT u.id, u.created_at, u.birth_date, u.is_guest FROM users u
-                    WHERE u.created_at >= $1::timestamptz AND u.created_at < $2::timestamptz),
-     ev AS (SELECT e.user_id, e.event_type, e.occurred_at FROM user_app_events e JOIN fresh f ON f.id = e.user_id)
+    `WITH fresh AS (
+       SELECT u.id,u.created_at,(u.created_at AT TIME ZONE 'Europe/Moscow')::date AS d0
+       FROM users u WHERE u.created_at >= $1::timestamptz AND u.created_at < $2::timestamptz
+     ), ev AS (
+       SELECT e.user_id,e.event_type,e.occurred_at FROM user_app_events e JOIN fresh f ON f.id=e.user_id
+       WHERE e.occurred_at >= f.created_at AT TIME ZONE 'UTC' AND e.occurred_at < $2::timestamptz AT TIME ZONE 'UTC'
+     ), charts AS (
+       SELECT DISTINCT c.user_id FROM natal_charts c JOIN fresh f ON f.id=c.user_id
+       WHERE c.created_at >= f.created_at AT TIME ZONE 'UTC' AND c.created_at < $2::timestamptz AT TIME ZONE 'UTC'
+     ), following_day_closed AS (
+       SELECT id,d0 FROM fresh WHERE ((d0+2)::timestamp AT TIME ZONE 'Europe/Moscow') <= $2::timestamptz
+     )
      SELECT
        (SELECT COUNT(*) FROM fresh)::int AS launched,
-       (SELECT COUNT(*) FROM fresh f WHERE f.birth_date IS NOT NULL
-          OR EXISTS (SELECT 1 FROM natal_charts c WHERE c.user_id = f.id))::int AS birth_data,
-       (SELECT COUNT(*) FROM fresh f WHERE EXISTS (SELECT 1 FROM natal_charts c WHERE c.user_id = f.id))::int AS chart,
-       (SELECT COUNT(DISTINCT user_id) FROM ev WHERE event_type IN ('first_value_viewed', 'first_result_ready'))::int AS first_value,
-       (SELECT COUNT(*) FROM fresh f WHERE f.is_guest IS NOT TRUE)::int AS registered,
-       (SELECT COUNT(*) FROM fresh f WHERE EXISTS (SELECT 1 FROM user_app_events e WHERE e.user_id = f.id
-          AND e.occurred_at >= (f.created_at + INTERVAL '1 day') AT TIME ZONE 'UTC'))::int AS returned,
+       (SELECT COUNT(*) FROM fresh f WHERE EXISTS (SELECT 1 FROM charts c WHERE c.user_id=f.id)
+          OR EXISTS (SELECT 1 FROM ev e WHERE e.user_id=f.id AND e.event_type IN ('birth_data_completed','natal_chart_generated')))::int AS birth_data,
+       (SELECT COUNT(*) FROM charts)::int AS chart,
+       (SELECT COUNT(DISTINCT user_id) FROM ev WHERE event_type IN ('first_value_viewed','first_result_ready'))::int AS first_value,
+       (SELECT COUNT(*) FROM fresh f WHERE EXISTS (SELECT 1 FROM account_identities i WHERE i.user_id=f.id
+          AND i.created_at >= f.created_at AT TIME ZONE 'UTC' AND i.created_at < $2::timestamptz AT TIME ZONE 'UTC'))::int AS registered,
+       (SELECT COUNT(*) FROM following_day_closed)::int AS returned_eligible,
+       (SELECT COUNT(*) FROM following_day_closed f WHERE EXISTS (SELECT 1 FROM ev e WHERE e.user_id=f.id
+          AND ((e.occurred_at AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Moscow')::date = f.d0+1))::int AS returned,
        (SELECT COUNT(DISTINCT user_id) FROM ev WHERE event_type = ANY($3::text[]))::int AS paywall,
        (SELECT COUNT(DISTINCT user_id) FROM ev WHERE event_type = ANY($4::text[]))::int AS checkout,
-       (SELECT COUNT(DISTINCT o.user_id) FROM nebo_ops_outbox o JOIN fresh f ON f.id = o.user_id
-          WHERE o.event_type = 'payment_confirmed' AND COALESCE(o.payload_json->>'sandbox', 'false') <> 'true')::int AS paid`,
+       (SELECT COUNT(DISTINCT o.user_id) FROM nebo_ops_outbox o JOIN fresh f ON f.id=o.user_id
+          WHERE o.event_type='payment_confirmed' AND COALESCE(o.payload_json->>'sandbox','false')<>'true'
+            AND o.occurred_at >= f.created_at AND o.occurred_at < $2::timestamptz)::int AS paid`,
     [period.start.toISOString(), period.end.toISOString(), PAYWALL_EVENTS, CHECKOUT_EVENTS],
   );
   const r = result.rows[0] || {};
   return [
-    { key: 'launched', label: 'Первый запуск', hint: 'Открыли приложение или сайт впервые', count: n(r.launched) },
-    { key: 'birth_data', label: 'Ввели данные рождения', hint: 'Дата рождения сохранена', count: n(r.birth_data) },
-    { key: 'chart', label: 'Получили натальную карту', hint: 'Карта посчитана и сохранена', count: n(r.chart) },
-    { key: 'first_value', label: 'Увидели первый результат', hint: 'Открыли свой разбор или прогноз', count: n(r.first_value) },
-    { key: 'registered', label: 'Зарегистрировались', hint: 'Вошли через VK, Яндекс, почту или Telegram', count: n(r.registered) },
-    { key: 'returned', label: 'Вернулись на следующий день', hint: 'Зашли снова через сутки и позже', count: n(r.returned) },
-    { key: 'paywall', label: 'Открыли экран оплаты', hint: 'Увидели предложение Premium', count: n(r.paywall) },
-    { key: 'checkout', label: 'Начали оплату', hint: 'Выбрали тариф и нажали оплатить', count: n(r.checkout) },
-    { key: 'paid', label: 'Оплатили', hint: 'Оплата подтверждена RuStore', count: n(r.paid) },
+    { key:'launched',label:'Создали аккаунт',hint:'Включая гостей; не установки',count:n(r.launched) },
+    { key:'birth_data',label:'Указали данные рождения',hint:'Есть событие или сохранённая карта',count:n(r.birth_data) },
+    { key:'chart',label:'Получили натальную карту',hint:'Карта создана после аккаунта до конца периода',count:n(r.chart) },
+    { key:'first_value',label:'Получили первый результат',hint:'Есть соответствующее событие',count:n(r.first_value) },
+    { key:'registered',label:'Зарегистрировались',hint:'Привязали подтверждённый способ входа до конца периода',count:n(r.registered) },
+    { key:'returned',label:'Активность на следующий день',hint:'События на следующий московский день; только закрытые сутки',count:n(r.returned),eligible:n(r.returned_eligible) },
+    { key:'paywall',label:'Увидели предложение Premium',hint:'По записанным событиям экрана оплаты',count:n(r.paywall) },
+    { key:'checkout',label:'Начали оплату',hint:'По событиям начала оплаты',count:n(r.checkout) },
+    { key:'paid',label:'Подтверждена оплата RuStore',hint:'По служебному событию Premium; без проверочных оплат',count:n(r.paid) },
   ];
 }
 
@@ -61,15 +70,16 @@ const PLACEMENT_LABELS: Record<string, string> = {
 export async function collectPaywallPlacements(period: Period, db: Queryable = getPool()): Promise<Array<{ label: string; count: number; note?: string }>> {
   const result = await db.query(
     `WITH views AS (
-       SELECT DISTINCT e.user_id, COALESCE(NULLIF(e.payload_json->>'placement', ''), e.section, 'unknown') AS placement
+       SELECT e.user_id, COALESCE(NULLIF(e.payload_json->>'placement', ''), e.section, 'unknown') AS placement, MIN(e.occurred_at) AS viewed_at
        FROM user_app_events e
        WHERE e.event_type = ANY($3::text[])
          AND e.occurred_at >= $1::timestamptz AT TIME ZONE 'UTC' AND e.occurred_at < $2::timestamptz AT TIME ZONE 'UTC'
+         AND e.user_id IS NOT NULL GROUP BY 1,2
      )
      SELECT placement, COUNT(*)::int AS people,
             COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM nebo_ops_outbox o WHERE o.user_id = v.user_id
-              AND o.event_type = 'payment_confirmed' AND o.occurred_at >= $1::timestamptz
-              AND COALESCE(o.payload_json->>'sandbox', 'false') <> 'true'))::int AS paid
+              AND o.event_type = 'payment_confirmed' AND o.occurred_at >= v.viewed_at AT TIME ZONE 'UTC'
+              AND o.occurred_at < $2::timestamptz AND COALESCE(o.payload_json->>'sandbox', 'false') <> 'true'))::int AS paid
      FROM views v GROUP BY 1 ORDER BY people DESC LIMIT 12`,
     [period.start.toISOString(), period.end.toISOString(), PAYWALL_EVENTS],
   );

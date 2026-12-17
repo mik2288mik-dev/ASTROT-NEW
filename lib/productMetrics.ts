@@ -9,9 +9,7 @@ import { getPremiumPlan } from './premiumPricing';
  * numbers everywhere. Days are Moscow days.
  *
  * Definitions (also shown to the owner, see METRIC_GLOSSARY):
- * - first launch: a new account. The app creates one on its very first start
- *   (a guest), the website and the Telegram version on the first visit. An
- *   install in RuStore that is never opened is not visible here;
+ * - firstLaunches: legacy API field, counts new accounts (including guests), not first launches or installs;
  * - registration: the first sign-in with VK ID, Яндекс, email, Google or Telegram;
  * - active («заходили»): any trace of a person in the app in the period;
  * - payment: a confirmed paid RuStore period (the first one or a renewal),
@@ -26,21 +24,21 @@ export type Count = { label: string; count: number };
 const TZ = 'Europe/Moscow';
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const PAYWALL_EVENTS = ['paywall_view', 'paywall_viewed', 'paywall_impression'];
-export const CHECKOUT_EVENTS = ['checkout_start', 'plan_selected'];
+export const CHECKOUT_EVENTS = ['checkout_start', 'checkout_started'];
 const FIRST_VALUE_EVENTS = ['first_value_viewed', 'first_result_ready'];
 const SYSTEM_EVENT_SOURCES = ['rustore_callback', 'entitlement_expiry'];
 
 export const METRIC_GLOSSARY: Record<string, string> = {
-  firstLaunches: 'Первые запуски: новые люди. Приложение создаёт аккаунт при самом первом открытии, сайт и Telegram при первом заходе. Скачал в RuStore, но не открыл: сюда не попадает, это видно только в консоли RuStore.',
+  firstLaunches: 'Созданные аккаунты, включая гостевые. Это не число установок или первых запусков. Установки учитывает магазин.',
   registrations: 'Регистрации: первый вход через VK ID, Яндекс, почту, Google или Telegram.',
-  active: 'Заходили: люди, которые открывали приложение в этот период хотя бы раз.',
+  active: 'Разные аккаунты, у которых есть событие активности или отметка сессии. Один человек с несколькими аккаунтами может войти в счёт несколько раз.',
   dau: 'За день: сколько разных людей заходило сегодня.',
   wau: 'За неделю: сколько разных людей заходило за последние 7 дней.',
   mau: 'За месяц: сколько разных людей заходило за последние 30 дней.',
   payments: 'Оплаты: оплаченные периоды Premium в RuStore, и первые покупки, и продления. Тестовые оплаты не считаются.',
-  revenue: 'Выручка: сумма оплат по цене тарифа, до комиссии RuStore и налогов.',
+  revenue: 'Оценка подтверждённых периодов Premium по цене из справочника. Это не сумма из чеков или выплата RuStore.',
   activation: 'Активация за 24 часа: доля новых людей, которые за первые сутки получили натальную карту или первый результат.',
-  retention: 'Удержание, день N: доля людей, которые снова зашли ровно на N-й день после первого запуска.',
+  retention: 'Доля аккаунтов с активностью ровно на N-й московский день после создания аккаунта. Незавершённый N-й день не учитывается.',
   paywall: 'Экран оплаты: сколько людей открыли предложение Premium, сколько начали оплату и сколько оплатили.',
 };
 
@@ -132,6 +130,7 @@ export type Metrics = {
   firstPayments: number;
   renewals: number;
   revenueRub: number;
+  unpricedPeriods?: number;
   paymentsByPlan: Count[];
   trials: number;
   cancellations: number;
@@ -141,6 +140,8 @@ export type Metrics = {
   paywallViewers: number;
   checkoutStarted: number;
   buyers: number;
+  checkoutFailedAccounts?: number;
+  checkoutCancelledAccounts?: number;
   activation: { cohort: number; activated: number };
   supportTickets: number;
   errors: number;
@@ -166,7 +167,7 @@ const SOURCE_SQL = `COALESCE(
   CASE WHEN ak.source IS NOT NULL THEN CONCAT_WS(' · ', INITCAP(ak.source), ak.campaign_key) END,
   CASE (SELECT o.payload_json->>'distributionChannel' FROM nebo_ops_outbox o
           WHERE o.user_id = u.id AND o.payload_json ? 'distributionChannel' ORDER BY o.occurred_at LIMIT 1)
-    WHEN 'rustore' THEN 'RuStore, сам нашёл' WHEN 'google_play' THEN 'Google Play' WHEN 'development' THEN 'Тестовая сборка' ELSE NULL END,
+    WHEN 'rustore' THEN 'RuStore, канал сборки' WHEN 'google_play' THEN 'Google Play' WHEN 'development' THEN 'Тестовая сборка' ELSE NULL END,
   CASE WHEN u.platform = 'native' THEN 'Приложение, источник не известен'
        WHEN u.platform = 'telegram' OR u.auth_provider = 'telegram' THEN 'Telegram'
        ELSE 'Сайт' END
@@ -196,12 +197,16 @@ export async function collectMetrics(period: Period, db: Queryable = getPool()):
          (SELECT COUNT(DISTINCT e.user_id) FROM user_app_events e
             WHERE e.event_type = ANY($4::text[]) AND e.occurred_at >= $1::timestamptz AT TIME ZONE 'UTC'
               AND e.occurred_at < $2::timestamptz AT TIME ZONE 'UTC')::int AS checkout_started,
-         (SELECT COUNT(*) FROM fresh f WHERE f.created_at <= NOW() - INTERVAL '24 hours')::int AS activation_cohort,
-         (SELECT COUNT(*) FROM fresh f WHERE f.created_at <= NOW() - INTERVAL '24 hours' AND (
+         (SELECT COUNT(DISTINCT e.user_id) FROM user_app_events e WHERE e.event_type = 'purchase_failed'
+            AND e.occurred_at >= $1::timestamptz AT TIME ZONE 'UTC' AND e.occurred_at < $2::timestamptz AT TIME ZONE 'UTC')::int AS checkout_failed,
+         (SELECT COUNT(DISTINCT e.user_id) FROM user_app_events e WHERE e.event_type = 'purchase_cancelled'
+            AND e.occurred_at >= $1::timestamptz AT TIME ZONE 'UTC' AND e.occurred_at < $2::timestamptz AT TIME ZONE 'UTC')::int AS checkout_cancelled,
+         (SELECT COUNT(*) FROM fresh f WHERE f.created_at <= $2::timestamptz - INTERVAL '24 hours')::int AS activation_cohort,
+         (SELECT COUNT(*) FROM fresh f WHERE f.created_at <= $2::timestamptz - INTERVAL '24 hours' AND (
             EXISTS (SELECT 1 FROM natal_charts c WHERE c.user_id = f.id
-              AND c.created_at < (f.created_at + INTERVAL '24 hours') AT TIME ZONE 'UTC')
+              AND c.created_at >= f.created_at AT TIME ZONE 'UTC' AND c.created_at < (f.created_at + INTERVAL '24 hours') AT TIME ZONE 'UTC')
             OR EXISTS (SELECT 1 FROM user_app_events e WHERE e.user_id = f.id AND e.event_type = ANY($5::text[])
-              AND e.occurred_at < (f.created_at + INTERVAL '24 hours') AT TIME ZONE 'UTC')))::int AS activated,
+              AND e.occurred_at >= f.created_at AT TIME ZONE 'UTC' AND e.occurred_at < (f.created_at + INTERVAL '24 hours') AT TIME ZONE 'UTC')))::int AS activated,
          (SELECT COUNT(*) FROM support_tickets t
             WHERE t.created_at >= $1::timestamptz AT TIME ZONE 'UTC' AND t.created_at < $2::timestamptz AT TIME ZONE 'UTC')::int AS support_tickets,
          (SELECT COUNT(*) FROM nebo_ops_outbox o WHERE o.event_type IN ('ai_error', 'technical_error')
@@ -260,6 +265,7 @@ export async function collectMetrics(period: Period, db: Queryable = getPool()):
     firstPayments: paid.filter((row) => !row.renewal).reduce((sum, row) => sum + n(row.count), 0),
     renewals: paid.filter((row) => row.renewal).reduce((sum, row) => sum + n(row.count), 0),
     revenueRub: paid.reduce((sum, row) => sum + planPriceRub(row.product) * n(row.count), 0),
+    unpricedPeriods: paid.filter(row=>!getPremiumPlan(row.product)).reduce((sum,row)=>sum+n(row.count),0),
     paymentsByPlan: [...byPlan].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count),
     trials: n(m.trial_started),
     cancellations: n(m.subscription_cancelled),
@@ -269,6 +275,8 @@ export async function collectMetrics(period: Period, db: Queryable = getPool()):
     paywallViewers: n(p.paywall_viewers),
     checkoutStarted: n(p.checkout_started),
     buyers: n(m.buyers),
+    checkoutFailedAccounts: n(p.checkout_failed),
+    checkoutCancelledAccounts: n(p.checkout_cancelled),
     activation: { cohort: n(p.activation_cohort), activated: n(p.activated) },
     supportTickets: n(p.support_tickets),
     errors: n(p.errors),
@@ -329,12 +337,19 @@ export type DayPoint = {
   registrations: number;
   payments: number;
   revenueRub: number;
+  unpricedPeriods?: number;
 };
 
 /** One point per Moscow day, oldest first, ending with today. */
 export async function collectDailySeries(days: number, now = new Date(), db: Queryable = getPool()): Promise<DayPoint[]> {
   const count = Math.max(2, Math.min(90, Math.trunc(days)));
-  const from = moscowDaysBack(now, count - 1);
+  return collectDailySeriesForPeriod({ start: moscowDaysBack(now,count-1), end: now },db);
+}
+
+export async function collectDailySeriesForPeriod(period: Period, db: Queryable = getPool()): Promise<DayPoint[]> {
+  const {start:from,end} = period;
+  if (+end <= +from) return [];
+  const last = new Date(+end-1);
   const result = await db.query(
     `WITH ${ACTIVITY_SQL}, ${PAYMENTS_SQL},
      days AS (SELECT d::date AS day FROM generate_series($3::date, $4::date, INTERVAL '1 day') d),
@@ -343,10 +358,11 @@ export async function collectDailySeries(days: number, now = new Date(), db: Que
             (SELECT COUNT(DISTINCT user_id) FROM acts WHERE (at AT TIME ZONE '${TZ}')::date = days.day)::int AS active,
             (SELECT COUNT(*) FROM users u WHERE u.created_at >= $1::timestamptz AND u.created_at < $2::timestamptz
                AND (u.created_at AT TIME ZONE '${TZ}')::date = days.day)::int AS first_launches,
-            (SELECT COUNT(*) FROM first_identity fi WHERE ((fi.at AT TIME ZONE 'UTC') AT TIME ZONE '${TZ}')::date = days.day)::int AS registrations,
+            (SELECT COUNT(*) FROM first_identity fi WHERE fi.at >= $1::timestamptz AT TIME ZONE 'UTC' AND fi.at < $2::timestamptz AT TIME ZONE 'UTC'
+               AND ((fi.at AT TIME ZONE 'UTC') AT TIME ZONE '${TZ}')::date = days.day)::int AS registrations,
             (SELECT COALESCE(jsonb_agg(product), '[]'::jsonb) FROM pays WHERE (occurred_at AT TIME ZONE '${TZ}')::date = days.day) AS paid
      FROM days ORDER BY days.day`,
-    [from.toISOString(), now.toISOString(), moscowDay(from), moscowDay(now)],
+    [from.toISOString(), end.toISOString(), moscowDay(from), moscowDay(last)],
   );
   return result.rows.map((row) => {
     const paid = (Array.isArray(row.paid) ? row.paid : []) as string[];
@@ -357,6 +373,7 @@ export async function collectDailySeries(days: number, now = new Date(), db: Que
       registrations: n(row.registrations),
       payments: paid.length,
       revenueRub: paid.reduce((sum, product) => sum + planPriceRub(String(product)), 0),
+      unpricedPeriods: paid.filter(product=>!getPremiumPlan(String(product))).length,
     };
   });
 }

@@ -1246,3 +1246,20 @@ describe('CanvasApp real-account render smoke', () => {
     expect(calDump).not.toMatch(/идёт прямо|колюче|ровное|привычных дел|Напомнить/i);
   });
 });
+
+test('Canvas renders again without sending the same screen, publishes a changed tab and a real return',()=>{
+  const send=jest.fn();
+  const Component=loadCanvasComponent();
+  const inst=new Component({start:'today', onTelemetryView:send});
+  inst.publishTelemetryView();
+  inst.setState({notificationBanner:true});
+  inst.publishTelemetryView();
+  expect(send).toHaveBeenCalledTimes(1);
+  inst.setState({screen:'mine',seg:'tarot',navHub:null});
+  inst.publishTelemetryView();
+  expect(send.mock.calls[1][0]).toEqual(expect.objectContaining({screen:'mine',seg:'tarot'}));
+  inst.setState({screen:'today'});
+  inst.publishTelemetryView();
+  expect(send).toHaveBeenCalledTimes(3);
+  expect(Object.keys(send.mock.calls[2][0]).sort()).toEqual(['navHub','period','popup','screen','seg']);
+});

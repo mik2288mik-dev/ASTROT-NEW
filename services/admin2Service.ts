@@ -26,22 +26,26 @@ export type AdminMe = {
 };
 
 export type AdminSource = 'main' | 'telegram';
-export type AdminRangeKey = 'today' | 'yesterday' | '7d' | '30d' | 'month' | '90d';
+export type AdminRangeKey = 'today' | 'yesterday' | '7d' | '30d' | 'month' | '60d' | '90d';
 export type AdminCount = { label: string; count: number };
 export type AdminMetrics = {
   firstLaunches: number; firstLaunchesApp: number; registrations: number; registrationsByProvider: AdminCount[];
-  active: number; returning: number; payments: number; firstPayments: number; renewals: number; revenueRub: number;
+  active: number; returning: number; payments: number; firstPayments: number; renewals: number; revenueRub: number; unpricedPeriods?: number;
   paymentsByPlan: AdminCount[]; trials: number; cancellations: number; refunds: number; expired: number;
   stars: { payments: number; amount: number }; paywallViewers: number; checkoutStarted: number; buyers: number;
+  checkoutFailedAccounts?: number; checkoutCancelledAccounts?: number;
   activation: { cohort: number; activated: number }; supportTickets: number; errors: number; sources: AdminCount[];
   totalUsers: number; premiumActive: number;
 };
-export type AdminDayPoint = { day: string; active: number; firstLaunches: number; registrations: number; payments: number; revenueRub: number };
+export type AdminDayPoint = { day: string; active: number; firstLaunches: number; registrations: number; payments: number; revenueRub: number; unpricedPeriods?: number };
 export type AdminRetentionPoint = { day: number; cohort: number; returned: number };
 export type AdminVersionStats = { latest: string | null; versions: AdminCount[]; outdated: number; people: number };
 export type AdminHint = { tone: 'good' | 'warn' | 'bad'; title: string; text: string; section?: 'journey' | 'people' | 'money' | 'quality' };
 export type AdminOverview = {
   range: { key: AdminRangeKey; label: string; start: string; end: string };
+  previousRange?: {start:string;end:string};
+  observed?: import('../lib/admin/observedVisits').ObservedVisits;
+  canvasCheckout?: import('../lib/admin/observedVisits').CanvasCheckoutCoverage;
   metrics: AdminMetrics; previous: AdminMetrics; audience: { dau: number; wau: number; mau: number };
   retention: AdminRetentionPoint[]; series: AdminDayPoint[]; versions: AdminVersionStats; hints: AdminHint[];
   glossary: Record<string, string>;
@@ -49,7 +53,7 @@ export type AdminOverview = {
 export type AdminWaitRow = { key: string; label: string; count: number; failed: number; medianSeconds: number | null; p90Seconds: number | null };
 export type AdminJourney = {
   range: { key: AdminRangeKey; label: string };
-  funnel: Array<{ key: string; label: string; hint: string; count: number }>;
+  funnel: Array<{ key: string; label: string; hint: string; count: number; eligible?: number }>;
   onboarding: { attempts: number; finished: number; steps: Array<{ step: string; label: string; reached: number; leftHere: number; medianSeconds: number | null }> };
   waits: { server: AdminWaitRow[]; ai: AdminWaitRow[]; screens: AdminWaitRow[] };
   reading: { blocks: Array<{ screen: string; block: string; people: number; medianSeconds: number; focusSeconds: number }>; screens: Array<{ screen: string; people: number; medianSeconds: number }> };

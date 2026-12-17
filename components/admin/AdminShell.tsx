@@ -68,7 +68,7 @@ export const SECTION_KEYS = ALL_ITEMS.map((item) => item.key);
 
 const RANGES: Array<{ value: AdminRangeKey; label: string }> = [
   { value: 'today', label: 'Сегодня' }, { value: 'yesterday', label: 'Вчера' }, { value: '7d', label: '7 дней' },
-  { value: '30d', label: '30 дней' }, { value: 'month', label: 'Этот месяц' }, { value: '90d', label: '90 дней' },
+  { value: '30d', label: '30 дней' }, { value: 'month', label: 'Этот месяц' }, { value: '60d', label: '60 дней' }, { value: '90d', label: '90 дней' },
 ];
 
 export function AdminShell({ me, section, range, onNavigate, onRange, onLogout }: {

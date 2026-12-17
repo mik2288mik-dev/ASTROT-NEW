@@ -25,7 +25,7 @@ export function buildHints(input: {
   const activation = pct(m.activation.activated, m.activation.cohort);
   if (m.activation.cohort >= 3 && activation < 60) {
     hints.push({ tone: activation < 35 ? 'bad' : 'warn', section: 'journey', title: `Только ${activation}% новых получили карту за сутки`,
-      text: 'Остальные уходят раньше. Открой «Путь и воронки», там видно, на каком шаге знакомства они бросают.' });
+      text: 'У остальных не записан такой результат. Проверь этапы и покрытие телеметрии в «Путь и воронки».' });
   }
   const reading = input.waits.find((w) => w.key === 'natal_reading');
   if (reading && reading.count >= 2 && (reading.medianSeconds || 0) >= 120) {
@@ -36,28 +36,28 @@ export function buildHints(input: {
     hints.push({ tone: 'bad', section: 'quality', title: `${reading.failed} ${plural(reading.failed, 'разбор карты не получился', 'разбора карты не получились', 'разборов карты не получились')}`, text: 'Люди не увидели свой разбор. Посмотри «Ошибки и версии».' });
   }
   if (m.paywallViewers >= 3 && m.buyers === 0) {
-    hints.push({ tone: 'warn', section: 'money', title: `Экран оплаты открыли ${m.paywallViewers}, никто не купил`,
-      text: `До оплаты дошли ${m.checkoutStarted}. Если начинают и бросают, проверь оплату RuStore; если даже не начинают, предложение не убеждает.` });
+    hints.push({ tone: 'warn', section: 'money', title: `Экран оплаты открыли ${m.paywallViewers}, подтверждённых оплат RuStore не найдено`,
+      text: `Есть ${m.checkoutStarted} аккаунтов с событием начала оплаты. По этим данным нельзя отделить отказ человека от технической ошибки.` });
   }
   const d1 = input.retention.find((r) => r.day === 1);
   if (d1 && d1.cohort >= 5 && pct(d1.returned, d1.cohort) < 20) {
     hints.push({ tone: 'warn', section: 'people', title: `На следующий день возвращаются ${pct(d1.returned, d1.cohort)}%`,
-      text: 'Нормально для приложений гороскопов 25–35%. Помогают утреннее уведомление с личным прогнозом и повод зайти завтра.' });
+      text: 'Счёт только по аккаунтам, для которых следующий московский день полностью закончился.' });
   }
   if (input.versions.outdated > 0 && input.versions.latest) {
     hints.push({ tone: 'warn', section: 'quality', title: `${input.versions.outdated} ${plural(input.versions.outdated, 'человек', 'человека', 'человек')} на старой версии`,
-      text: `Последняя версия ${input.versions.latest}. Старые версии не получают исправления, напомни обновиться.` });
+      text: `Новейшая из увиденных: ${input.versions.latest}. Это наблюдение по устройствам, не версия из магазина.` });
   }
   if (m.errors >= 5) {
     hints.push({ tone: 'bad', section: 'quality', title: `${m.errors} ${plural(m.errors, 'ошибка', 'ошибки', 'ошибок')} за период`, text: 'Открой «Ошибки и версии», там сгруппировано по причинам.' });
   }
   if (!input.myTrackerEnabled && m.firstLaunchesApp > 0) {
     hints.push({ tone: 'warn', title: 'Не видно, откуда приходят люди',
-      text: 'MyTracker не присылает нам источник установки. Включи передачу данных в кабинете MyTracker, тогда у каждого человека появится реклама или кампания.' });
+      text: 'В отчёте нет включённой атрибуции MyTracker. Канал сборки не объясняет, по какой рекламе или ссылке пришёл человек.' });
   }
   if (p.active > 0 && m.active < p.active * 0.7) {
     hints.push({ tone: 'warn', section: 'people', title: `Заходили меньше: ${m.active} против ${p.active}`, text: 'Сравнение с таким же периодом до этого.' });
   }
-  if (!hints.length) hints.push({ tone: 'good', title: 'Явных проблем не видно', text: 'Цифры ровные. Загляни в «Путь и воронки», где теряются люди.' });
+  if (!hints.length) hints.push({ tone: 'good', title: 'Явных проблем не видно', text: 'Подсказки учитывают только полученные события; отсутствие предупреждений не гарантирует, что всё работает.' });
   return hints.slice(0, 5);
 }

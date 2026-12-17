@@ -5,7 +5,7 @@ import { apiFetch } from './apiClient';
 import { getTelegramInitDataHeaders } from './sessionService';
 import { bindTraceAccount, captureAppTrace, flushAppTrace, startAppTrace, stopAppTrace, traceScreen, isTraceForeground, setTraceForeground } from './appTelemetryClient';
 
-export function useAppTelemetry(accountKey: string | number | null | undefined, currentScreen: string, active = true) {
+export function useAppTelemetry(accountKey: string | number | null | undefined, currentScreen: string, active = true, captureContent = true) {
   const current = useRef(currentScreen);
   const transition = useRef<((screen: string, reset?: boolean) => void) | null>(null);
   useEffect(() => {
@@ -78,7 +78,7 @@ export function useAppTelemetry(accountKey: string | number | null | undefined, 
       captureAppTrace('media_action', { view_id: viewId, state: event.type, media: el.tagName.toLowerCase(), elapsed_ms: Math.round(el.currentTime * 1000) });
     };
     const error = () => captureAppTrace('client_error', { view_id: viewId, error_kind: 'runtime' });
-    const observer = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+    const observer = captureContent && typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
       for (const entry of entries) {
         const b = blocks.get(entry.target); if (!b) continue;
         b.inView = entry.isIntersecting && entry.intersectionRatio > 0;
@@ -100,6 +100,7 @@ export function useAppTelemetry(accountKey: string | number | null | undefined, 
       for(const [el,b] of blocks) b.clock.sample(b.inView && isTraceForeground() && readable(el),el===dominant && isTraceForeground());
     }
     function snapshotPosition(state: 'leave') {
+      if (!captureContent) return;
       const el=lastScroller || document.querySelector('.lumia-main-scroll') || document.scrollingElement;
       if(!el) return;
       const block=dominant ? blocks.get(dominant) : null;
@@ -128,7 +129,7 @@ export function useAppTelemetry(accountKey: string | number | null | undefined, 
       }
     }
     let mutationTimer: ReturnType<typeof setTimeout> | undefined;
-    const mutations = typeof MutationObserver === 'function' ? new MutationObserver(() => {
+    const mutations = captureContent && typeof MutationObserver === 'function' ? new MutationObserver(() => {
       if (!mutationTimer) mutationTimer = setTimeout(() => { mutationTimer = undefined; observeBlocks(); selectDominant(); }, 250);
     }) : null;
     mutations?.observe(document.body, { childList: true, subtree: true, attributes:true,attributeFilter:['inert','aria-hidden'] }); observeBlocks();
@@ -136,10 +137,13 @@ export function useAppTelemetry(accountKey: string | number | null | undefined, 
     const sender = window.setInterval(() => { void flushAppTrace(); }, 5000);
     document.addEventListener('visibilitychange', visibility); window.addEventListener('pagehide', hide); window.addEventListener('online', flushOnline);
     window.addEventListener('nebo-app-visibility', visibility);
-    document.addEventListener('click', click, true); document.addEventListener('focusin', field, true); document.addEventListener('change', field, true);
-    document.addEventListener('scroll', scroll, { capture: true, passive: true }); window.addEventListener('error', error); window.addEventListener('unhandledrejection', error);
+    if (captureContent) {
+      document.addEventListener('click', click, true); document.addEventListener('focusin', field, true); document.addEventListener('change', field, true);
+      document.addEventListener('scroll', scroll, { capture: true, passive: true });
+    }
+    window.addEventListener('error', error); window.addEventListener('unhandledrejection', error);
     const mediaEvents = ['play', 'pause', 'ended', 'waiting', 'error'];
-    for (const type of mediaEvents) document.addEventListener(type, media, true);
+    if (captureContent) for (const type of mediaEvents) document.addEventListener(type, media, true);
     function flushOnline() { void flushAppTrace(); }
     return () => {
       flushBlocks(true); snapshotPosition('leave'); emit('screen_exit'); void flushAppTrace(true); stopAppTrace(); transition.current = null;
