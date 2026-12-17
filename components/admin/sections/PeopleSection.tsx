@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { grantPremiumGift, PREMIUM_GIFT_DAYS, type PremiumGiftDays } from '../premiumGift';
 import { ArrowLeft, Search } from 'lucide-react';
 import {
   admin2,
@@ -101,6 +102,9 @@ export function PeopleSection({ me, source, query, onQueryConsumed }: {
 function PersonPanel({ id, me, readOnly, onClose }: { id: string; me: AdminMe; readOnly: boolean; onClose: () => void }) {
   const [pii, setPii] = useState(false);
   const [days, setDays] = useState(30);
+  const [giftDays, setGiftDays] = useState<PremiumGiftDays>(30);
+  const [giftStatus, setGiftStatus] = useState<'idle' | 'pending' | 'granted'>('idle');
+  const giftInFlightOrGranted = useRef(false);
   const story = useLoad(() => admin2.person(id, { days, pii }), [id, days, pii]);
   const can = (perm: string) => me.permissions.includes(perm);
 
@@ -108,18 +112,40 @@ function PersonPanel({ id, me, readOnly, onClose }: { id: string; me: AdminMe; r
   if (!story.data) return <ErrorBox error={story.error} onRetry={story.reload} />;
   const { person, visits, money, account } = story.data;
   const premiumActive = !!person.premiumUntil && new Date(person.premiumUntil) > new Date();
+  const personLabel = person.name || (person.isGuest ? 'Гость' : 'Без имени');
 
   const act = async (run: () => Promise<unknown>, confirmText: string) => {
     if (!window.confirm(confirmText)) return;
     try { await run(); story.reload(); } catch (error: any) { window.alert(error?.message || 'Не получилось'); }
   };
 
+  const sendPremiumGift = async () => {
+    if (giftInFlightOrGranted.current || story.busy || premiumActive || readOnly || !can('users.edit') || String(person.id) !== id) return;
+    giftInFlightOrGranted.current = true;
+    setGiftStatus('pending');
+    let granted = false;
+    try {
+      const result = await grantPremiumGift({ id, name: personLabel, days: giftDays }, {
+        confirm: text => window.confirm(text),
+        request: admin2.setPremium,
+      });
+      granted = result === 'granted';
+      if (granted) story.reload();
+    } catch {
+      story.reload();
+      window.alert('Не удалось подтвердить выдачу Premium. Проверь срок в карточке, прежде чем отправлять подарок повторно.');
+    } finally {
+      if (!granted) giftInFlightOrGranted.current = false;
+      setGiftStatus(granted ? 'granted' : 'idle');
+    }
+  };
+
   return (
-    <div className="adm-person" aria-busy={story.busy}>
+    <div className="adm-person" aria-busy={story.busy || giftStatus === 'pending'}>
       <button type="button" className="adm-btn adm-btn--ghost adm-person-back" onClick={onClose}><ArrowLeft aria-hidden="true" />К списку</button>
       <header className="adm-person-head">
         <div>
-          <h2>{person.name || (person.isGuest ? 'Гость' : 'Без имени')}</h2>
+          <h2>{personLabel}</h2>
           <p>ID {person.id}{person.isGuest ? ' · гость, не зарегистрирован' : ''}</p>
         </div>
         <div className="adm-person-badges">
@@ -144,7 +170,16 @@ function PersonPanel({ id, me, readOnly, onClose }: { id: string; me: AdminMe; r
         <div className="adm-actions">
           {can('users.edit') ? (premiumActive
             ? <button type="button" className="adm-btn adm-btn--ghost" onClick={() => act(() => admin2.setPremium(id, 'revoke'), 'Забрать Premium у этого человека?')}>Забрать Premium</button>
-            : <button type="button" className="adm-btn adm-btn--ghost" onClick={() => act(() => admin2.setPremium(id, 'grant', 30), 'Подарить Premium на 30 дней?')}>Подарить Premium на 30 дней</button>) : null}
+            : <>
+              <select className="adm-select" aria-label="Срок подарка Premium" value={giftDays}
+                onChange={event => setGiftDays(event.target.value === '90' ? 90 : 30)}
+                disabled={story.busy || giftStatus !== 'idle'}>
+                {PREMIUM_GIFT_DAYS.map(term => <option key={term} value={term}>{term} дней</option>)}
+              </select>
+              <button type="button" className="adm-btn adm-btn--ghost" disabled={story.busy || giftStatus !== 'idle'} onClick={() => { void sendPremiumGift(); }}>
+                {giftStatus === 'pending' ? 'Выдаём Premium…' : giftStatus === 'granted' ? 'Premium выдан' : `Подарить Premium на ${giftDays} дней`}
+              </button>
+            </>) : null}
           {can('users.block') && account ? (
             <button type="button" className="adm-btn adm-btn--ghost" onClick={() => act(() => admin2.patchUser(id, { isBlocked: !account.isBlocked }), account.isBlocked ? 'Разблокировать?' : 'Заблокировать? Человек не сможет войти.')}>
               {account.isBlocked ? 'Разблокировать' : 'Заблокировать'}
