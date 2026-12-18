@@ -26,9 +26,18 @@ export function ensureAppPushSchema(pool: Pool = getPool()): Promise<void> {
 export function isAppPushToken(value: unknown): value is string {
   return typeof value === 'string' && /^[a-f0-9]{48}$/.test(value);
 }
+function plainText(value: string): string {
+  // Android rejects the entire message for even one ISO control or a trailing space.
+  return value.replace(/[\s\x00-\x1f\x7f-\x9f]+/g, ' ').trim();
+}
+
+function inboxText(value: string, max: number): string {
+  return plainText(value).slice(0, max).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+}
+
 function cleanText(value: unknown, max: number): string | null {
   if (typeof value !== 'string') return null;
-  const text = value.replace(/\s+/g, ' ').trim();
+  const text = plainText(value);
   return text && text.length <= max ? text : null;
 }
 
@@ -38,7 +47,8 @@ export async function registerAppPushDevice(input: {
   const pool = getPool();
   await ensureAppPushSchema(pool);
   const language = input.language === 'en' ? 'en' : 'ru';
-  const sign = ZODIAC_SIGNS.find((item) => item === input.sign) || null;
+  const requestedSign = typeof input.sign === 'string' ? input.sign.trim().toLowerCase() : '';
+  const sign = ZODIAC_SIGNS.find((item) => item.toLowerCase() === requestedSign) || null;
   // start_cursor фиксируется при первой регистрации: новое устройство не получает старые рассылки.
   const result = await pool.query(
     `INSERT INTO app_push_devices (token, user_id, language, sign, start_cursor)
@@ -67,21 +77,34 @@ export async function readAppPushInbox(token: string, after: number, shown?: num
   const start = Number(row.start_cursor || 0);
   const userId = String(row.user_id);
   const sign = row.sign || '';
-  const visible = `cancelled_at IS NULL AND send_at <= NOW() AND expires_at > NOW()
-       AND (audience = 'all' OR (audience = 'user' AND target = $2) OR (audience = 'sign' AND target = $3))`;
+  const addressed = `send_at <= NOW() AND (audience = 'all' OR (audience = 'user' AND target = $2)
+       OR (audience = 'sign' AND $3 <> '' AND LOWER(target) = LOWER($3)))`;
+  // Reject empty payloads before LIMIT so they cannot occupy all three slots forever.
+  const nonBlank = '[^[:space:][:cntrl:]\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]';
+  const visible = `cancelled_at IS NULL AND expires_at > NOW() AND ${addressed}
+       AND title COLLATE "C" ~ '${nonBlank}' AND body COLLATE "C" ~ '${nonBlank}'`;
   if (shown?.length) {
+    // The APK reports successful displays on its next poll, possibly after expiry.
     await pool.query(
       `INSERT INTO app_push_deliveries (message_id, device_token)
-       SELECT m.id, $1 FROM app_push_messages m WHERE m.id = ANY($4::bigint[]) AND ${visible}
+       SELECT m.id, $1 FROM app_push_messages m WHERE m.id = ANY($4::bigint[]) AND ${addressed}
+         AND cancelled_at IS NULL AND expires_at > $5 AND (m.id > $6 OR send_at >= $5 OR audience = 'user')
        ON CONFLICT DO NOTHING`,
-      [token, userId, sign, shown],
+      [token, userId, sign, shown, row.created_at, start],
     );
   }
 
+  // v2 can recover a still-live personal push queued before registration, but
+  // must not replay old broadcasts or a personal push shown on another device.
   const messages = shown
     ? await pool.query(
       `SELECT m.id, m.title, m.body, m.route, m.created_by FROM app_push_messages m
-       WHERE (m.id > $4 OR m.send_at >= $5) AND ${visible}
+       WHERE ${visible}
+         AND (m.id > $4 OR m.send_at >= $5 OR (
+           m.audience = 'user' AND NOT EXISTS (
+             SELECT 1 FROM app_push_deliveries previous WHERE previous.message_id = m.id
+           )
+         ))
          AND NOT EXISTS (SELECT 1 FROM app_push_deliveries d WHERE d.message_id = m.id AND d.device_token = $1)
        ORDER BY m.send_at, m.id LIMIT ${INBOX_BATCH}`,
       [token, userId, sign, start, row.created_at],
@@ -99,8 +122,11 @@ export async function readAppPushInbox(token: string, after: number, shown?: num
     );
   }
   return messages.rows.map((m) => ({
-    id: Number(m.id), title: m.title, body: m.body,
-    route: shown && /^friend:-?\d{1,20}$/.test(m.created_by) ? m.created_by : m.route,
+    id: Number(m.id),
+    title: inboxText(m.title, APP_PUSH_TITLE_MAX),
+    body: inboxText(m.body, APP_PUSH_BODY_MAX),
+    route: shown && /^friend:-?\d{1,20}$/.test(m.created_by) ? m.created_by
+      : APP_PUSH_ROUTES.includes(m.route) ? m.route : 'today',
   }));
 }
 

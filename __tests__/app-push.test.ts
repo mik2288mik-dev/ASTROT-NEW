@@ -1,7 +1,7 @@
 jest.mock('../lib/db', () => ({ getPool: jest.fn() }));
 
 import { getPool } from '../lib/db';
-import { isAppPushToken, readAppPushInbox, validateAppPushDraft } from '../lib/appPush';
+import { isAppPushToken, readAppPushInbox, registerAppPushDevice, validateAppPushDraft } from '../lib/appPush';
 
 const now = new Date('2026-10-02T09:00:00Z');
 const base = { title: 'Доброе утро!', body: 'Новый выпуск уже в приложении.', route: 'horoscope', audience: 'all' };
@@ -17,6 +17,7 @@ describe('admin app push draft', () => {
 
   it('collapses whitespace and enforces native text limits', () => {
     expect(validateAppPushDraft({ ...base, title: '  Привет \n мир  ' }, now)).toMatchObject({ title: 'Привет мир' });
+    expect(validateAppPushDraft({ ...base, body: 'А\u0007Б\u0080' }, now)).toMatchObject({ body: 'А Б' });
     expect(typeof validateAppPushDraft({ ...base, title: 'x'.repeat(71) }, now)).toBe('string');
     expect(typeof validateAppPushDraft({ ...base, body: 'x'.repeat(241) }, now)).toBe('string');
     expect(typeof validateAppPushDraft({ ...base, body: '   ' }, now)).toBe('string');
@@ -56,8 +57,43 @@ describe('Android inbox compatibility', () => {
     const token = 'a'.repeat(48);
     expect(await readAppPushInbox(token, 9, [9])).toEqual([{ id: 5, title: 'Оля', body: 'Привет!', route: 'friend:8' }]);
     expect(query).toHaveBeenCalledWith(expect.stringContaining('NOT EXISTS'), [token, '12', '', 4, now]);
-    expect(query).toHaveBeenCalledWith(expect.stringContaining('ANY'), [token, '12', '', [9]]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('ANY'), [token, '12', '', [9], now, 4]);
     expect(query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO app_push_deliveries'))).toHaveLength(1);
+  });
+
+  it('accepts a delayed receipt and recovers only undelivered personal messages before registration', async () => {
+    const query = jest.fn(async (sql: string, ..._args: unknown[]) => ({ rows: sql.startsWith('UPDATE') ? [device] : [] }));
+    (getPool as jest.Mock).mockReturnValue({ query });
+    await readAppPushInbox('a'.repeat(48), 9, [8]);
+    const statements = query.mock.calls.map(([sql]) => sql);
+    const ack = statements.find((sql) => sql.includes('ANY'));
+    expect(ack).toContain('expires_at > $5');
+    expect(ack).not.toContain('expires_at > NOW()');
+    const read = statements.find((sql) => sql.startsWith('SELECT'));
+    expect(read).toContain('expires_at > NOW()');
+    expect(read).toContain("m.audience = 'user' AND NOT EXISTS");
+    expect(read).toContain('previous.message_id = m.id');
+  });
+
+  it('repairs queued texts before Android validates the batch, without splitting emoji', async () => {
+    const invalid = { ...message, title: '  Оля\u007f\n привет ', body: 'я'.repeat(239) + ' ' };
+    const long = { ...message, id: '6', title: 'я'.repeat(69) + '🎉', created_by: null, route: 'unknown' };
+    const query = jest.fn(async (sql: string) => ({
+      rows: sql.startsWith('UPDATE') ? [device] : sql.startsWith('SELECT') ? [invalid, long] : [],
+    }));
+    (getPool as jest.Mock).mockReturnValue({ query });
+    expect(await readAppPushInbox('b'.repeat(48), 4, [])).toEqual([
+      { id: 5, title: 'Оля привет', body: 'я'.repeat(239), route: 'friend:8' },
+      { id: 6, title: 'я'.repeat(69), body: 'Привет!', route: 'today' },
+    ]);
+  });
+
+  it('normalizes the sign at registration without advancing the device cursor', async () => {
+    const query = jest.fn(async () => ({ rows: [device] }));
+    (getPool as jest.Mock).mockReturnValue({ query });
+    const token = 'c'.repeat(48);
+    expect(await registerAppPushDevice({ token, userId: '12', sign: ' leo ', language: 'ru' })).toEqual({ cursor: 4 });
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('ON CONFLICT'), [token, '12', 'ru', 'Leo']);
   });
 
   it('keeps the old cursor and tap route for released APKs', async () => {
