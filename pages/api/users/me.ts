@@ -25,12 +25,26 @@ async function notifyNativeOpen(auth: AppUserContext): Promise<void> {
               jsonb_strip_nulls(jsonb_build_object(
                 'eventType', 'app_open', 'runtime', 'native',
                 'distributionChannel', login.payload_json->>'distributionChannel',
+                'appVersion', COALESCE(recent.version, login.payload_json->>'appVersion'),
+                'versionCode', COALESCE(recent.build, CASE
+                  WHEN recent.version IS NULL OR recent.version = login.payload_json->>'appVersion'
+                  THEN login.payload_json->'versionCode' END),
                 'deviceManufacturer', login.payload_json->>'deviceManufacturer',
                 'deviceModel', login.payload_json->>'deviceModel',
                 'osName', login.payload_json->>'osName'))
        FROM app_sessions s
        LEFT JOIN nebo_ops_outbox login ON login.event_key = 'auth:' || s.session_id
          AND login.user_id = s.user_id AND login.event_type = 'login'
+       -- A saved session can outlive an APK update. Only reuse a build for the same version.
+       LEFT JOIN LATERAL (
+         SELECT e.payload_json->>'app_version' AS version, e.payload_json->'version_code' AS build
+         FROM user_app_events e
+         WHERE e.user_id = s.user_id AND e.payload_json->>'runtime' = 'native'
+           AND COALESCE(e.payload_json->>'channel', e.payload_json->>'distribution_channel', 'rustore') = 'rustore'
+           AND e.payload_json->>'app_version' ~ '^[0-9][0-9A-Za-z.+-]{0,31}$'
+           AND (login.payload_json->>'appVersion' IS NULL OR e.occurred_at > (login.occurred_at AT TIME ZONE 'UTC'))
+         ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1
+       ) recent ON TRUE
        LEFT JOIN LATERAL (
          SELECT id, occurred_at FROM nebo_ops_outbox
          WHERE user_id = s.user_id
