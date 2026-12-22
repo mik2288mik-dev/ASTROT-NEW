@@ -29,7 +29,18 @@ export async function fetchAndroidUpdatePolicy(): Promise<AndroidUpdatePolicy> {
 
 export async function startAndroidUpdate(): Promise<'started' | 'cancelled' | 'store'> {
   try { return (await nativeUpdates.startUpdate()).status; }
-  catch { await nativeUpdates.openStore(); return 'store'; }
+  catch {
+    try {
+      await nativeUpdates.openStore();
+      return 'store';
+    } catch {
+      if (typeof window !== 'undefined' && typeof window.open === 'function') {
+        window.open('https://www.rustore.ru/catalog/app/ru.tvoygoroskop.app', '_blank', 'noopener');
+        return 'store';
+      }
+      throw new Error('STORE_UNAVAILABLE');
+    }
+  }
 }
 
 export async function checkForAndroidUpdate(): Promise<boolean> {

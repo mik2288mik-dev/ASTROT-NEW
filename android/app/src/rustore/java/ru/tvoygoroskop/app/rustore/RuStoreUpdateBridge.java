@@ -53,7 +53,12 @@ public final class RuStoreUpdateBridge extends Plugin {
                 ensureManager();
                 updateManager.getAppUpdateInfo().addOnSuccessListener(info -> {
                     JSObject result = new JSObject();
-                    result.put("available", info.getUpdateAvailability() == UpdateAvailability.UPDATE_AVAILABLE);
+                    int availability = info.getUpdateAvailability();
+                    boolean available = availability == UpdateAvailability.UPDATE_AVAILABLE
+                        || availability == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS
+                        || info.getInstallStatus() == InstallStatus.DOWNLOADED;
+                    result.put("available", available);
+                    result.put("availableVersionCode", info.getAvailableVersionCode());
                     call.resolve(result);
                 }).addOnFailureListener(error -> call.reject("RuStore update check unavailable", "UPDATE_CHECK_UNAVAILABLE"));
             } catch (RuntimeException | LinkageError error) {
@@ -102,14 +107,28 @@ public final class RuStoreUpdateBridge extends Plugin {
 
     @PluginMethod
     public void openStore(PluginCall call) {
-        getActivity().runOnUiThread(() -> {
-            try {
-                getActivity().startActivity(new Intent(Intent.ACTION_VIEW,
-                    Uri.parse("https://www.rustore.ru/catalog/app/ru.tvoygoroskop.app")));
-                call.resolve();
-            } catch (RuntimeException error) {
-                call.reject("Cannot open RuStore", "STORE_UNAVAILABLE");
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("Cannot open RuStore", "STORE_UNAVAILABLE");
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            String[] uris = new String[] {
+                "rustore://apps.rustore.ru/app/ru.tvoygoroskop.app",
+                "https://www.rustore.ru/catalog/app/ru.tvoygoroskop.app",
+            };
+            for (String target : uris) {
+                try {
+                    Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(target));
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    activity.startActivity(intent);
+                    call.resolve();
+                    return;
+                } catch (RuntimeException ignored) {
+                    // Fall back to HTTPS store page if the RuStore client cannot handle the scheme.
+                }
             }
+            call.reject("Cannot open RuStore", "STORE_UNAVAILABLE");
         });
     }
 

@@ -67,13 +67,17 @@ export function usePurchases(userId: string | undefined): [PurchasesSnapshot, ()
 }
 
 /** Spends one bought spread on the server. */
-export async function spendSpreadCredit(userId: string): Promise<boolean> {
+export async function spendSpreadCredit(userId: string, operationId?: string): Promise<boolean> {
   const response = await apiFetch('/api/me/purchases', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'use_spread' }),
+    body: JSON.stringify({ action: 'use_spread', ...(operationId ? { operationId } : {}) }),
   }, 10_000);
-  if (!response.ok) return false;
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    if (operationId && (response.status !== 409 || body.error !== 'NO_SPREAD_CREDITS')) throw new Error('SPREAD_CREDIT_STATUS_UNKNOWN');
+    return false;
+  }
   setSnapshot({ ...EMPTY_PURCHASES, ...(await response.json()) }, userId);
   return true;
 }

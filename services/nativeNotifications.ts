@@ -128,7 +128,12 @@ async function sync(expectedGeneration: number): Promise<void> {
     return;
   }
   if (expectedGeneration !== generation) return;
-  await schedulePlan(current, settings);
+  let scheduleError: unknown = null;
+  try {
+    await schedulePlan(current, settings);
+  } catch (error) {
+    scheduleError = error;
+  }
   if (expectedGeneration !== generation) return;
   const profile = current.forecastProfile;
   const refreshKey = profile && `${current.accountId}:${localNotificationDayKey()}:${buildPersonalForecastBirthProfileFingerprint(profile)}:${profile.language}:${profile.isPremium}`;
@@ -145,9 +150,10 @@ async function sync(expectedGeneration: number): Promise<void> {
     }).catch(() => { if (forecastSyncKey === refreshKey) forecastSyncKey = ''; });
   }
   refreshPublishedStory(current, expectedGeneration);
-  // Рассылки из админки и события неба — дополнительный канал; его сбой не ломает локальное расписание.
+  // Рассылки из админки и события неба — независимый канал; локальный сбой расписания не должен блокировать регистрацию устройства.
   const eventsChanged = await registerInbox(current).catch(() => false);
-  if (eventsChanged && expectedGeneration === generation) await schedulePlan(current, settings);
+  if (eventsChanged && expectedGeneration === generation) await schedulePlan(current, settings).catch(() => undefined);
+  if (scheduleError) throw scheduleError;
 }
 
 function dailyPayload(forecast: PersonalForecastPackage): NativeDailyCopy {

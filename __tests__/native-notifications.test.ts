@@ -416,4 +416,13 @@ describe('engagement extras', () => {
     await notifications.offerNativeNotificationsOnce('account-b');
     expect(mockNative.requestDisplayPermission).toHaveBeenCalledTimes(1);
   });
+
+  it('still registers the server push inbox even when local alarm scheduling fails', async () => {
+    seedSettings();
+    mockNative.schedule.mockResolvedValueOnce({ status: 'invalid' });
+    await notifications.setNativeNotificationContext(account());
+    await settle();
+    expect(mockApiFetch).toHaveBeenCalledWith('/api/app/push/register', expect.objectContaining({ method: 'POST' }));
+    expect(mockNative.configureInbox).toHaveBeenCalledWith(expect.objectContaining({ baseUrl: 'https://api.example.test', cursor: 41 }));
+  });
 });

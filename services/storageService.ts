@@ -101,7 +101,7 @@ log.info('StorageService initialized', {
 });
 
 /**
- * Save profile to Railway Database
+ * Save profile to Timeweb Database
  * WARNING: This is the ONLY persistence layer. No local storage fallback.
  */
 export const saveProfile = async (profile: UserProfile): Promise<void> => {
@@ -174,7 +174,7 @@ export const saveProfile = async (profile: UserProfile): Promise<void> => {
 };
 
 /**
- * Get profile from Railway Database
+ * Get profile from Timeweb Database
  * WARNING: This is the ONLY persistence layer. No local storage fallback.
  */
 export const getProfile = async ({
@@ -331,7 +331,7 @@ export function runReferralFromStartParam(
 }
 
 /**
- * Save chart data to Railway Database
+ * Save chart data to Timeweb Database
  * WARNING: This is the ONLY persistence layer. No local storage fallback.
  */
 export const saveChartData = async (data: NatalChartData): Promise<void> => {
@@ -400,7 +400,7 @@ export const saveChartData = async (data: NatalChartData): Promise<void> => {
 };
 
 /**
- * Get chart data from Railway Database
+ * Get chart data from Timeweb Database
  * WARNING: This is the ONLY persistence layer. No local storage fallback.
  */
 export const getChartData = async (): Promise<NatalChartData | null> => {
@@ -586,7 +586,7 @@ export const deleteChart = async (chartId: number, userId: string): Promise<void
 };
 
 /**
- * Get all users for Admin Panel from Railway Database
+ * Get all users for Admin Panel from Timeweb Database
  */
 export const getAllUsers = async (): Promise<UserProfile[]> => {
   log.info('[getAllUsers] Starting fetch for all users');

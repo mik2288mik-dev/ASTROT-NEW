@@ -1,6 +1,6 @@
 import { getNeboCoreVoice } from '../core';
 
-export const NATAL_CONTRACT_VERSION = 'natal-v6';
+export const NATAL_CONTRACT_VERSION = 'natal-v7';
 
 function natalStoryContract(language: 'ru' | 'en'): string {
   if (language === 'en') {
@@ -12,6 +12,7 @@ There are two different writing surfaces and they must NOT sound like copies of 
 
 STORY (surface = story):
 - Write an actual continuous portrait, not a report, checklist, summary of Topics, or one mini-interpretation per paragraph.
+- Give each paragraph real substance (typically 3-5 connected sentences) so the portrait reads like an engaging editorial feature rather than terse two-sentence notes.
 - The reader should feel that one good author is telling them about one person. Paragraphs continue the same text and may connect related observations naturally.
 - Do not follow topic order and do not silently recreate Character / Relationships / Work / Money headings inside the prose.
 - Use ordinary spoken language. Vary sentence rhythm and openings. Avoid repeated template starts such as “You tend to…”, “For you…”, “It is important for you…”.
@@ -21,7 +22,7 @@ STORY (surface = story):
 
 TOPICS (surface = topic:*):
 - Write each topic like a strong magazine section: clear, readable, specific, and human.
-- Explain only what belongs to that topic. Do not paste or paraphrase the Story paragraph-by-paragraph.
+- Explain only what belongs to that topic and approach it from a distinct angle — Story gives the holistic portrait of the person, while Topics go deeper into how those tendencies play out in that specific life area. Do not paste or paraphrase the Story paragraph-by-paragraph.
 - A topic may be longer than the Story treatment of the same material because it explains that area in more detail.
 - If one approved meaning appears in several topics, repeat it only when the topic genuinely changes what it means there; otherwise avoid duplication.
 
@@ -44,6 +45,7 @@ GENERAL RULES:
 
 РАССКАЗ (surface = story):
 - Пиши именно рассказ о человеке. Не отчёт, не список характеристик, не сокращённую версию «По темам» и не отдельную мини-трактовку в каждом абзаце.
+- Делай абзацы содержательными и живыми (обычно 3–5 связных предложений): чтобы читалось как вдумчивый журнальный очерк о живом человеке, а не куцые заметки по две фразы.
 - Текст должен читаться так, будто один хороший автор спокойно рассказывает человеку про него самого. Абзацы продолжают друг друга и складываются в один текст.
 - Не иди скрытым списком «характер → эмоции → отношения → работа → деньги». Порядок рассказа определяется тем, как связанные наблюдения естественно переходят одно в другое.
 - Пиши обычной разговорной речью. Меняй ритм и построение предложений. Не начинай подряд фразы одинаково: «ты…», «тебе…», «для тебя важно…», «ты предпочитаешь…».
@@ -55,8 +57,8 @@ GENERAL RULES:
 ПО ТЕМАМ (surface = topic:*):
 - Каждый раздел пиши как хороший журнальный текст: понятно, спокойно, конкретно и человеческим языком.
 - Раскрывай только то, что действительно относится к названию раздела. Не тащи туда весь портрет человека.
-- Не копируй абзацы из «Рассказа» и не делай из темы его пересказ.
-- Здесь можно объяснить мысль подробнее, чем в рассказе: что именно она означает в этой области и как связаны подтверждённые наблюдения.
+- Не копируй абзацы из «Рассказа» и не делай из темы его пересказ: «Рассказ» даёт цельный портрет человека и связку черт, а «По темам» дополняет его подробным разбором именно этой сферы жизни с отдельного угла.
+- Здесь можно объяснить мысль подробнее, чем в рассказе: что именно она означает в этой области, в каких ситуациях срабатывает и как связаны подтверждённые наблюдения.
 - Если один смысл подходит нескольким темам, повторяй его только когда тема реально меняет контекст. Иначе не размазывай одну мысль по всему экрану.
 - Не дроби текст на искусственные «плюсы/минусы», «сильные/слабые стороны», «что делать» и другие шаблоны.
 

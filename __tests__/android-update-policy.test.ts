@@ -1,6 +1,13 @@
 import fs from 'fs';
 import {
-  DISABLED_ANDROID_UPDATE_POLICY, createAndroidUpdateGate, getAndroidUpdatePolicy, parseAndroidUpdatePolicy, requiresAndroidUpdate,
+  DISABLED_ANDROID_UPDATE_POLICY,
+  compareAndroidVersionNames,
+  createAndroidUpdateGate,
+  extractRuStoreCatalogVersionName,
+  getAndroidUpdatePolicy,
+  hasOptionalAndroidUpdate,
+  parseAndroidUpdatePolicy,
+  requiresAndroidUpdate,
 } from '../lib/androidUpdatePolicy';
 import handler from '../pages/api/app/update-policy';
 import type { NextApiRequest, NextApiResponse } from 'next';
@@ -33,13 +40,26 @@ it('rejects malformed remote policy and ignores unsafe display copy', () => {
   expect(parseAndroidUpdatePolicy({ minVersionCode: '9' })).toBeNull();
   expect(parseAndroidUpdatePolicy({ minVersionCode: 9, versionName: '<script>' })).toEqual({ minVersionCode: 9, versionName: null });
 });
-it('serves the policy without authentication and without HTTP caching', () => {
+it('serves the policy without authentication and without HTTP caching', async () => {
   const res = { setHeader: jest.fn(), status: jest.fn().mockReturnThis(), json: jest.fn() };
-  handler({ method: 'GET' } as NextApiRequest, res as unknown as NextApiResponse);
+  await handler({ method: 'GET' } as NextApiRequest, res as unknown as NextApiResponse);
   expect(res.status).toHaveBeenCalledWith(200);
   expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
-  handler({ method: 'POST' } as NextApiRequest, res as unknown as NextApiResponse);
+  await handler({ method: 'POST' } as NextApiRequest, res as unknown as NextApiResponse);
   expect(res.status).toHaveBeenLastCalledWith(405);
+});
+
+it('detects optional RuStore updates by live versionName or versionCode without blocking old builds', () => {
+  expect(compareAndroidVersionNames('1.0.35', '1.0.34')).toBe(1);
+  expect(compareAndroidVersionNames('1.0.10', '1.0.9')).toBe(1);
+  expect(compareAndroidVersionNames('1.0.35', '1.0.35')).toBe(0);
+  expect(extractRuStoreCatalogVersionName('{"softwareVersion":"1.0.35"}')).toBe('1.0.35');
+  expect(extractRuStoreCatalogVersionName('\\"versionName\\":\\"1.0.34\\"')).toBe('1.0.34');
+
+  const policy = parseAndroidUpdatePolicy({ minVersionCode: 0, versionName: null, latestVersionName: '1.0.35' });
+  expect(policy).toEqual({ minVersionCode: 0, versionName: null, latestVersionName: '1.0.35' });
+  expect(hasOptionalAndroidUpdate(policy, { versionCode: 39, appVersion: '1.0.34' })).toBe(true);
+  expect(hasOptionalAndroidUpdate(policy, { versionCode: 40, appVersion: '1.0.35' })).toBe(false);
 });
 it('keeps only home after Cancel and reopens the prompt on every other section', () => {
   const gate = createAndroidUpdateGate();
@@ -73,6 +93,8 @@ it('guards all screen setters and overlays, including direct deep-link navigatio
   expect(native).toContain('@CapacitorPlugin(name = "RuStoreUpdate")');
   expect(native).toContain('AppUpdateType.FLEXIBLE');
   expect(native).not.toContain('AppUpdateType.SILENT');
+  expect(native).toContain('InstallStatus.DOWNLOADED');
+  expect(native).toContain('rustore://apps.rustore.ru/app/ru.tvoygoroskop.app');
   const activity = fs.readFileSync('android/app/src/main/java/ru/tvoygoroskop/app/MainActivity.java', 'utf8');
   expect(activity.indexOf('if (isRuStoreBuild()) registerRuStoreUpdatePlugin()')).toBeLessThan(activity.indexOf('super.onCreate(savedInstanceState)'));
   expect(activity).not.toContain('startRuStoreUpdateCheck');

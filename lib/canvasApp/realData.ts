@@ -13,12 +13,10 @@ import { formatDisplayDate } from '../date-utils';
 import { isCanonicalNatalChart } from '../natalCalculationProof';
 import { getArcana } from '../matrixArcana';
 import { computeMatrix, reduceToArcana } from '../matrixOfDestiny';
-import { buildNatalInterpretation } from '../natalInterpretation';
 import { buildDayRuneProof, dayRuneTrio, drawRunes, runeOfTheDay } from '../runes';
 import { buildDayCardProof, cardImage, dayCardTrio, drawSpread, tarotCardLabel, weekKeyOf } from '../tarot';
 import { LIFE_PATH, lifePathNumber, parseBirthDate, PERSONAL_YEAR, personalDayNumber, personalYearNumber, pythagorasSquare, SQUARE_CELLS, squareSummary } from '../numerology';
 import { buildBigThree, buildChartMoments, SIGN_NOMINATIVE_RU } from '../natalMoments';
-import type { NatalUnifiedReading } from '../natalReading/unifiedReading';
 import type { PersonalForecastPackage } from '../personalForecastContract';
 import { forecastCoverObjectPosition, pickForecastCover } from '../forecastCovers';
 
@@ -57,6 +55,8 @@ export type CanvasRealData = {
   yearAhead?: boolean;
   astroUntil?: string | null;
   natalFull?: boolean;
+  spreadCredits?: number;
+  pendingSpreadKind?: 'tarot' | 'runes';
   questionCredits?: number;
   personCredits?: number;
   posterCredits?: number;
@@ -182,57 +182,7 @@ export function buildCanvasRealData(profile: UserProfile, chart: NatalChartData 
   };
 }
 
-type CanvasChapter = { title: string; sub: string; locked: boolean; paras: string[] };
-
-const readingTimeLabel = (paras: string[]): string => {
-  const words = paras.join(' ').trim().split(/\s+/u).filter(Boolean).length;
-  const mins = Math.max(1, Math.round(words / 135));
-  return `${mins} мин`;
-};
-
-const STORY_CHAPTER_TITLES = [
-  'Главное о тебе',
-  'Твой характер и ритм',
-  'Чувства и близость',
-  'Как ты общаешься',
-  'Дела, работа и деньги',
-  'Куда ты растёшь',
-];
-
-/** The story list of the natal screen from the saved reading; closed topics stay visible with a lock. */
-export function buildCanvasChapters(chart: NatalChartData | null, reading: NatalUnifiedReading | null, isPremium: boolean): { story: CanvasChapter[]; topics: CanvasChapter[] } | null {
-  const canonical = chart && isCanonicalNatalChart(chart) ? (chart as unknown as NatalChartDataV2) : null;
-  if (!canonical) return null;
-  const locked: CanvasChapter[] = buildNatalInterpretation(canonical, 'ru')?.topics.map((topic) => ({ title: topic.title, sub: '', locked: true, paras: [] })) ?? [];
-  const storyChapters: CanvasChapter[] = (() => {
-    const blocks = reading?.story ?? [];
-    if (!blocks.length) {
-      return [{ title: 'Главное о тебе', sub: 'Скоро будет готово', locked: false, paras: ['Твой личный разбор ещё пишется. Загляни сюда чуть позже.'] }];
-    }
-    if (blocks.length <= 2) {
-      const paras = blocks.map((b) => b.text).filter(Boolean);
-      return [{ title: 'Главное о тебе', sub: readingTimeLabel(paras), locked: false, paras }];
-    }
-    const perChapter = Math.max(1, Math.ceil(blocks.length / Math.min(6, blocks.length)));
-    const out: CanvasChapter[] = [];
-    for (let i = 0; i < blocks.length; i += perChapter) {
-      const chunk = blocks.slice(i, i + perChapter);
-      const paras = chunk.map((b) => b.text).filter(Boolean);
-      const idx = out.length;
-      const firstBlock = chunk[0] as { title?: string } | undefined;
-      const title = (firstBlock?.title && firstBlock.title.trim()) || STORY_CHAPTER_TITLES[idx] || `Глава ${idx + 1}`;
-      out.push({ title, sub: readingTimeLabel(paras), locked: !isPremium && idx >= 1, paras });
-    }
-    return out;
-  })();
-  const topics: CanvasChapter[] = isPremium && reading?.topics.length
-    ? reading.topics.map((topic) => {
-        const paras = topic.blocks.map((block) => block.text).filter(Boolean);
-        return { title: topic.title, sub: readingTimeLabel(paras), locked: false, paras };
-      })
-    : locked;
-  return { story: isPremium ? storyChapters : [storyChapters[0], ...locked], topics };
-}
+export { buildCanvasChapters, type CanvasChapter } from './natalChapters';
 
 const firstSentence = (text: string): string => text.split(/(?<=[.!?])\s/)[0]?.replace(/[.!]$/, '').trim() ?? '';
 

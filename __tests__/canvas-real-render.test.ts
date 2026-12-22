@@ -33,6 +33,9 @@ import { CHINESE_ELEMENT_DETAIL, CHINESE_PROFILES } from '../lib/chineseHoroscop
 import { getPythCellReading, NUM_BDAY_RICH, NUM_DAY_RICH, NUM_PERS_RICH, NUM_SOUL_RICH } from '../lib/numerologyRich';
 import { computeNameCompatibility } from '../lib/nameCompatibility';
 import { ONE_TIME_PRODUCTS } from '../lib/oneTimeProducts';
+import { buildCanvasChapters } from '../lib/canvasApp/natalChapters';
+import { buildNatalInterpretation } from '../lib/natalInterpretation';
+import { canonicalNatalChart } from './fixtures/canonicalNatalChart';
 
 function loadCanvasComponent() {
   const file = path.join(process.cwd(), 'lib', 'canvasApp', 'canvasLogic.js');
@@ -1262,4 +1265,229 @@ test('Canvas renders again without sending the same screen, publishes a changed 
   inst.publishTelemetryView();
   expect(send).toHaveBeenCalledTimes(3);
   expect(Object.keys(send.mock.calls[2][0]).sort()).toEqual(['navHub','period','popup','screen','seg']);
+});
+
+describe('Canvas settings, welcome and guest checkout screens', () => {
+  test('settings title is not Profile, and welcome shows only current destinations', () => {
+    const Component = loadCanvasComponent();
+    const app = new Component({ start: 'profile' });
+    expect(app.renderVals().bar.title).toBe('Настройки');
+    const home = new Component({ start: 'today', vr: 'navN4', homeNov: 'true' });
+    expect(home.renderVals().coach.on).toBe(false);
+    home.setState({ coach: 0 });
+    for (const title of ['Главная', 'Астрология', 'Совместимость', 'Ещё']) {
+      const current = home.renderVals();
+      expect(current.coach.title).toBe(title);
+      current.coachNext();
+    }
+    expect(home.renderVals().coach.on).toBe(false);
+  });
+
+  test('guest Premium shows Yandex sign-in without opening payment and restores the selected plan only', () => {
+    const Component = loadCanvasComponent();
+    const signIn = jest.fn();
+    const buy = jest.fn();
+    const guest = new Component({ start: 'plus', guestCheckout: true, signIn, buy });
+    guest.setState({ plan: 'quarter' });
+    guest.renderVals().buyPlus();
+    expect(buy).not.toHaveBeenCalled();
+    const prompt = guest.renderVals().pop;
+    expect(prompt.title).toBe('Войди, чтобы продолжить покупку');
+    const yandex = prompt.buttons.find((button: { label?: string }) => button.label === 'Войти с Яндекс ID');
+    expect(yandex).toBeDefined();
+    yandex.go();
+    expect(signIn).toHaveBeenCalledWith('yandex', guest, expect.objectContaining({ screen: 'plus', plan: 'quarter' }));
+    const shop = new Component({ start: 'today', purchaseStart: { screen: 'plus', popup: null, plan: 'quarter' }, account: 'free', buy });
+    expect(shop.state).toMatchObject({ screen: 'plus', popup: null, plan: 'quarter' });
+    expect(buy).not.toHaveBeenCalled();
+    shop.renderVals().buyPlus();
+    expect(buy).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+describe('Card of the Day and home Rune tile layout', () => {
+  const guestReal = {
+    account: 'free', signIdx: 11,
+    me: { name: 'Гость', sign: 'Рыбы', nat: [], chartMissing: false },
+    friends: [], people: [], purchases: [], feed: [],
+  };
+
+  test('the centering layout is for the three-card fan, with full proof preserved after reveal', () => {
+    const Component = loadCanvasComponent();
+    const app = new Component({ start: 'card', account: 'guest', real: guestReal });
+    const first = app.renderVals().card;
+    expect(first).toMatchObject({ on: true, fan: true, face: false, layout: 'fan' });
+    expect(first.backs).toHaveLength(3);
+    app.setState({ card: 2 });
+    const face = app.renderVals().card;
+    expect(face).toMatchObject({ fan: false, face: true, layout: 'face' });
+    face.openProof();
+    expect(app.renderVals().card.proofOpen).toBe(true);
+    expect(app.renderVals().card.proof.hash).toMatch(/^[a-f0-9]{64}$/i);
+
+    const [[, , nodes]] = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'lib/canvasApp/template.json'), 'utf8'));
+    const overlay = nodes.find((node: any) => node[1]?.value === '{{ card.on }}')[2][0];
+    const declaration = JSON.stringify(overlay);
+    expect(overlay[1]['data-layout']).toBe('{{ card.layout }}');
+    expect(declaration).toContain('"class":"nb-day-card-reading"');
+    expect(declaration).toContain('"onClick":"{{ card.openProof }}"');
+  });
+
+  test('home Rune tile uses the plain draw instruction while Rune proof remains unchanged', () => {
+    const Component = loadCanvasComponent();
+    const app = new Component({ start: 'today', account: 'guest', real: guestReal, vr: 'navN4', homeNov: 'true' });
+    expect(app.renderVals().t.runeTileSub).toBe('Выбери 1 из 3 камней');
+    app.renderVals().dayRune.open();
+    const rune = app.renderVals().runeCard;
+    expect(rune.fan).toBe(true);
+    expect(rune.proof.hash).toMatch(/^[a-f0-9]{64}$/i);
+  });
+});
+
+test('a gifted credit opens the selected Tarot and Rune draw without another purchase or an included-quota debit', async () => {
+  jest.useFakeTimers();
+  try {
+    const Component = loadCanvasComponent();
+    for (const kind of ['tarot','runes'] as const) {
+      let release!: (v: unknown) => void;
+      const useOracleCredit = jest.fn(() => new Promise(resolve => { release = resolve; }));
+      const buy = jest.fn();
+      const markUse = jest.fn();
+      const done = jest.fn();
+      const inst = new Component({ start:kind, account:'free', vr:'navN4', homeNov:'true', forecastCover:'photo',
+        real:{account:'free',me:{name:'Локальная проверка',sign:'Рыбы',nat:[]},spreadCredits:1, people:[], purchases:[],friends:[]},
+        oracle:{needsPayment:()=>true,markUse}, buy, useOracleCredit });
+      const open = inst.renderVals()[kind].go;
+      open(); open();
+      expect(useOracleCredit).toHaveBeenCalledTimes(1);
+      expect(useOracleCredit).toHaveBeenCalledWith(kind, 'three', inst);
+      expect(inst.state.screen).not.toBe(kind==='tarot' ? 'tarotDeck' : 'runeDeck');
+      release({spreadId:'three',done});
+      await Promise.resolve();
+      expect(inst.state.screen).toBe(kind==='tarot' ? 'tarotDeck' : 'runeDeck');
+      expect(done).toHaveBeenCalledTimes(1);
+      expect(markUse).not.toHaveBeenCalled();
+      expect(buy).not.toHaveBeenCalled();
+      expect(inst.renderVals()[kind].preProof.shortHash).toMatch(/^#[a-f0-9]{10}$/);
+    }
+  } finally { jest.useRealTimers(); }
+});
+
+test('included spreads run first, and a pending debit is retried even when the displayed balance reaches zero', async () => {
+  jest.useFakeTimers();
+  try {
+    const Component = loadCanvasComponent();
+    const used = jest.fn();
+    const useOracleCredit = jest.fn(async () => ({spreadId:'three',done:jest.fn()}));
+    const real = {account:'free',me:{name:'Локальная проверка',sign:'Рыбы',nat:[]},spreadCredits:1,people:[],purchases:[],friends:[]};
+    const available = new Component({start:'tarot',account:'free',vr:'navN4', homeNov:'true', forecastCover:'photo',
+      real,oracle:{needsPayment:()=>false,markUse:used},useOracleCredit});
+    available.renderVals().tarot.go();
+    expect(available.state.screen).toBe('tarotDeck');
+    expect(used).toHaveBeenCalledWith('tarot');
+    expect(useOracleCredit).not.toHaveBeenCalled();
+    const resumed = new Component({start:'runes',account:'free',vr:'navN4', homeNov:'true', forecastCover:'photo',
+      real:{...real,spreadCredits:0,pendingSpreadKind:'runes'},oracle:{needsPayment:()=>true,markUse:used},useOracleCredit});
+    expect(resumed.renderVals().runes.cta).toBe('Продолжить расклад');
+    resumed.renderVals().runes.go();
+    await Promise.resolve();
+    expect(resumed.state.screen).toBe('runeDeck');
+    expect(useOracleCredit).toHaveBeenCalledTimes(1);
+  } finally { jest.useRealTimers(); }
+});
+
+describe('Release 1.0.35 vc40 UI and natal fixes', () => {
+  test('Astrologer NEBO chat hides bottom tabs and uses WhatsApp-style pinned composer layout', () => {
+    const Component = loadCanvasComponent();
+    const inst = new Component({ start: 'today', account: 'plus', vr: 'navN4', homeNov: 'true', forecastCover: 'photo' });
+    inst.openAstroChat();
+    const vals = inst.renderVals();
+    expect(vals.show.askAnswer).toBe(true);
+    expect(vals.showTabs).toBe(false);
+    expect(typeof vals.ask.chatMount).toBe('function');
+
+    const tpl = fs.readFileSync(path.join(process.cwd(), 'lib/canvasApp/template.json'), 'utf8');
+    expect(tpl).toContain('"class":"nb-astro-log"');
+    expect(tpl).toContain('"class":"nb-astro-foot"');
+    expect(tpl).toContain('"ref":"{{ ask.chatMount }}"');
+
+    const canvasAppSrc = fs.readFileSync(path.join(process.cwd(), 'components/canvasApp/CanvasApp.tsx'), 'utf8');
+    expect(canvasAppSrc).toContain(':host([data-theme="dark"]){background:#0A0B10;}');
+    expect(canvasAppSrc).toContain('.nbs[data-screen="askAnswer"]{overflow:hidden!important;}');
+    expect(canvasAppSrc).toContain('.nb-astro-foot{');
+  });
+
+  test('Year 2027 month card has no colored top bar stripe', () => {
+    const tpl = fs.readFileSync(path.join(process.cwd(), 'lib/canvasApp/template.json'), 'utf8');
+    expect(tpl).not.toContain('year.active.barColor');
+  });
+
+  test('buildCanvasChapters groups story paragraphs cleanly with truthful titles, real why basis, and chapter prev/next nav', () => {
+    const chart = canonicalNatalChart();
+    const interpretation = buildNatalInterpretation(chart, 'ru');
+    const byTopic = (topic: string) => interpretation.meanings.find((m) => m.topics[0] === topic)?.id ?? interpretation.storyMeaningIds[0];
+    const reading = {
+      schemaVersion: 'natal-unified-reading-v1' as const,
+      contractVersion: 'natal-unified-reading-v2' as const,
+      interpretationVersion: interpretation.schemaVersion,
+      tier: 'premium' as const,
+      story: [
+        { id: 'story:1', text: 'Первый абзац о характере и общем темпе.', meaningIds: [byTopic('character')] },
+        { id: 'story:2', text: 'Второй абзац о том, как ты держишь ритм.', meaningIds: [byTopic('emotions')] },
+        { id: 'story:3', text: 'Третий абзац про разговор и обмен мыслями.', meaningIds: [byTopic('communication')] },
+        { id: 'story:4', text: 'Четвёртый абзац про слова и проверку версий.', meaningIds: [byTopic('communication')] },
+        { id: 'story:5', text: 'Пятый абзац про дела и привычный способ действовать.', meaningIds: [byTopic('work')] },
+      ],
+      topics: interpretation.topics.slice(0, 3).map((topic, idx) => ({
+        key: topic.key,
+        title: topic.title,
+        blocks: [
+          { id: `topic:${topic.key}:1`, text: `Глубокий разбор темы ${idx + 1}, абзац один.`, meaningIds: topic.meaningIds.slice(0, 2) },
+          { id: `topic:${topic.key}:2`, text: `Глубокий разбор темы ${idx + 1}, абзац два.`, meaningIds: topic.meaningIds.slice(2, 4).length ? topic.meaningIds.slice(2, 4) : topic.meaningIds.slice(0, 1) },
+        ],
+      })),
+      meaningIds: interpretation.storyMeaningIds,
+      evidenceIds: interpretation.evidence.slice(0, 4).map((e) => e.id),
+    };
+
+    const built = buildCanvasChapters(chart as never, reading, true);
+    expect(built).not.toBeNull();
+    // 5 blocks must group into 2 substantial chapters (3 + 2), never 5 tiny 1-paragraph chapters
+    expect(built!.story).toHaveLength(2);
+    expect(built!.story[0].paras).toHaveLength(3);
+    expect(built!.story[1].paras).toHaveLength(2);
+    expect(built!.story[0].title).toBe('Главное о тебе');
+    expect(built!.story[1].title).not.toBe('Чувства и близость');
+    expect(built!.story[0].why).toMatch(/^В твоей карте это опирается на:/);
+    expect(built!.story[1].why).toMatch(/^В твоей карте это опирается на:/);
+    expect(built!.topics.every((t) => typeof t.why === 'string' && t.why.startsWith('В твоей карте это опирается на:'))).toBe(true);
+
+    const Component = loadCanvasComponent();
+    const inst = new Component({
+      start: 'mine',
+      account: 'plus',
+      vr: 'navN4',
+      homeNov: 'true',
+      forecastCover: 'photo',
+      real: {
+        account: 'plus',
+        me: { name: 'Михаил', sign: 'Рыбы', nat: [], chReal: built },
+        people: [], purchases: [], friends: [],
+      },
+    });
+    const listVals = inst.renderVals();
+    expect(listVals.chapters).toHaveLength(2);
+    listVals.chapters[0].open();
+    const ch1 = inst.renderVals().chapterPage;
+    expect(ch1.hasWhy).toBe(true);
+    expect(ch1.hasNav).toBe(true);
+    expect(ch1.hasPrev).toBe(false);
+    expect(ch1.hasNext).toBe(true);
+    ch1.openNext();
+    const ch2 = inst.renderVals().chapterPage;
+    expect(ch2.title).toBe(built!.story[1].title);
+    expect(ch2.hasPrev).toBe(true);
+    expect(ch2.hasNext).toBe(false);
+  });
 });
