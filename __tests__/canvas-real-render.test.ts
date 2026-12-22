@@ -1263,3 +1263,41 @@ test('Canvas renders again without sending the same screen, publishes a changed 
   expect(send).toHaveBeenCalledTimes(3);
   expect(Object.keys(send.mock.calls[2][0]).sort()).toEqual(['navHub','period','popup','screen','seg']);
 });
+
+describe('Canvas settings, welcome and guest checkout screens', () => {
+  test('settings title is not Profile, and welcome shows only current destinations', () => {
+    const Component = loadCanvasComponent();
+    const app = new Component({ start: 'profile' });
+    expect(app.renderVals().bar.title).toBe('Настройки');
+    const home = new Component({ start: 'today', vr: 'navN4', homeNov: 'true' });
+    expect(home.renderVals().coach.on).toBe(false);
+    home.setState({ coach: 0 });
+    for (const title of ['Главная', 'Астрология', 'Совместимость', 'Ещё']) {
+      const current = home.renderVals();
+      expect(current.coach.title).toBe(title);
+      current.coachNext();
+    }
+    expect(home.renderVals().coach.on).toBe(false);
+  });
+
+  test('guest Premium shows Yandex sign-in without opening payment and restores the selected plan only', () => {
+    const Component = loadCanvasComponent();
+    const signIn = jest.fn();
+    const buy = jest.fn();
+    const guest = new Component({ start: 'plus', guestCheckout: true, signIn, buy });
+    guest.setState({ plan: 'quarter' });
+    guest.renderVals().buyPlus();
+    expect(buy).not.toHaveBeenCalled();
+    const prompt = guest.renderVals().pop;
+    expect(prompt.title).toBe('Войди, чтобы продолжить покупку');
+    const yandex = prompt.buttons.find((button: { label?: string }) => button.label === 'Войти с Яндекс ID');
+    expect(yandex).toBeDefined();
+    yandex.go();
+    expect(signIn).toHaveBeenCalledWith('yandex', guest, expect.objectContaining({ screen: 'plus', plan: 'quarter' }));
+    const shop = new Component({ start: 'today', purchaseStart: { screen: 'plus', popup: null, plan: 'quarter' }, account: 'free', buy });
+    expect(shop.state).toMatchObject({ screen: 'plus', popup: null, plan: 'quarter' });
+    expect(buy).not.toHaveBeenCalled();
+    shop.renderVals().buyPlus();
+    expect(buy).toHaveBeenCalledTimes(1);
+  });
+});

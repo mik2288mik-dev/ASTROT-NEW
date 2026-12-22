@@ -13,6 +13,7 @@ import { loadAppPromoPopup, markAppPromoPopupSeen, shouldShowAppPromoPopup } fro
 import { feedCommunity, getUnreadFeedCount, loadNeboFeed, markFeedSeen, type NeboFeedPost } from '../../services/neboFeedService';
 import Component from '../../lib/canvasApp/canvasLogic';
 import { CANVAS_CSS, CANVAS_FONTS } from '../../lib/canvasApp/canvasStyles';
+import { createCanvasAccessJourney, createdDuringSignIn, purchaseReturnState } from '../../lib/canvasApp/accessJourney';
 import { buildCanvasChapters, buildCanvasDayCard, buildCanvasDayRune, buildCanvasMood, buildCanvasOracle, buildCanvasPeriod, buildCanvasPeople, buildCanvasYear, buildCanvasPurchases, buildCanvasRealData, buildCanvasToday, canvasDateLine, canvasSignKey, type CanvasRealData } from '../../lib/canvasApp/realData';
 import { calculateExtendedSynastry, getCachedDailySignHoroscope, getCachedWeeklySignHoroscope, getCompatibilityPreview, type CompatibilityPreviewPerson } from '../../services/astrologyService';
 import { apiFetch, apiUrl, clearAppSessionAndLocalData } from '../../services/apiClient';
@@ -86,9 +87,12 @@ type CanvasInstance = {
     h28LightboxImg?: string;
     astroAvatarViewerOpen?: boolean;
     astroProfileOpen?: boolean;
+    coach?: number;
+    navHub?: string | null;
+    period?: string;
   };
   setState: (patch: Record<string, unknown>) => void;
-  lastVals?: { bar?: { back?: boolean }; back?: () => void };
+  lastVals?: { bar?: { back?: boolean }; back?: () => void; pop?: { close?: () => void } };
   paid: () => void;
   toast: (text: string) => void;
 };
@@ -121,6 +125,8 @@ class CanvasErrorBoundary extends React.Component<{ children: React.ReactNode },
 const APP_CSS = `
 :host{--nb-top-safe:max(env(safe-area-inset-top,0px),38px);--nb-bot-safe:max(env(safe-area-inset-bottom,0px),18px);}
 .nbs,.h28-scroll,.nebo-chat-log{overflow-x:hidden!important;overscroll-behavior-x:none;overscroll-behavior-y:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;}
+.nbs[data-screen="profile"] ~ [data-social-bar] .nebo-top-title{left:50%;right:auto;transform:translateX(-50%);top:calc(var(--nb-top-safe) + 6px);min-height:40px;padding:0 18px;white-space:nowrap;line-height:1;border:1px solid rgba(255,255,255,.92);border-radius:999px;background:rgba(255,255,255,.82);box-shadow:0 4px 16px rgba(15,20,42,.12),inset 0 1px 0 rgba(255,255,255,.95);backdrop-filter:blur(16px) saturate(155%);-webkit-backdrop-filter:blur(16px) saturate(155%);}
+.nbs[data-screen="profile"][data-dark="true"] ~ [data-social-bar] .nebo-top-title{background:rgba(34,36,46,.86);border-color:rgba(255,255,255,.18);box-shadow:0 5px 16px rgba(0,0,0,.32);}
 .nbs:has(.ast-year-target){--year-edge:linear-gradient(to bottom,transparent calc(var(--nb-top-safe) + 45px),#000 calc(var(--nb-top-safe) + 56px));-webkit-mask-image:var(--year-edge);mask-image:var(--year-edge);}
 .nbs .ast-year-target,.nbs .year-locked{scroll-margin-top:calc(var(--nb-top-safe) + 56px);}
 .h28-post,.h28-card,.ast-card,.n29-card,.g-card{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}
@@ -469,11 +475,52 @@ export default function CanvasApp() {
     root.render(<CanvasRoot key="loading" start="splash" hold />);
     const instance = instanceRef;
     let handlePendingTap: (() => void) | undefined;
+    let currentProfile: UserProfile | null = null;
+    const storage = (kind: 'sessionStorage' | 'localStorage') => {
+      try { return window[kind]; } catch { return undefined; }
+    };
+    const journey = createCanvasAccessJourney(storage('sessionStorage'), storage('localStorage'));
+    // A previous app version marked every login (including guests) for a tour.
+    try { window.localStorage.removeItem('nebo.canvas.tour'); } catch {}
+    let welcomeTimer = 0;
+    let cancelPurchaseAuth: (() => void) | null = null;
+    const showWelcomeOnHome = (app: CanvasInstance | null) => {
+      window.clearTimeout(welcomeTimer);
+      const profile = currentProfile;
+      const home = () => app?.state.screen === 'today' && !app.state.popup
+        && (!app.state.navHub || app.state.navHub === 'hubNHome') && app.state.period === 'day';
+      if (cancelled || !app || !profile || !journey.hasWelcome(profile) || !home()) return;
+      welcomeTimer = window.setTimeout(() => {
+        if (cancelled || app !== instance.current || profile.id !== currentProfile?.id || !home() || !journey.hasWelcome(profile)) return;
+        journey.markWelcomeShown(profile);
+        app.setState({ tour: false, coach: 0, coachSet: 'today', coachRect: null });
+      }, 350);
+    };
+    const detectFirstSignIn = async (profile: UserProfile | null) => {
+      if (!profile?.id || profile.isGuest) return;
+      const started = journey.signInStart();
+      if (started === null) return;
+      journey.clearSignIn();
+      // /users/me and older native sign-in responses do not include createdAt.
+      // The current authenticated account's existing GET /users/:id does.
+      const creation: unknown = profile.createdAt ?? await apiFetch(`/api/users/${encodeURIComponent(String(profile.id))}`, {
+        method: 'GET', cache: 'no-store',
+      }, 8000).then(async response => {
+        if (!response.ok) return null;
+        const data = await response.json() as { id?: string | number; createdAt?: unknown };
+        return String(data.id) === String(profile.id) ? data.createdAt : null;
+      }).catch(() => null);
+      if (cancelled || !createdDuringSignIn(creation, started)) return;
+      journey.confirmNewAccount(profile);
+      showWelcomeOnHome(instance.current);
+    };
     const attachCanvas = (app: CanvasInstance | null) => {
       instance.current = app;
-      if (app) handlePendingTap?.();
+      if (app) {
+        handlePendingTap?.();
+        showWelcomeOnHome(app);
+      }
     };
-    let currentProfile: UserProfile | null = null;
     let renderAccessRef: ((profile: UserProfile | null, startOverride?: 'auth' | 'entry' | 'email', initialToast?: string) => void) | null = null;
     let signingOut = false;
     const performCleanSignOut = async (mode: 'logout' | 'delete') => {
@@ -500,6 +547,8 @@ export default function CanvasApp() {
         clearNatalUnifiedReadingCache(String(activeProfile.id));
       }
       clearPersonalForecastSessionCache();
+      journey.clearPurchase();
+      journey.clearSignIn();
       await Promise.allSettled([
         clearAppSessionAndLocalData(),
         clearNativeProviderCredentialState(),
@@ -532,7 +581,7 @@ export default function CanvasApp() {
     const buy = async (kind: string, label: string) => {
       const app = instance.current;
       const profile = currentProfile;
-      if (!app || !profile?.id) return;
+      if (!app || !profile?.id || profile.isGuest) return;
       const planLabel = kind === 'plus' ? PLAN_BY_LABEL.slice().reverse().find(([pattern]) => pattern.test(label))?.[1] : undefined;
       const product = kind === 'gift' ? GIFT_BY_LABEL.find(([pattern]) => pattern.test(label))?.[1] : ONE_TIME_BY_KIND[kind];
       if (!canBuyOneTimeProducts() || (!planLabel && !product)) { handoff('pay'); return; }
@@ -614,8 +663,7 @@ export default function CanvasApp() {
       const tryOfferNotif = () => {
         if (cancelled) return;
         const st = instance.current?.state as { coach?: number; tour?: boolean } | undefined;
-        let tourPending = false;
-        try { tourPending = window.localStorage.getItem('nebo.canvas.tour') === '1'; } catch {}
+        const tourPending = journey.hasWelcome(profile);
         if (tourPending || (typeof st?.coach === 'number' && st.coach >= 0)) {
           offer = window.setTimeout(tryOfferNotif, 2000);
           return;
@@ -629,9 +677,16 @@ export default function CanvasApp() {
       ? CapacitorApp.addListener('backButton', () => {
         const app = instance.current;
         if (!app) return;
+        if (cancelPurchaseAuth && ['auth', 'email', 'code'].includes(app.state.screen || '')) {
+          const cancel = cancelPurchaseAuth;
+          cancelPurchaseAuth = null;
+          cancel();
+          return;
+        }
         if (app.state.h28LightboxImg) app.setState({ h28LightboxImg: '', h28LightboxCap: '' });
         else if (app.state.astroAvatarViewerOpen) app.setState({ astroAvatarViewerOpen: false });
         else if (app.state.astroProfileOpen) app.setState({ astroProfileOpen: false });
+        else if (app.state.popup === 'signin' && app.lastVals?.pop?.close) app.lastVals.pop.close();
         else if (app.state.popup) app.setState({ popup: null });
         else if (app.lastVals?.bar?.back) app.lastVals.back?.();
         else if (app.state.screen !== 'today') app.setState({ screen: 'today' });
@@ -672,15 +727,26 @@ export default function CanvasApp() {
       } : undefined;
       return { moonDays, moonSummary };
     };
-    let renderBrowseNoChart: (profile: UserProfile | null) => void = () => undefined;
+    let renderBrowseNoChart: (profile: UserProfile | null, purchase?: Record<string, unknown> | null) => void = () => undefined;
     let guestProfilePromise: Promise<UserProfile | null> | null = null;
-    const renderAccess = (profile: UserProfile | null, startOverride?: 'auth' | 'entry' | 'email', initialToast?: string) => {
+    const cameIn = () => {
+      cancelPurchaseAuth = null;
+      writeBrowseNoChart(false);
+      window.location.replace('/');
+    };
+    const providerSignIn = (provider: 'yandex' | 'vk', failed: (error: unknown) => void) => {
+      journey.beginSignIn();
+      void authenticateWithProvider(provider, 'login')
+        .then(result => { if (result) cameIn(); })
+        .catch(error => {
+          journey.clearSignIn();
+          journey.clearPurchase();
+          failed(error);
+        });
+    };
+    const renderAccess = (profile: UserProfile | null, startOverride?: 'auth' | 'entry' | 'email', initialToast?: string, cancel?: () => void) => {
       setCanvasReady(true);
-      const cameIn = () => {
-        writeBrowseNoChart(false);
-        try { window.localStorage.setItem('nebo.canvas.tour', '1'); } catch { /* the hints are optional */ }
-        window.location.replace('/');
-      };
+      cancelPurchaseAuth = cancel ?? null;
       let challengeId = '';
       let cityTimer = 0;
       const fail = (app: CanvasInstance, error: unknown) => {
@@ -689,10 +755,14 @@ export default function CanvasApp() {
         if (text) app.toast(text);
       };
       const access = {
+        cancel: cancel ? () => { cancelPurchaseAuth = null; cancel(); } : undefined,
         provider: (provider: 'yandex' | 'vk', app: CanvasInstance) => {
-          void authenticateWithProvider(provider, 'login').then((result) => { if (result) cameIn(); }).catch((error) => fail(app, error));
+          providerSignIn(provider, error => fail(app, error));
         },
         guest: () => {
+          if (cancel) { cancelPurchaseAuth = null; cancel(); return; }
+          journey.clearPurchase();
+          journey.clearSignIn();
           setAuthSessionMode('guest');
           writeBrowseNoChart(true);
           if (profile?.isGuest && profile.id) {
@@ -733,7 +803,7 @@ export default function CanvasApp() {
           void completePasswordReset({ challengeId, code: (draft.code ?? '').trim(), password, passwordConfirmation: confirm }).then(cameIn).catch((error) => fail(app, error));
         },
         verify: (code: string, app: CanvasInstance) => {
-          void verifyEmailPasswordRegistration(challengeId, code).then(cameIn).catch(() => app.setState({ codeState: 'error' }));
+          void verifyEmailPasswordRegistration(challengeId, code).then(account => { journey.confirmNewAccount(account); cameIn(); }).catch(() => app.setState({ codeState: 'error' }));
         },
         cities: (text: string, app: CanvasInstance) => {
           window.clearTimeout(cityTimer);
@@ -834,8 +904,34 @@ export default function CanvasApp() {
       );
     };
     renderAccessRef = renderAccess;
-    renderBrowseNoChart = (profile: UserProfile | null) => {
+    const signInFromScreen = (
+      profile: UserProfile | null,
+      method: 'yandex' | 'vk' | 'email' | 'auth',
+      app?: CanvasInstance,
+      rawPurchase?: unknown,
+      cancel?: (purchase: Record<string, unknown>) => void,
+    ) => {
+      const purchase = purchaseReturnState(rawPurchase);
+      if (purchase) journey.savePurchase(purchase);
+      if (method === 'yandex' || method === 'vk') {
+        providerSignIn(method, error => {
+          const message = readableAuthError(error);
+          if (message) app?.toast(message);
+        });
+        return;
+      }
+      const close = purchase && cancel ? () => {
+        journey.clearSignIn();
+        journey.clearPurchase();
+        cancel(purchase);
+      } : undefined;
+      renderAccess(profile, method === 'email' ? 'email' : 'auth', undefined, close);
+    };
+    renderBrowseNoChart = (profile: UserProfile | null, purchase?: Record<string, unknown> | null) => {
       setCanvasReady(true);
+      currentProfile = profile;
+      const isGuest = !profile?.id || profile.isGuest;
+      const accountMode = isGuest ? 'guest' : profile.isPremium ? 'plus' : 'free';
       if (initialWinter) {
         try {
           if (window.localStorage.getItem('nebo_winter_notice_seen_v1') !== '1') {
@@ -857,7 +953,7 @@ export default function CanvasApp() {
       let activeProfile: UserProfile | null = profile;
       if (guestProfilePromise) {
         void guestProfilePromise.then((resolved) => {
-          if (resolved) activeProfile = resolved;
+          if (resolved) { activeProfile = resolved; if (!cancelled) currentProfile = resolved; }
         }).catch(() => undefined);
       }
       let renderBrowseNow: () => void = () => undefined;
@@ -902,9 +998,9 @@ export default function CanvasApp() {
         app.toast('Не получилось открыть окно отправки');
       };
       const buildBrowseReal = (): CanvasRealData & { feed?: NeboFeedPost[] } => ({
-        account: 'free',
+        account: accountMode === 'guest' ? 'free' : accountMode,
         signIdx: 11,
-        me: { name: 'Гость', letter: 'Г', sign: 11, signLabel: 'Рыбы' },
+        me: { name: isGuest ? 'Гость' : (profile?.name || 'Мой аккаунт'), letter: isGuest ? 'Г' : (profile?.name?.trim()[0] || 'Н').toUpperCase(), sign: 11, signLabel: 'Рыбы' },
         dayCard: buildCanvasDayCard(activeProfile ? String(activeProfile.id) : 'guest'),
         dayRune: buildCanvasDayRune(activeProfile ? String(activeProfile.id) : 'guest'),
         today: {
@@ -928,23 +1024,21 @@ export default function CanvasApp() {
             ref={attachCanvas}
             resolveApiUrl={apiUrl}
             noChart={true}
-            signIn={(method: 'yandex' | 'vk' | 'email' | 'auth', app?: CanvasInstance) => {
-              if (method === 'yandex' || method === 'vk') {
-                void authenticateWithProvider(method, 'login')
-                  .then((result) => {
-                    if (result) {
-                      writeBrowseNoChart(false);
-                      window.location.replace('/');
-                    }
-                  })
-                  .catch((error) => {
-                    const msg = readableAuthError(error);
-                    if (msg) app?.toast(msg);
-                  });
+            signIn={(method: 'yandex' | 'vk' | 'email' | 'auth', app?: CanvasInstance, target?: unknown) =>
+              signInFromScreen(activeProfile, method, app, target, saved => renderBrowseNoChart(activeProfile, saved))
+            }
+            onWelcomeHome={showWelcomeOnHome}
+            purchaseStart={purchase}
+            guestCheckout={isGuest}
+            buy={isGuest ? undefined : (kind: string, label: string, app: CanvasInstance, target: unknown) => {
+              if (!activeProfile?.id || activeProfile.isGuest) return;
+              // These products need the birth data for the promised result, not for account creation.
+              if (['buyNatal', 'season', 'season3', 'year', 'poster'].includes(kind)) {
+                journey.savePurchase(target);
+                renderAccess(activeProfile, 'entry', 'Сначала добавь данные рождения, чтобы получить этот разбор или постер.');
                 return;
               }
-              writeBrowseNoChart(false);
-              renderAccess(activeProfile, method === 'email' ? 'email' : 'auth');
+              return buy(kind, label);
             }}
             requestSetup={(reason?: string) => {
               writeBrowseNoChart(false);
@@ -966,7 +1060,7 @@ export default function CanvasApp() {
             overlayRoot={shadow}
             nextPage={params.get('nextPage') ?? 'home'}
             start="today"
-            account="guest"
+            account={accountMode}
             pairMode="sign"
             real={buildBrowseReal()}
             feed={browseFeed}
@@ -1003,7 +1097,7 @@ export default function CanvasApp() {
           const shownThisLaunch = window.sessionStorage.getItem('nebo_premium_offer_session_v1') === '1';
           if (offerStillActive && !shownThisLaunch) {
             window.setTimeout(() => {
-              if (!cancelled && instance.current && !instance.current.state.popup && instance.current.state.screen !== 'plus' && instance.current.state.account !== 'plus') {
+              if (!cancelled && instance.current && !instance.current.state.popup && !['shop', 'plus', 'gift'].includes(instance.current.state.screen || '') && (instance.current.state.coach ?? -1) < 0 && !journey.hasWelcome(currentProfile) && instance.current.state.account !== 'plus') {
                 try { window.sessionStorage.setItem('nebo_premium_offer_session_v1', '1'); } catch {}
                 instance.current.setState({ popup: 'premiumOffer' });
               }
@@ -1030,6 +1124,8 @@ export default function CanvasApp() {
       if (cancelled) return;
       const isDev = process.env.NODE_ENV !== 'production';
       const demo = isDev && window.location.pathname === '/canvas';
+      const returnedPurchase = demo ? null : journey.takePurchase(loaded?.profile ?? null);
+      if (!demo) void detectFirstSignIn(loaded?.profile ?? null);
       if (!demo && !loaded?.profile.isSetup) {
         if (hasTelegramMiniAppContext()) {
           window.location.replace('/?classic=auth');
@@ -1055,8 +1151,9 @@ export default function CanvasApp() {
           );
           return;
         }
-        if (readBrowseNoChart()) {
-          renderBrowseNoChart(loaded?.profile ?? null);
+        if (returnedPurchase || readBrowseNoChart()) {
+          if (returnedPurchase) writeBrowseNoChart(true);
+          renderBrowseNoChart(loaded?.profile ?? null, returnedPurchase);
           return;
         }
         // A silent guest made by the first launch still gets to choose how to come in.
@@ -1508,6 +1605,7 @@ export default function CanvasApp() {
         } catch {}
         app.toast('Не получилось открыть окно отправки');
       };
+      let purchaseStart = returnedPurchase;
       const render = (real: (CanvasRealData & { feed?: NeboFeedPost[] }) | null) => root?.render(
         <CanvasErrorBoundary>
         <CanvasRoot
@@ -1515,15 +1613,14 @@ export default function CanvasApp() {
           onTelemetryView={real ? (snap: CanvasTraceSnapshot) => updateTrace(loaded?.profile.id==null ? null : String(loaded.profile.id),snap) : undefined}
           ref={attachCanvas}
           resolveApiUrl={apiUrl}
-          signIn={real ? ((method: 'yandex' | 'vk' | 'email' | 'auth', app?: CanvasInstance) => {
-            if (method === 'yandex' || method === 'vk') {
-              void authenticateWithProvider(method, 'login')
-                .then((result) => { if (result) window.location.replace('/'); })
-                .catch((error) => { const msg = readableAuthError(error); if (msg) app?.toast(msg); });
-              return;
-            }
-            renderAccess(loaded?.profile ?? null, method === 'email' ? 'email' : 'auth');
-          }) : undefined}
+          signIn={real ? ((method: 'yandex' | 'vk' | 'email' | 'auth', app?: CanvasInstance, target?: unknown) =>
+            signInFromScreen(loaded?.profile ?? null, method, app, target, saved => {
+              purchaseStart = saved;
+              renderNow();
+            })) : undefined}
+          purchaseStart={purchaseStart}
+          onWelcomeHome={showWelcomeOnHome}
+          guestCheckout={Boolean(loaded?.profile.isGuest)}
           handoff={real ? handoff : undefined}
           buy={real ? buy : undefined}
           vr={params.get('vr') ?? 'navN4'}
@@ -1633,7 +1730,7 @@ export default function CanvasApp() {
           if (offerStillActive && !shownThisLaunch) {
             window.localStorage.removeItem('nebo_premium_offer_pending_v1');
             window.setTimeout(() => {
-              if (!cancelled && instance.current && !instance.current.state.popup && instance.current.state.screen !== 'plus' && instance.current.state.account !== 'plus') {
+              if (!cancelled && instance.current && !instance.current.state.popup && !['shop', 'plus', 'gift'].includes(instance.current.state.screen || '') && (instance.current.state.coach ?? -1) < 0 && !journey.hasWelcome(currentProfile) && instance.current.state.account !== 'plus') {
                 try { window.sessionStorage.setItem('nebo_premium_offer_session_v1', '1'); } catch {}
                 instance.current.setState({ popup: 'premiumOffer' });
               }
@@ -1736,17 +1833,12 @@ export default function CanvasApp() {
         void getCharts(String(loaded.profile.id), { repairPrimary: false })
           .then((response) => { if (!cancelled) { primaryChartId = (response.charts ?? []).find((chart) => chart.is_primary)?.id ?? null; people = buildCanvasPeople(response.charts ?? []); (response.charts ?? []).forEach((chart) => chartsByKey.set(`chart${chart.id}`, chart.chart_data)); render(compose()); } })
           .catch(() => undefined);
-        try {
-          if (window.localStorage.getItem('nebo.canvas.tour') === '1') {
-            window.localStorage.removeItem('nebo.canvas.tour');
-            window.setTimeout(() => instance.current?.setState({ tour: true, coach: 0, coachSet: 'today', coachRect: null }), 1200);
-          }
-        } catch { /* the hints are optional */ }
         void loadReading(loaded).then((value) => { if (!cancelled && value) { reading = value; render(compose()); } });
       }
     });
     return () => {
       cancelled = true;
+      window.clearTimeout(welcomeTimer);
       notifyCleanup.forEach((stop) => stop());
       void backListener?.then((listener) => listener.remove());
       window.removeEventListener('resize', onResize);
