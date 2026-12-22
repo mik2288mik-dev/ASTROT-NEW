@@ -1,6 +1,6 @@
 import { createCipheriv, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { telegramApiRequest, useTelegramRelay } from './telegramRelay';
+import { useTelegramRelay } from './telegramRelay';
 
 // Only the current handoff lives in memory. The existing outbox owns retries and delivery.
 type Pending = { finish: (reply: Response) => void; packet: string };
@@ -21,7 +21,12 @@ function seal(job: object): string {
 
 export async function loginTelegramRequest(token: string, method: 'sendMessage' | 'getMe', payload: unknown) {
   if (!useTelegramRelay() || !bridge.lastPoll || Date.now() - bridge.lastPoll > 35_000) {
-    return telegramApiRequest(token, method, payload, { signal: AbortSignal.timeout(8_000) });
+    // When the Railway service is offline, its forward endpoint is offline too.
+    // Choose a single route before sending. Never retry a timed-out send inline.
+    return fetch(`https://api.telegram.org/bot${token}/${method}`, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8_000),
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
+    });
   }
   const id = randomUUID();
   const packet = seal({ id, token, method, payload, until: Date.now() + 10_000 });
