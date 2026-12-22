@@ -1,8 +1,8 @@
-// Database connection utility for Railway
-// This file handles connection to Railway Database
+// Database connection utility for Timeweb
+// This file handles connection to Timeweb PostgreSQL Database
 // 
 // Uses process.env.DATABASE_URL from environment variables
-// DATABASE_URL should be set in Railway Variables or .env file
+// DATABASE_URL should be set in Timeweb environment variables or .env file
 // Format: postgresql://user:password@host:port/database
 
 import crypto from 'crypto';
@@ -37,7 +37,7 @@ import type {
 import { isGuestUserId } from './userId';
 
 // Read DATABASE_URL from environment variables
-// This is set in Railway Variables or .env file
+// This is set in Timeweb environment variables or .env file
 const DATABASE_URL = resolveDatabaseUrl();
 
 function safeDatabaseEndpoint(value: string): string {
@@ -383,7 +383,7 @@ function normalizeBirthDateValue(value?: string | Date | null): string {
 // Check if DATABASE_URL is configured
 if (!DATABASE_URL) {
   log.warn('DATABASE_URL is not set. Database operations will fail.');
-  log.warn('Please ensure DATABASE_URL is set in Railway environment variables.');
+  log.warn('Please ensure DATABASE_URL is set in Timeweb environment variables.');
 } else {
   log.info(`DATABASE_URL configured: ${safeDatabaseEndpoint(DATABASE_URL)}`);
 }
@@ -502,7 +502,7 @@ export function getPrimaryPool(): Pool {
 }
 
 /**
- * Execute a query against Railway Database
+ * Execute a query against Timeweb Database
  */
 export async function queryDatabase(query: string, params?: any[]): Promise<any> {
   if (!DATABASE_URL) {

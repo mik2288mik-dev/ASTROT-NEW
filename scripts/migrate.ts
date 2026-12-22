@@ -41,8 +41,8 @@ function logConnectionHint(error: unknown): void {
   if (!/ENOTFOUND|getaddrinfo|ECONNREFUSED|timeout/i.test(message)) return;
 
   console.error('Connection troubleshooting:');
-  console.error('  1. Verify DATABASE_URL/DATABASE_PUBLIC_URL points to the intended Railway PostgreSQL service.');
-  console.error('  2. Use Railway internal hostnames only inside Railway runtime.');
+  console.error('  1. Verify DATABASE_URL points to the intended Timeweb PostgreSQL database.');
+  console.error('  2. Check that the database host and port are reachable from this environment.');
   console.error('  3. Check that the PostgreSQL service is running and reachable.');
 }
 
