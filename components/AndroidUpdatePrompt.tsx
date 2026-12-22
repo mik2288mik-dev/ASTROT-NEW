@@ -29,7 +29,7 @@ export function AndroidUpdatePrompt({ open, required, versionName, onClose }: {
       {required ? (
         <p>Доступна новая версия NEBO{versionName ? ` ${versionName}` : ''}. Обнови приложение, чтобы пользоваться всеми разделами. Пока можно остаться на главной.</p>
       ) : (
-        <p>В RuStore доступно обновление. Скачай новую версию NEBO.</p>
+        <p>В RuStore вышла новая версия NEBO{versionName ? ` ${versionName}` : ''}. Обнови приложение, чтобы получить исправления и новинки.</p>
       )}
       {error ? <p role="alert">Не удалось открыть обновление. Попробуй ещё раз или открой NEBO в RuStore.</p> : null}
     </CosmicSheet>
