@@ -15,6 +15,7 @@ import { getRuStoreReviewsStatus, ruStoreReviewsConfigured } from '../../../lib/
 import { isTelegramSourceConfigured } from '../../../lib/admin/dataSource';
 import { getMyTrackerConfig } from '../../../lib/myTracker';
 import { telegramApiRequest, telegramRelayAuthorized, useTelegramRelay } from '../../../lib/telegramRelay';
+import { loginTelegramRequest } from '../../../lib/loginRelay';
 
 /**
  * Read-only health of owner bots and notification delivery for the operator.
@@ -33,10 +34,11 @@ function statusAuthorized(req: NextApiRequest): boolean {
   return telegramRelayAuthorized(supplied);
 }
 
-async function telegramReachable(token: string | undefined): Promise<string> {
+async function telegramReachable(token: string | undefined, visit = false): Promise<string> {
   if (!token) return 'not_configured';
   try {
-    const response = await telegramApiRequest(token, 'getMe', {}, { signal: AbortSignal.timeout(10_000) });
+    const response = visit ? await loginTelegramRequest(token, 'getMe', {})
+      : await telegramApiRequest(token, 'getMe', {}, { signal: AbortSignal.timeout(10_000) });
     const data = await response.json().catch(() => null);
     return response.ok && data?.ok === true ? 'ok' : `http_${response.status}`;
   } catch (error) {
@@ -51,7 +53,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const ops = getNeboOpsConfig();
   const [telegram, settings, outbox, telemetry] = await Promise.all([
-    telegramReachable(ops?.token),
+    telegramReachable(ops?.token, req.query.visitRelay === '1'),
     getNeboBotSettings(),
     getPool().query(
       `SELECT
@@ -113,6 +115,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
          (SELECT COUNT(DISTINCT user_id) FROM app_sessions, b WHERE created_at >= (b.s AT TIME ZONE 'UTC'))::int AS new_auth_sessions,
          (SELECT COUNT(DISTINCT user_id) FROM user_sessions, b WHERE last_seen_at >= (b.s AT TIME ZONE 'UTC'))::int AS session_last_seen,
          (SELECT COUNT(DISTINCT user_id) FROM nebo_ops_outbox, b WHERE event_type IN ('login', 'activity') AND occurred_at >= b.s)::int AS owner_visit_facts,
+         (SELECT MAX(sent_at) FROM nebo_ops_outbox WHERE status = 'sent' AND telegram_message_id IS NOT NULL
+            AND (event_type = 'login' OR (event_type = 'activity' AND payload_json->>'eventType' IN ('app_open','app_opened')))) AS last_visit_sent_at,
+         (SELECT MIN(next_attempt_at) FROM nebo_ops_outbox WHERE status IN ('failed', 'pending')
+            AND (event_type = 'login' OR (event_type = 'activity' AND payload_json->>'eventType' IN ('app_open','app_opened')))) AS next_visit_retry_at,
          (SELECT COUNT(*) FROM users, b WHERE created_at >= b.s)::int AS new_users`,
     ).then((result) => result.rows[0]).catch((error) => ({ error: error instanceof Error ? error.message.slice(0, 200) : 'failed' }));
   }

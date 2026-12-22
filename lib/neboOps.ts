@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { telegramApiRequest } from './telegramRelay';
+import { loginTelegramRequest } from './loginRelay';
 import type { PoolClient } from 'pg';
 import { getPool } from './db';
 import type { TelegramReplyMarkup } from './telegramBot';
@@ -676,6 +677,7 @@ async function sendNeboOpsWithConfig(
   config: NeboOpsConfig | null,
   method: 'sendMessage' | 'sendPhoto',
   body: Payload,
+  visit = false,
 ): Promise<SendResult> {
   if (!config) return { ok: false, error: 'OPS_UNCONFIGURED' };
   let client: PoolClient | null = null;
@@ -696,8 +698,11 @@ async function sendNeboOpsWithConfig(
     if (delay > 0) await new Promise<void>((resolve) => setTimeout(resolve, delay));
     await client.query("UPDATE nebo_ops_delivery_state SET next_send_at = NOW() + INTERVAL '1100 milliseconds' WHERE id = 1");
     try {
-      const response = await telegramApiRequest(config.token, method, { chat_id: config.chatId, ...body },
-        { signal: AbortSignal.timeout(method === 'sendPhoto' ? 20_000 : REQUEST_TIMEOUT_MS) });
+      const payload = { chat_id: config.chatId, ...body };
+      const response = visit && method === 'sendMessage'
+        ? await loginTelegramRequest(config.token, method, payload)
+        : await telegramApiRequest(config.token, method, payload,
+          { signal: AbortSignal.timeout(method === 'sendPhoto' ? 20_000 : REQUEST_TIMEOUT_MS) });
       const data = await response.json().catch(() => null);
       if (response.ok && data?.ok === true && Number.isSafeInteger(data.result?.message_id)) {
         return { ok: true, messageId: data.result.message_id };
@@ -739,13 +744,13 @@ function withoutWebAppButtons(markup: NeboReplyMarkup): NeboReplyMarkup | undefi
 export async function sendNeboOpsTextWithConfig(
   config: NeboOpsConfig | null,
   message: string,
-  options?: { replyMarkup?: NeboReplyMarkup; interactive?: boolean },
+  options?: { replyMarkup?: NeboReplyMarkup; interactive?: boolean; visit?: boolean },
 ): Promise<SendResult> {
   const send = (replyMarkup?: NeboReplyMarkup) => sendNeboOpsWithConfig(config, 'sendMessage', {
     text: message.slice(0, 3_800),
     disable_web_page_preview: true,
     reply_markup: replyMarkup,
-  });
+  }, options?.visit);
   if (!options?.interactive) return send(options?.replyMarkup);
   // A reply to the owner's tap must arrive: wait for the shared sender instead
   // of dropping it, and fall back to a menu without the Mini App button.
@@ -946,8 +951,10 @@ export async function processNeboOpsOutbox(limit = MAX_BATCH): Promise<{ sent: n
       errorContext.repeats = Number(same.repeats || 0) + 1;
     }
     const destination = destinationFor(row.event_type);
+    const visit = row.event_type === 'login' || (row.event_type === 'activity'
+      && ['app_open', 'app_opened'].includes(String(row.payload_json?.eventType)));
     const sent = destination.config
-      ? await sendNeboOpsTextWithConfig(destination.config, renderNeboOpsMessage(row, user, errorContext))
+      ? await sendNeboOpsTextWithConfig(destination.config, renderNeboOpsMessage(row, user, errorContext), { visit })
       : { ok: false, error: destination.missing || 'OPS_UNCONFIGURED', retryAfterSeconds: 300 };
     if (sent.ok) {
       await pool.query(
