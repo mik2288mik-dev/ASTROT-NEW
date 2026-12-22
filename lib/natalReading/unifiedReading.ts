@@ -2,13 +2,13 @@ import { NATAL_INTERPRETATION_VERSION, type NatalMeaningTopic } from '../natalIn
 
 export const NATAL_UNIFIED_READING_CONTRACT_VERSION = 'natal-unified-reading-v2';
 // Provenance for new writing, never an expiry rule for a saved reading.
-export const NATAL_UNIFIED_READING_PROMPT_VERSION = `${NATAL_UNIFIED_READING_CONTRACT_VERSION}.writer.v7`;
+export const NATAL_UNIFIED_READING_PROMPT_VERSION = `${NATAL_UNIFIED_READING_CONTRACT_VERSION}.writer.v8`;
 // One explicitly requested editorial replacement. Never derive this from the
 // global voice version: routine deployments must not rewrite saved reports.
 // The previous revision whose draft a new job may resume; null means the
 // replacement is written from scratch (the chart meanings themselves changed).
 export const NATAL_PREVIOUS_COPY_REVISION: string | null = null;
-export const NATAL_COPY_REVISION = 'nebo-voice-reading-20261008';
+export const NATAL_COPY_REVISION = 'nebo-voice-reading-20261222';
 export const NATAL_UNIFIED_READING_CACHE_KEY = 'natal.unified-reading.v3';
 
 export type NatalUnifiedReadingTier = 'free' | 'premium';

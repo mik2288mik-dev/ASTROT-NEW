@@ -130,6 +130,25 @@ const APP_CSS = `
 .nbs,.h28-scroll,.nebo-chat-log{overflow-x:hidden!important;overscroll-behavior-x:none;overscroll-behavior-y:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;}
 .nbs[data-screen="profile"] ~ [data-social-bar] .nebo-top-title{left:50%;right:auto;transform:translateX(-50%);top:calc(var(--nb-top-safe) + 6px);min-height:40px;padding:0 18px;white-space:nowrap;line-height:1;border:1px solid rgba(255,255,255,.92);border-radius:999px;background:rgba(255,255,255,.82);box-shadow:0 4px 16px rgba(15,20,42,.12),inset 0 1px 0 rgba(255,255,255,.95);backdrop-filter:blur(16px) saturate(155%);-webkit-backdrop-filter:blur(16px) saturate(155%);}
 .nbs[data-screen="profile"][data-dark="true"] ~ [data-social-bar] .nebo-top-title{background:rgba(34,36,46,.86);border-color:rgba(255,255,255,.18);box-shadow:0 5px 16px rgba(0,0,0,.32);}
+/* Astrologer NEBO chat: WhatsApp-style full-height thread with bottom-pinned composer. */
+.nbs[data-screen="askAnswer"]{overflow:hidden!important;}
+.nbs[data-screen="askAnswer"]>.nebo-app-view{height:100%;padding-bottom:0!important;display:flex;flex-direction:column;box-sizing:border-box;}
+.nb-astro-wrap{flex:1 1 auto;min-height:0;height:calc(100% - var(--nebo-keyboard-overlap,0px));display:flex;flex-direction:column;padding:0!important;gap:0!important;overflow:hidden;box-sizing:border-box;}
+.nb-astro-head{flex:none;display:flex;flex-direction:column;gap:8px;padding:4px 14px 8px;}
+.nb-astro-log{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;display:flex;flex-direction:column;gap:12px;padding:4px 14px 16px;scrollbar-width:none;}
+.nb-astro-log::-webkit-scrollbar{display:none;}
+.nb-astro-msgs{display:flex;flex-direction:column;gap:12px;}
+.nb-astro-foot{flex:none;display:flex;flex-direction:column;gap:8px;padding:8px 14px max(12px,var(--nb-bot-safe,18px));border-top:1px solid rgba(11,13,18,.07);background:rgba(255,255,255,.94);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);}
+.nb-astro-wrap[data-dark="true"] .nb-astro-ctx{background:rgba(91,149,255,.14);color:#C9D4F5;}
+.nb-astro-wrap[data-dark="true"] .nb-astro-foot{border-top-color:rgba(255,255,255,.08);background:rgba(10,11,16,.94);}
+.nb-astro-wrap[data-dark="true"] .nb-astro-sp-btn{border-color:rgba(91,149,255,.32);background:rgba(91,149,255,.14);color:#A8C5FF;}
+.nb-astro-wrap[data-dark="true"] .nb-astro-bar{border-color:rgba(255,255,255,.12);background:#16181F;box-shadow:0 8px 22px -14px rgba(0,0,0,.6);}
+.nb-astro-wrap[data-dark="true"] .nb-astro-in{color:#F4F5F8;}
+.nb-astro-wrap[data-dark="true"] .nb-astro-in::placeholder{color:rgba(235,235,245,.42);}
+.nb-chapter-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:20px;padding-top:16px;border-top:1px solid rgba(11,13,18,.08);}
+.nb-chapter-nav-btn{display:flex;flex-direction:column;gap:3px;min-width:0;padding:12px 14px;border-radius:18px;font:inherit;text-align:left;cursor:pointer;}
+.nb-chapter-nav-btn[data-dir="next"]{text-align:right;align-items:flex-end;grid-column:2;}
+.nb-chapter-nav-btn[data-dir="prev"]{grid-column:1;}
 /* The draw and the result have different layout constraints. Keep scrolling off the 3D card. */
 .nb-day-card[data-layout="fan"] .nb-day-card-stage{position:absolute!important;left:50%;top:50%;height:330px!important;margin:0!important;transform:translate(-50%,-50%);}
 .nb-day-card[data-layout="fan"] .v2-fair-bottom{bottom:max(16px,var(--nb-bot-safe,18px));}
@@ -164,6 +183,31 @@ button:not(:disabled):active{transform:scale(.97);}
 
 const DESIGN_WIDTH = 390;
 const MAX_SCALE = 1.3;
+
+function resolveCanvasDark(theme?: string | null): boolean {
+  if (theme === 'dark') return true;
+  if (theme === 'light') return false;
+  if (theme === 'auto' || theme === 'system') {
+    return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  }
+  return false;
+}
+
+function syncHostTheme(element: HTMLElement | null, theme?: string | null): void {
+  const dark = resolveCanvasDark(theme);
+  const bg = dark ? '#0A0B10' : '#FFFFFF';
+  element?.setAttribute('data-theme', dark ? 'dark' : 'light');
+  try { window.localStorage.setItem('nebo.theme', dark ? 'dark' : 'light'); } catch { /* ignore */ }
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    document.documentElement.style.setProperty('--app-canvas', bg);
+    document.documentElement.style.backgroundColor = bg;
+    document.body.style.backgroundColor = bg;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', bg);
+  }
+}
 
 /** The design is drawn at 390px: every phone gets it scaled to its width, the height follows the screen. */
 function fitToScreen(mount: HTMLElement): void {
@@ -445,13 +489,15 @@ export default function CanvasApp() {
     });
     const shadow = element.shadowRoot ?? element.attachShadow({ mode: 'open' });
     shadow.innerHTML = '';
+    syncHostTheme(element, readPref('theme'));
     const style = document.createElement('style');
-    style.textContent = `:host{all:initial;display:flex;justify-content:center;position:fixed;inset:0;overflow:hidden;overscroll-behavior:none;background:#fff;font-family:Onest,'Segoe UI',sans-serif;}@media(min-width:560px){:host{background:#0B0E1A;}}\n${CANVAS_CSS}\n${APP_CSS}`;
+    style.textContent = `:host{all:initial;display:flex;justify-content:center;position:fixed;inset:0;overflow:hidden;overscroll-behavior:none;background:#FFFFFF;font-family:Onest,'Segoe UI',sans-serif;}:host([data-theme="dark"]){background:#0A0B10;}@media(min-width:560px){:host{background:#0B0E1A;}}\n${CANVAS_CSS}\n${APP_CSS}`;
     shadow.appendChild(style);
     initUiLanguage();
     attachTranslatorRoot(shadow);
     const mount = document.createElement('div');
     mountRef.current = mount;
+    mount.style.background = 'inherit';
     const initialWinter = (() => {
       const saved = readPref('winter');
       if (saved === 'off') return false;
@@ -919,7 +965,7 @@ export default function CanvasApp() {
           theme={readPref('theme') ?? undefined}
           lang={readPref('lang') ?? undefined}
           onPrefs={(prefs: { theme?: string; lang?: string }) => {
-            if (prefs.theme) writePref('theme', prefs.theme);
+            if (prefs.theme) { writePref('theme', prefs.theme); syncHostTheme(element, prefs.theme); }
             if (prefs.lang) { writePref('lang', prefs.lang); setUiLanguage(prefs.lang as Parameters<typeof setUiLanguage>[0]); }
           }}
         />,
@@ -1106,7 +1152,7 @@ export default function CanvasApp() {
             theme={readPref('theme') ?? undefined}
             lang={readPref('lang') ?? undefined}
             onPrefs={(prefs: { theme?: string; lang?: string }) => {
-              if (prefs.theme) writePref('theme', prefs.theme);
+              if (prefs.theme) { writePref('theme', prefs.theme); syncHostTheme(element, prefs.theme); }
               if (prefs.lang) { writePref('lang', prefs.lang); setUiLanguage(prefs.lang as Parameters<typeof setUiLanguage>[0]); }
             }}
           />
@@ -1238,8 +1284,9 @@ export default function CanvasApp() {
         }
       };
       // Theme and language chosen on the profile stay after a restart.
+      syncHostTheme(element, readPref('theme') ?? (loaded?.profile.theme === 'dark' ? 'dark' : undefined));
       const onPrefs = (prefs: { theme?: string; lang?: string; winter?: boolean }) => {
-        if (prefs.theme) writePref('theme', prefs.theme);
+        if (prefs.theme) { writePref('theme', prefs.theme); syncHostTheme(element, prefs.theme); }
         if (prefs.lang) { writePref('lang', prefs.lang); setUiLanguage(prefs.lang as Parameters<typeof setUiLanguage>[0]); }
         if (typeof prefs.winter === 'boolean') {
           writePref('winter', prefs.winter ? 'on' : 'off');

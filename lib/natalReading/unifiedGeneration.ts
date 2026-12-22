@@ -15,8 +15,8 @@ import {
   type NatalUnifiedWriterPlanBlock,
 } from './unifiedReading';
 
-const STORY_CHUNK_SIZE = 3;
-const TOPIC_CHUNK_SIZE = 4;
+const STORY_CHUNK_SIZE = 2;
+const TOPIC_CHUNK_SIZE = 2;
 export const NATAL_MAX_BLOCK_REPAIRS = 3;
 
 type RawBlock = { id?: unknown; text?: unknown; meaning_ids?: unknown };
@@ -134,7 +134,7 @@ export function buildNatalUnifiedWriterPlan(
     ? interpretation.topics.map((topic) => ({
         key: topic.key,
         title: topic.title,
-        blocks: chunks(topic.meaningIds, TOPIC_CHUNK_SIZE).map((meaningIds, index) => ({
+        blocks: chunks(topic.meaningIds, TOPIC_CHUNK_SIZE, true).map((meaningIds, index) => ({
           id: `topic:${topic.key}:${index + 1}`,
           meaningIds: [...topic.meaningIds],
           focusMeaningIds: meaningIds,
@@ -212,9 +212,9 @@ function promptPlan(
 - structural, описание устройства конкретной области, а не психологический диагноз.
 - В основном тексте не должно быть планет, знаков, домов, аспектов, градусов, орбов или ретроградности.
 - Заголовки тем уже заданы. Не переименовывай их и не придумывай новые разделы.
-- Рассказ, связное чтение о человеке, а не перечень трактовок. В темах раскрой только то, что относится к названной теме; не копируй абзацы рассказа.
+- Рассказ, цельный живой портрет человека: как разные черты сцепляются между собой, как он реагирует, выбирает и держит свой ритм. В темах не пересказывай рассказ другими словами и не копируй его абзацы — раскрывай, как подтверждённые наблюдения работают именно в названной области жизни.
 - Сначала продумай и напиши весь рассказ целиком, затем раздели его на заданные абзацы story. paragraph_focus, ориентир для последовательности, а не отдельное задание написать мини-разбор. Все абзацы продолжают один текст; соседние абзацы не начинают рассказ заново.
-- Темы, подробности по выбранному вопросу. Используй подходящие наблюдения и их пояснения; не пересказывай весь рассказ и не повторяй одну характеристику в каждой теме. Если тема имеет несколько блоков, они продолжают одну главу.
+- Темы, глубокий разбор конкретной сферы с отдельного угла. Опирайся на подходящие наблюдения, их area и уточнения; не пересказывай весь рассказ и не повторяй одну и ту же формулировку в соседних темах. Если тема имеет несколько блоков, они последовательно раскрывают разные грани одной главы.
 - Обычная речь: называй конкретно, что человек говорит, замечает, выбирает или делает. Не заменяй объяснение словами «надёжный результат», «складываются договорённости», «потребность в близости», «сочетание настойчивости и чувствительности».
 - Не начинай подряд предложения с «ты», «тебе», «для тебя». Меняй построение фразы естественно; не заменяй местоимения словами «человек», «личность» или «пользователь».
 - Не придумывай связь между соседними наблюдениями ради плавного перехода. Если два смысла близки, объясни их вместе и укажи оба ID.
@@ -222,15 +222,14 @@ function promptPlan(
 - preserved_context, уже написанные соседние абзацы. Учитывай их, чтобы исправленный абзац продолжал текст и не повторял его. Не возвращай и не изменяй эти абзацы.
 - area уточняет, где относится наблюдение. Используй её, если это помогает объяснению, без перечисления сфер.
 - Сохрани id. В meaning_ids укажи только использованные ID из allowed_meanings; каждый вывод должен иметь основание.
-- Абзац может подробно объяснять несколько подтверждённых наблюдений. Не сжимай его до двух общих фраз; не добирай заданное количество предложений или слов. Не более 160 слов в абзаце.
-- Не раздувай текст. Один понятный смысл лучше трёх красивых предложений.
+- Каждый абзац должен быть полноценным и содержательным (обычно 3–5 связных предложений, около 65–135 слов, когда материал позволяет): раскрывай подтверждённые наблюдения подробно и человечески, не сжимай абзац до двух сухих фраз, но и не добавляй выдуманных фактов или воды. Не более 220 слов в абзаце.
 - Верни только JSON.`
     : `TASK:
 Rewrite the approved meanings below into plain, everyday NEBO English.
 
 STRICT RULES:
 - You are only an editor. allowed_meanings already contain the complete allowed interpretation.
-- Select the relevant observations. Combine related observations and omit minor details. Add no new meaning.
+- Select the relevant observations. Combine related observations and explain them clearly. Add no new meaning.
 - Do not invent personality claims, causes, biography, relationship history, fears, trauma, diagnosis, profession, income, events, or other people's thoughts.
 - Use ordinary language. No therapy jargon, coaching language, pseudo-psychology, or abstract filler.
 - Do not use process/report language such as "this theme", "this manifests", "dynamic", "sphere", "function", "the chart shows", or "astrological interpretation".
@@ -240,15 +239,14 @@ STRICT RULES:
 - Structural meanings describe a life area, not a psychological diagnosis.
 - No visible astrology terminology in the main copy.
 - Topic titles are fixed. Do not rename them or invent new sections.
-- Story is a connected reading about a person, not a list. Topics explain only the named area. Do not copy story paragraphs into topics.
-- Compose the whole story before splitting it into the supplied paragraphs. paragraph_focus suggests progression, not separate mini-reports. Topic blocks continue one chapter.
+- Story is a connected whole-person portrait showing how traits fit together. Topics take a distinct angle focused strictly on the named life area; never copy or paraphrase Story paragraphs into Topics.
+- Compose the whole story before splitting it into the supplied paragraphs. paragraph_focus suggests progression, not separate mini-reports. Topic blocks build one rich chapter from complementary angles.
 - Vary sentence openings naturally; do not begin consecutive sentences with "you" or "for you". Do not invent transitions or repeat a trait throughout every topic.
 - Each next paragraph in the story or a single chapter adds at least one unused observation. Previous observations may connect paragraphs but must not be the only basis for another paragraph.
 - preserved_context contains neighbouring paragraphs for continuity only. Do not return or rewrite them.
 - Use area to explain where an observation belongs when helpful.
 - Keep id unchanged. In meaning_ids cite only the supplied IDs actually used. Every claim needs an approved basis.
-- A paragraph may explain several approved observations in detail. Use at most 160 words per paragraph, with no minimum word or sentence quota.
-- Do not pad the copy.
+- Write substantive, well-developed paragraphs (typically 3-5 connected sentences, around 65-135 words when the approved material supports it) instead of compressed two-sentence summaries. Stay within 220 words per paragraph and never invent facts or filler.
 - Return JSON only.`;
 
   return `${rules}
@@ -303,7 +301,7 @@ function validateCopy(
     const meaning = byId.get(id);
     return total + (meaning ? wordCount(meaning.text) : 0);
   }, 0);
-  const maxWords = Math.min(160, Math.max(60, Math.ceil(sourceWords * 1.8)));
+  const maxWords = Math.min(220, Math.max(115, Math.ceil(sourceWords * 2.8)));
   if (wordCount(text) > maxWords) return 'copy padded beyond approved material';
 
   return null;

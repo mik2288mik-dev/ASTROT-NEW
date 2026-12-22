@@ -33,6 +33,9 @@ import { CHINESE_ELEMENT_DETAIL, CHINESE_PROFILES } from '../lib/chineseHoroscop
 import { getPythCellReading, NUM_BDAY_RICH, NUM_DAY_RICH, NUM_PERS_RICH, NUM_SOUL_RICH } from '../lib/numerologyRich';
 import { computeNameCompatibility } from '../lib/nameCompatibility';
 import { ONE_TIME_PRODUCTS } from '../lib/oneTimeProducts';
+import { buildCanvasChapters } from '../lib/canvasApp/natalChapters';
+import { buildNatalInterpretation } from '../lib/natalInterpretation';
+import { canonicalNatalChart } from './fixtures/canonicalNatalChart';
 
 function loadCanvasComponent() {
   const file = path.join(process.cwd(), 'lib', 'canvasApp', 'canvasLogic.js');
@@ -1392,4 +1395,99 @@ test('included spreads run first, and a pending debit is retried even when the d
     expect(resumed.state.screen).toBe('runeDeck');
     expect(useOracleCredit).toHaveBeenCalledTimes(1);
   } finally { jest.useRealTimers(); }
+});
+
+describe('Release 1.0.35 vc40 UI and natal fixes', () => {
+  test('Astrologer NEBO chat hides bottom tabs and uses WhatsApp-style pinned composer layout', () => {
+    const Component = loadCanvasComponent();
+    const inst = new Component({ start: 'today', account: 'plus', vr: 'navN4', homeNov: 'true', forecastCover: 'photo' });
+    inst.openAstroChat();
+    const vals = inst.renderVals();
+    expect(vals.show.askAnswer).toBe(true);
+    expect(vals.showTabs).toBe(false);
+    expect(typeof vals.ask.chatMount).toBe('function');
+
+    const tpl = fs.readFileSync(path.join(process.cwd(), 'lib/canvasApp/template.json'), 'utf8');
+    expect(tpl).toContain('"class":"nb-astro-log"');
+    expect(tpl).toContain('"class":"nb-astro-foot"');
+    expect(tpl).toContain('"ref":"{{ ask.chatMount }}"');
+
+    const canvasAppSrc = fs.readFileSync(path.join(process.cwd(), 'components/canvasApp/CanvasApp.tsx'), 'utf8');
+    expect(canvasAppSrc).toContain(':host([data-theme="dark"]){background:#0A0B10;}');
+    expect(canvasAppSrc).toContain('.nbs[data-screen="askAnswer"]{overflow:hidden!important;}');
+    expect(canvasAppSrc).toContain('.nb-astro-foot{');
+  });
+
+  test('Year 2027 month card has no colored top bar stripe', () => {
+    const tpl = fs.readFileSync(path.join(process.cwd(), 'lib/canvasApp/template.json'), 'utf8');
+    expect(tpl).not.toContain('year.active.barColor');
+  });
+
+  test('buildCanvasChapters groups story paragraphs cleanly with truthful titles, real why basis, and chapter prev/next nav', () => {
+    const chart = canonicalNatalChart();
+    const interpretation = buildNatalInterpretation(chart, 'ru');
+    const byTopic = (topic: string) => interpretation.meanings.find((m) => m.topics[0] === topic)?.id ?? interpretation.storyMeaningIds[0];
+    const reading = {
+      schemaVersion: 'natal-unified-reading-v1' as const,
+      contractVersion: 'natal-unified-reading-v2' as const,
+      interpretationVersion: interpretation.schemaVersion,
+      tier: 'premium' as const,
+      story: [
+        { id: 'story:1', text: 'Первый абзац о характере и общем темпе.', meaningIds: [byTopic('character')] },
+        { id: 'story:2', text: 'Второй абзац о том, как ты держишь ритм.', meaningIds: [byTopic('emotions')] },
+        { id: 'story:3', text: 'Третий абзац про разговор и обмен мыслями.', meaningIds: [byTopic('communication')] },
+        { id: 'story:4', text: 'Четвёртый абзац про слова и проверку версий.', meaningIds: [byTopic('communication')] },
+        { id: 'story:5', text: 'Пятый абзац про дела и привычный способ действовать.', meaningIds: [byTopic('work')] },
+      ],
+      topics: interpretation.topics.slice(0, 3).map((topic, idx) => ({
+        key: topic.key,
+        title: topic.title,
+        blocks: [
+          { id: `topic:${topic.key}:1`, text: `Глубокий разбор темы ${idx + 1}, абзац один.`, meaningIds: topic.meaningIds.slice(0, 2) },
+          { id: `topic:${topic.key}:2`, text: `Глубокий разбор темы ${idx + 1}, абзац два.`, meaningIds: topic.meaningIds.slice(2, 4).length ? topic.meaningIds.slice(2, 4) : topic.meaningIds.slice(0, 1) },
+        ],
+      })),
+      meaningIds: interpretation.storyMeaningIds,
+      evidenceIds: interpretation.evidence.slice(0, 4).map((e) => e.id),
+    };
+
+    const built = buildCanvasChapters(chart as never, reading, true);
+    expect(built).not.toBeNull();
+    // 5 blocks must group into 2 substantial chapters (3 + 2), never 5 tiny 1-paragraph chapters
+    expect(built!.story).toHaveLength(2);
+    expect(built!.story[0].paras).toHaveLength(3);
+    expect(built!.story[1].paras).toHaveLength(2);
+    expect(built!.story[0].title).toBe('Главное о тебе');
+    expect(built!.story[1].title).not.toBe('Чувства и близость');
+    expect(built!.story[0].why).toMatch(/^В твоей карте это опирается на:/);
+    expect(built!.story[1].why).toMatch(/^В твоей карте это опирается на:/);
+    expect(built!.topics.every((t) => typeof t.why === 'string' && t.why.startsWith('В твоей карте это опирается на:'))).toBe(true);
+
+    const Component = loadCanvasComponent();
+    const inst = new Component({
+      start: 'mine',
+      account: 'plus',
+      vr: 'navN4',
+      homeNov: 'true',
+      forecastCover: 'photo',
+      real: {
+        account: 'plus',
+        me: { name: 'Михаил', sign: 'Рыбы', nat: [], chReal: built },
+        people: [], purchases: [], friends: [],
+      },
+    });
+    const listVals = inst.renderVals();
+    expect(listVals.chapters).toHaveLength(2);
+    listVals.chapters[0].open();
+    const ch1 = inst.renderVals().chapterPage;
+    expect(ch1.hasWhy).toBe(true);
+    expect(ch1.hasNav).toBe(true);
+    expect(ch1.hasPrev).toBe(false);
+    expect(ch1.hasNext).toBe(true);
+    ch1.openNext();
+    const ch2 = inst.renderVals().chapterPage;
+    expect(ch2.title).toBe(built!.story[1].title);
+    expect(ch2.hasPrev).toBe(true);
+    expect(ch2.hasNext).toBe(false);
+  });
 });

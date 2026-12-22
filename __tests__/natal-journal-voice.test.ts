@@ -9,7 +9,7 @@ describe('natal journal voice contract', () => {
   it('keeps Story and Topics as different writing genres', () => {
     const prompt = getNatalStorySystemPrompt('ru');
 
-    expect(NATAL_CONTRACT_VERSION).toBe('natal-v6');
+    expect(NATAL_CONTRACT_VERSION).toBe('natal-v7');
     expect(prompt).toContain('ДВА РАЗНЫХ ЖАНРА');
     expect(prompt).toContain('Пиши именно рассказ о человеке');
     expect(prompt).toContain('Каждый раздел пиши как хороший журнальный текст');
@@ -25,7 +25,7 @@ describe('natal journal voice contract', () => {
 
   it('forces a fresh saved-copy revision for the editorial replacement', () => {
     expect(NATAL_PREVIOUS_COPY_REVISION).toBeNull();
-    expect(NATAL_COPY_REVISION).toBe('nebo-voice-reading-20261008');
-    expect(NATAL_UNIFIED_READING_PROMPT_VERSION).toContain('writer.v7');
+    expect(NATAL_COPY_REVISION).toBe('nebo-voice-reading-20261222');
+    expect(NATAL_UNIFIED_READING_PROMPT_VERSION).toContain('writer.v8');
   });
 });
