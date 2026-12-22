@@ -435,6 +435,19 @@ describe('durable owner notification queue', () => {
     }
   });
 
+  it('does not requeue an outbound notification when Telegram acknowledgement is lost', async () => {
+    claimOneEvent();
+    process.env.NEBO_TELEGRAM_DIRECT = '1';
+    const direct = await import('../lib/telegramDirect');
+    const send = jest.spyOn(direct, 'directTelegramApiRequest').mockRejectedValue(new Error(direct.TELEGRAM_RESPONSE_FAILED));
+    await expect(processNeboOpsOutbox(1)).resolves.toEqual({ sent: 0, failed: 1, claimed: 1 });
+    const update = query.mock.calls.find(([sql]) => sql.includes('next_attempt_at = NOW() + $5'))!;
+    expect(update[0]).toContain("$4 = 'TELEGRAM_DELIVERY_UNKNOWN' OR attempts - $6 >= $3 THEN 'dead'");
+    expect(update[1][3]).toBe('TELEGRAM_DELIVERY_UNKNOWN');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('retries a busy sender in two seconds even after eleven reserved attempts', async () => {
     claimOneEvent(11);
     deliveryQuery.mockResolvedValueOnce({ rows: [{ acquired: false }] });
