@@ -1,5 +1,6 @@
 import { createDecipheriv, createHmac } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import https from 'node:https';
 import { loginTelegramRequest, pollLoginRelay } from '../lib/loginRelay';
 
 const original = process.env;
@@ -63,11 +64,50 @@ it('does not send twice if Railway disconnects after taking the job', async () =
   expect(forward).not.toHaveBeenCalled();
 });
 
-it('contacts Telegram directly if the Railway service is offline', async () => {
-  const forward = jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ok: true }));
+function mockTelegram(failures: number, loseReply = false) {
+  const write = jest.fn();
+  const connect = jest.spyOn(https, 'request').mockImplementation(((_options: unknown, handler: Function) => {
+    const request = Object.assign(new EventEmitter(), {
+      setTimeout: jest.fn(),
+      destroy: (error: Error) => request.emit('error', error),
+      end: (body: string) => {
+        write(body);
+        if (loseReply) return request.emit('error', new Error('dropped'));
+        const reply = Object.assign(new EventEmitter(), { statusCode: 200 });
+        handler(reply);
+        reply.emit('data', Buffer.from('{"ok":true}'));
+        reply.emit('end');
+      },
+    });
+    void Promise.resolve().then(() => {
+      if (failures-- > 0) request.emit('error', new Error('connect failed'));
+      else request.emit('socket', Object.assign(new EventEmitter(), { authorized: true }));
+    });
+    return request;
+  }) as any);
   jest.advanceTimersByTime(60_000);
-  await loginTelegramRequest('test', 'getMe', {});
-  expect(forward).toHaveBeenCalledTimes(1);
-  expect(forward).toHaveBeenCalledWith('https://api.telegram.org/bottest/getMe',
-    expect.objectContaining({ method: 'POST', redirect: 'error' }));
+  return { write, connect };
+}
+
+it('retries failed connections but writes the login just once', async () => {
+  const { write, connect } = mockTelegram(3);
+  const response = await loginTelegramRequest('test', 'sendMessage', { text: 'login' });
+  expect(response.ok).toBe(true);
+  expect(connect).toHaveBeenCalledTimes(4);
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(write).toHaveBeenCalledWith('{"text":"login"}');
+});
+
+it('never retries inline after handing the message to Telegram', async () => {
+  const { write, connect } = mockTelegram(0, true);
+  await expect(loginTelegramRequest('test', 'sendMessage', {})).rejects.toThrow('TELEGRAM_RESPONSE_FAILED');
+  expect(connect).toHaveBeenCalledTimes(1);
+  expect(write).toHaveBeenCalledTimes(1);
+});
+
+it('distinguishes a completely offline connection from a lost reply', async () => {
+  const { write, connect } = mockTelegram(10);
+  await expect(loginTelegramRequest('test', 'getMe', {})).rejects.toThrow('LOGIN_CONNECT_FAILED');
+  expect(connect).toHaveBeenCalledTimes(5);
+  expect(write).not.toHaveBeenCalled();
 });

@@ -718,7 +718,11 @@ async function sendNeboOpsWithConfig(
       return { ok: false, error: response.status === 401 ? 'TELEGRAM_UNAUTHORIZED'
         : response.status === 403 ? 'TELEGRAM_FORBIDDEN' : response.status === 400 ? 'TELEGRAM_BAD_REQUEST' : 'TELEGRAM_UNAVAILABLE',
         detail: `HTTP ${response.status} ${String(data?.description || '')}`.replace(/\d{5,}:[A-Za-z0-9_-]{20,}/g, '<token>').slice(0, 160) };
-    } catch {
+    } catch (error) {
+      if (visit && error instanceof Error && error.message === 'LOGIN_CONNECT_FAILED') {
+        // No message left the server. Keep the attempt for a real send.
+        return { ok: false, error: 'TELEGRAM_NETWORK_ERROR', retryAfterSeconds: 120, deferred: true };
+      }
       return { ok: false, error: 'TELEGRAM_NETWORK_ERROR' };
     }
   } catch {
@@ -832,7 +836,13 @@ export async function processNeboOpsOutbox(limit = MAX_BATCH): Promise<{ sent: n
          locked_at = NOW(), lease_token = $2::uuid, updated_at = NOW()
        WHERE id = (
          SELECT id FROM nebo_ops_outbox
-         WHERE status IN ('pending', 'failed') AND next_attempt_at <= NOW() AND attempts < $1
+         WHERE status IN ('pending', 'failed') AND attempts < $1
+           AND (next_attempt_at <= NOW() OR (
+             status = 'failed' AND last_error_code = 'TELEGRAM_NETWORK_ERROR'
+             AND updated_at < NOW() - INTERVAL '5 minutes'
+             AND (event_type = 'login' OR (event_type = 'activity'
+               AND payload_json->>'eventType' IN ('app_open', 'app_opened')))
+           ))
            AND (event_type = ANY($3::text[])
              OR (event_type = 'activity' AND payload_json->>'eventType' = ANY($4::text[])))
          ORDER BY CASE WHEN event_type = 'activity' THEN 1 ELSE 0 END, next_attempt_at, id
