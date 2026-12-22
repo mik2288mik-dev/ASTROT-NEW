@@ -47,10 +47,11 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
     static final String EXTRA_ACCOUNT = "nebo_notification_account";
     private static final String ACTION_DELIVER = "ru.tvoygoroskop.app.NEBO_LOCAL_NOTIFICATION";
     private static final String ACTION_POLL = "ru.tvoygoroskop.app.NEBO_INBOX_POLL";
-    private static final String CHANNEL_ID = "nebo_useful_v1";
-    private static final String NEWS_CHANNEL_ID = "nebo_news_v1";
+    private static final String CHANNEL_ID = "nebo_useful_v2";
+    private static final String NEWS_CHANNEL_ID = "nebo_news_v2";
     private static final int POLL_REQUEST_CODE = 61999;
-    private static final long POLL_INTERVAL_MS = 2L * 60 * 60 * 1000;
+    private static final long POLL_INTERVAL_MS = 30L * 60 * 1000;
+    private static final long EARLY_TOLERANCE_MS = 5L * 60 * 1000;
     private static final int MAX_ENTRIES = 32;
     private static final int MAX_PER_DAY = 2;
     private static final String NOTIFICATION_TAG = "nebo_local";
@@ -64,10 +65,20 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
     private static volatile boolean foreground;
 
     public static void setForeground(Context context, boolean value) {
+        boolean wasForeground = foreground;
         if (value || foreground) {
             preferences(context).edit().putString("lastForegroundDay", localDate(System.currentTimeMillis())).apply();
         }
         foreground = value;
+        if (!value && wasForeground) {
+            SharedPreferences prefs = preferences(context);
+            if (prefs.getBoolean("enabled", false) && canDisplay(context)) {
+                NeboPushWorker.enqueueAfterBackground(context);
+                if (!prefs.getString("inboxToken", "").isEmpty()) {
+                    schedulePollAlarm(context, 60_000L);
+                }
+            }
+        }
     }
 
     static SharedPreferences preferences(Context context) {
@@ -192,13 +203,15 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
                     String route = string(item, "route");
                     String dayKey = string(item, "dayKey");
                     if (id <= 0 || id > Integer.MAX_VALUE || !ids.add((int) id)
-                        || at <= now || at > now + HORIZON_MS || expiresAt <= at || expiresAt > now + HORIZON_MS
                         || !account.equals(string(item, "accountId")) || !validAccount(account)
                         || !plainText(title, 70) || !plainText(body, 180) || !validDate(dayKey)
                         || !validKind(kind) || !validRoute(route)) return "invalid";
+                    if (expiresAt <= now || expiresAt <= at || at > now + HORIZON_MS || expiresAt > now + HORIZON_MS) continue;
+                    long fireAt = Math.max(at, now + 2000L);
+                    if (fireAt >= expiresAt) continue;
                     // Rebuild from the allowlist; arbitrary JS fields never enter persistent storage.
                     JSONObject entry = new JSONObject().put("id", id).put("title", title).put("body", body)
-                        .put("at", at).put("expiresAt", expiresAt).put("accountId", account)
+                        .put("at", fireAt).put("expiresAt", expiresAt).put("accountId", account)
                         .put("kind", kind).put("dayKey", dayKey).put("route", route)
                         .put("generation", UUID.randomUUID().toString());
                     if ("return".equals(kind)) {
@@ -211,6 +224,7 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
                 cancelPending(context, prefs);
                 if (!prefs.edit().putString(PENDING, entries.toString()).commit()) return "unavailable";
                 for (int i = 0; i < entries.length(); i++) setAlarm(context, entries.getJSONObject(i));
+                NeboPushWorker.ensurePeriodic(context);
                 return "scheduled";
             } catch (JSONException | RuntimeException ignored) {
                 cancelPending(context, prefs);
@@ -312,12 +326,19 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
         }
         synchronized (LOCK) {
             try {
-                if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
+                String action = intent.getAction();
+                if (Intent.ACTION_BOOT_COMPLETED.equals(action)
+                    || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)
+                    || Intent.ACTION_TIME_CHANGED.equals(action)
+                    || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) {
                     restoreFuture(context);
                     SharedPreferences prefs = preferences(context);
-                    if (prefs.getBoolean("enabled", false) && !prefs.getString("inboxToken", "").isEmpty()) schedulePoll(context);
+                    if (prefs.getBoolean("enabled", false) && canDisplay(context)) {
+                        NeboPushWorker.ensurePeriodic(context);
+                        if (!prefs.getString("inboxToken", "").isEmpty()) schedulePoll(context);
+                    }
                 }
-                else if (ACTION_DELIVER.equals(intent.getAction())) {
+                else if (ACTION_DELIVER.equals(action)) {
                     deliver(context, intent.getIntExtra("id", -1), intent.getStringExtra("generation"));
                 }
             } catch (JSONException | RuntimeException ignored) {
@@ -348,6 +369,44 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
         for (int i = 0; i < retained.length(); i++) setAlarm(context, retained.getJSONObject(i));
     }
 
+    private static long nextQuietEndMillis(SharedPreferences prefs, long now) {
+        int end = minuteOfDay(prefs.getString("quietEnd", "08:30"));
+        if (end < 0) return -1;
+        Calendar target = Calendar.getInstance();
+        target.setTimeInMillis(now);
+        target.set(Calendar.HOUR_OF_DAY, end / 60);
+        target.set(Calendar.MINUTE, end % 60);
+        target.set(Calendar.SECOND, 30);
+        target.set(Calendar.MILLISECOND, 0);
+        if (target.getTimeInMillis() <= now) target.add(Calendar.DAY_OF_MONTH, 1);
+        return target.getTimeInMillis();
+    }
+
+    /** Called by WorkManager to recover any local alarm suppressed by OEM battery management. */
+    static void deliverDueLocal(Context context) {
+        synchronized (LOCK) {
+            try {
+                SharedPreferences prefs = preferences(context);
+                if (!prefs.getBoolean("enabled", false) || foreground || !canDisplay(context)
+                    || prefs.getInt("planVersion", 0) != PLAN_VERSION) return;
+                long now = System.currentTimeMillis();
+                JSONArray entries = pending(prefs);
+                for (int i = 0; i < entries.length(); i++) {
+                    JSONObject item = entries.optJSONObject(i);
+                    if (item == null) continue;
+                    long at = item.optLong("at");
+                    long expiresAt = item.optLong("expiresAt");
+                    if (at <= now + EARLY_TOLERANCE_MS && now < expiresAt) {
+                        deliver(context, item.optInt("id", -1), item.optString("generation", ""));
+                        return;
+                    }
+                }
+            } catch (JSONException | RuntimeException ignored) {
+                // Keep WorkManager healthy.
+            }
+        }
+    }
+
     private static void deliver(Context context, int id, String generation) throws JSONException {
         SharedPreferences prefs = preferences(context);
         if (prefs.getInt("planVersion", 0) != PLAN_VERSION) {
@@ -362,18 +421,38 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
             if (id == item.optInt("id") && generation != null && generation.equals(item.optString("generation"))) entry = item;
             else retained.put(item);
         }
-        if (entry == null || !prefs.edit().putString(PENDING, retained.toString()).commit()) return;
+        if (entry == null) return;
         long now = System.currentTimeMillis();
+        long at = entry.getLong("at");
+        long expiresAt = entry.getLong("expiresAt");
+        // If Android fired this alarm genuinely early, keep it and re-arm instead of dropping it.
+        if (now + EARLY_TOLERANCE_MS < at && now < expiresAt) {
+            setAlarm(context, entry);
+            return;
+        }
         Calendar calendar = Calendar.getInstance();
         calendar.setTimeInMillis(now);
+        // If the alarm fired slightly before quiet hours ended (e.g. 08:29:55 for 08:30), re-arm right after quietEnd.
+        if (quiet(prefs, calendar) && now < expiresAt) {
+            long resumeAt = nextQuietEndMillis(prefs, now);
+            if (resumeAt > now && resumeAt < expiresAt) {
+                entry.put("at", resumeAt);
+                retained.put(entry);
+                if (prefs.edit().putString(PENDING, retained.toString()).commit()) {
+                    setAlarm(context, entry);
+                }
+                return;
+            }
+        }
+        if (!prefs.edit().putString(PENDING, retained.toString()).commit()) return;
         String today = localDate(now);
         String kind = entry.getString("kind");
         String dayKey = entry.getString("dayKey");
         long lastSentAt = prefs.getLong("lastSentAt", 0);
-        int sentToday = today.equals(prefs.getString("lastSentDate", "")) ? prefs.getInt("sentCount", 1) : 0;
+        int sentToday = today.equals(prefs.getString("lastSentDate", "")) ? prefs.getInt("sentCount", 0) : 0;
         if (!prefs.getBoolean("enabled", false) || foreground || !canDisplay(context)
             || !prefs.getString("accountId", "").equals(entry.getString("accountId"))
-            || now < entry.getLong("at") || now >= entry.getLong("expiresAt") || quiet(prefs, calendar)
+            || now >= expiresAt || quiet(prefs, calendar)
             || sentToday >= MAX_PER_DAY
             || (lastSentAt > 0 && now - lastSentAt < MIN_INTERVAL_MS)
             || ("daily".equals(kind) && (!today.equals(dayKey) || dayKey.equals(prefs.getString("readDate", ""))))
@@ -385,7 +464,7 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
         metadata.putString(EXTRA_DAY_KEY, dayKey);
         metadata.putString(EXTRA_ACCOUNT, entry.getString("accountId"));
         if (!show(context, CHANNEL_ID, id, entry.getString("title"), entry.getString("body"), entry.getString("route"),
-            entry.getString("accountId"), metadata, entry.getLong("expiresAt") - now)) return;
+            entry.getString("accountId"), metadata, expiresAt - now)) return;
         // Preserve these device-level gates across logout or account changes.
         prefs.edit().putString("lastSentDate", today).putInt("sentCount", sentToday + 1).putLong("lastSentAt", now).commit();
     }
@@ -403,9 +482,9 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
         if (Build.VERSION.SDK_INT >= 26) {
             boolean news = NEWS_CHANNEL_ID.equals(channelId);
             NotificationChannel channel = new NotificationChannel(channelId, news ? "NEBO · Новости" : "NEBO · Гороскоп и напоминания",
-                NotificationManager.IMPORTANCE_DEFAULT);
-            channel.enableVibration(false);
-            channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+                NotificationManager.IMPORTANCE_HIGH);
+            channel.enableVibration(true);
+            channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
             manager.createNotificationChannel(channel);
             NotificationChannel actual = manager.getNotificationChannel(channelId);
             if (actual != null && actual.getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
@@ -419,8 +498,8 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
             .setSmallIcon(R.drawable.ic_nebo_notification).setContentTitle(title)
             .setContentText(body).setStyle(new NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(tap).setAutoCancel(true).setOnlyAlertOnce(true).addExtras(metadata)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setVibrate(new long[] { 0L }).setTimeoutAfter(Math.max(timeoutMs, 60_000L)).build();
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL).setTimeoutAfter(Math.max(timeoutMs, 60_000L)).build();
         manager.notify(NOTIFICATION_TAG, id, notification);
         return true;
     }
@@ -451,14 +530,19 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
     }
 
     private static void schedulePoll(Context context) {
+        NeboPushWorker.ensurePeriodic(context);
+        schedulePollAlarm(context, POLL_INTERVAL_MS);
+    }
+
+    private static void schedulePollAlarm(Context context, long delayMs) {
         AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        if (alarms == null || pollIntent(context, PendingIntent.FLAG_NO_CREATE) != null) return;
+        if (alarms == null) return;
         PendingIntent poll = pollIntent(context, PendingIntent.FLAG_UPDATE_CURRENT);
-        alarms.setInexactRepeating(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 60_000,
-            POLL_INTERVAL_MS, poll);
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + Math.max(30_000L, delayMs), poll);
     }
 
     private static void cancelPoll(Context context) {
+        NeboPushWorker.cancelAll(context);
         AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         PendingIntent poll = pollIntent(context, PendingIntent.FLAG_NO_CREATE);
         if (poll == null) return;
@@ -471,13 +555,22 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
         final Context app = context.getApplicationContext();
         new Thread(() -> {
             try {
+                deliverDueLocal(app);
                 pollInbox(app);
             } catch (Exception ignored) {
                 // Сеть недоступна или ответ битый — попробуем в следующий раз.
             } finally {
+                SharedPreferences prefs = preferences(app);
+                if (prefs.getBoolean("enabled", false) && !prefs.getString("inboxToken", "").isEmpty()) {
+                    schedulePollAlarm(app, POLL_INTERVAL_MS);
+                }
                 result.finish();
             }
         }, "nebo-inbox-poll").start();
+    }
+
+    static void pollInboxNow(Context context) throws Exception {
+        pollInbox(context);
     }
 
     private static void pollInbox(Context context) throws Exception {

@@ -165,4 +165,17 @@ describe('Android notification policy', () => {
     expect(makeNativeReadyNotification({ ...eligible, route: 'today', copy: copy! })).toMatchObject({ route: 'today', title: copy!.title });
     expect(localNotificationDayKey(new Date(NaN))).toBe('');
   });
+
+  it('strips ISO control characters from forecast copy and gives return nudges a 4-hour Doze-safe window', () => {
+    const cleaned = forecastCopy('День\u0007 на\n волне\u0085 ', 'Сегодня\u0007 спокойно.\u009b Идём дальше.');
+    expect(cleaned).toEqual({ title: 'День на волне', body: 'Сегодня спокойно.', route: 'today' });
+    const plans = planNativeNotifications({
+      ...account,
+      now: new Date(2026, 10, 29, 20),
+      lastVisitDay: '2026-11-29',
+    });
+    const returnPush = plans.find((plan) => plan.kind === 'return');
+    expect(returnPush).toBeDefined();
+    expect(returnPush!.expiresAt - returnPush!.at).toBe(4 * 3_600_000);
+  });
 });

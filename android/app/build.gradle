@@ -191,6 +191,7 @@ dependencies {
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation 'androidx.work:work-runtime:2.10.0'
     googlePlayImplementation 'androidx.credentials:credentials:1.6.0'
     googlePlayImplementation 'androidx.credentials:credentials-play-services-auth:1.6.0'
     googlePlayImplementation 'com.google.android.libraries.identity.googleid:googleid:1.2.0'

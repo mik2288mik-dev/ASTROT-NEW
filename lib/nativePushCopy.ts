@@ -87,7 +87,7 @@ export function holidayCopy(lang: Lang, month: number, day: number, weekday: num
 }
 
 export function birthdayCopy(lang: Lang, name: string, ordinal: number): PushCopy {
-  const firstName = name.trim().split(/\s+/)[0]?.slice(0, 32);
+  const firstName = cleanPushText(name).split(/\s+/)[0]?.slice(0, 32);
   const greeting = lang === 'ru' ? 'С днём рождения' : 'Happy birthday';
   return {
     title: `${greeting}${firstName ? `, ${firstName}` : ''}!`,
@@ -108,8 +108,12 @@ export function moodCopy(lang: Lang, ordinal: number): PushCopy {
     : { title: 'Как ты сегодня?', body: line('mood_morning', ordinal), route: 'mood' };
 }
 
+function cleanPushText(value: string): string {
+  return String(value || '').replace(/[\s\x00-\x1f\x7f-\x9f]+/g, ' ').trim();
+}
+
 function preview(value: string, max: number): string {
-  const trimmed = value.replace(/\s+/g, ' ').trim();
+  const trimmed = cleanPushText(value);
   if (trimmed.length <= max) return trimmed;
   const boundary = trimmed.lastIndexOf(' ', max - 1);
   return `${trimmed.slice(0, boundary > 0 ? boundary : max - 1).trimEnd()}…`;
@@ -117,7 +121,7 @@ function preview(value: string, max: number): string {
 
 export function forecastCopy(title: string, text: string): PushCopy | null {
   const headline = preview(title, 70);
-  const first = text.trim().split(/(?<=[.!?…])\s+/u)[0] ?? '';
+  const first = cleanPushText(text).split(/(?<=[.!?…])\s+/u)[0] ?? '';
   const body = preview(first, 155);
   return headline && body ? { title: headline, body, route: 'today' } : null;
 }
@@ -139,7 +143,7 @@ export function dailyMorningCopy(lang: Lang, name: string | undefined, ordinal: 
       route: 'today',
     };
   }
-  const firstName = String(name || '').trim().split(/\s+/)[0]?.slice(0, 24);
+  const firstName = cleanPushText(name || '').split(/\s+/)[0]?.slice(0, 24);
   const rawTitle = line('daily_morning_titles', ordinal);
   const title = firstName && ordinal % 3 === 0 ? `${firstName}, ${rawTitle.charAt(0).toLowerCase()}${rawTitle.slice(1)}` : rawTitle;
   return { title, body: line('daily_morning', ordinal), route: 'today' };

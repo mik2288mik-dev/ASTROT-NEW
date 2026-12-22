@@ -36,3 +36,8 @@
 -keep class ru.tvoygoroskop.app.rustore.RuStoreUpdateBridge {
     public *;
 }
+
+# WorkManager instantiates background notification workers by reflection.
+-keep class ru.tvoygoroskop.app.notifications.NeboPushWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
