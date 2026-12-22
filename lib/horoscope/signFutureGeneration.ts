@@ -1,7 +1,6 @@
 import { getPool } from '../db';
 import { getMoscowTodayKey } from '../date-utils';
-import { getDeepSeekClient } from '../deepseekClient';
-import { buildDeepSeekChatParams } from '../deepseekChat';
+import { createOpenAILunaStructuredResponse, type StrictJsonSchema } from '../openaiResponses';
 import { withContentGenerationLock } from '../contentGenerationLock';
 import { checkRateLimit } from '../rateLimit';
 import { getContentPolicy } from '../contentMatrix';
@@ -51,10 +50,19 @@ async function generate(input: Input): Promise<SignFutureReading> {
   return generateSignFutureText(input, history);
 }
 
-/** Production DeepSeek writer; local samples bypass persistence, never entitlement checks in the API. */
+const SIGN_FUTURE_SCHEMA: StrictJsonSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['headline', 'text'],
+  properties: {
+    headline: { type: 'string' },
+    text: { type: 'string' },
+  },
+};
+
+/** Production OpenAI Luna writer; local samples bypass persistence, never entitlement checks in the API. */
 export async function generateSignFutureText(input: SignFutureSelection, history: Array<{ topic: string; text: string }> = []): Promise<SignFutureReading> {
-  const client = getDeepSeekClient();
-  if (!client) throw new SignFutureError('ZODIAC_FUTURE_NOT_CONFIGURED');
+  if (!String(process.env.OPENAI_API_KEY || '').trim()) throw new SignFutureError('ZODIAC_FUTURE_NOT_CONFIGURED');
   const system = `${getSignForecastVoice(input.language)}
 Ты пишешь отдельный короткий прогноз по солнечному знаку на выбранную дату или точный диапазон. Это общий прогноз для всех людей этого знака, не личный натальный разбор. Не используй и не выдумывай дату рождения, профессию, отношения или планы конкретного человека.
 Знак, тема и расчёт, скрытый контекст. В тексте не упоминай планеты, аспекты, дома, транзиты и расчёты. Пиши простыми словами на «ты», без коучинга, психологии, мистики, канцелярита, повторяющихся советов и фатализма. События, возможности, не обещания. Никаких медицинских или инвестиционных указаний, гарантированной удачи и утверждений о чужих мыслях.
@@ -63,14 +71,20 @@ export async function generateSignFutureText(input: SignFutureSelection, history
   let issues: string[] = [];
   let previousDraft: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const response = await client.chat.completions.create(buildDeepSeekChatParams(SIGN_HOROSCOPE_MODEL, {
-      messages: [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify({
+    const response = await createOpenAILunaStructuredResponse({
+      instructions: system,
+      input: JSON.stringify({
         sign: input.sign, date: input.date, endDate: input.endDate, period: input.period,
         topic: SIGN_FUTURE_LABELS[input.topic][input.language === 'ru' ? 0 : 1], skyContext: context, correction: issues,
         recent_answers_do_not_repeat: history, previous_draft_to_repair: previousDraft,
-      }) }], maxTokens: 700, jsonMode: true,
-    }), { timeout: 40000, maxRetries: 0 });
-    previousDraft = parseSignHoroscopeJson(response.choices[0]?.message?.content);
+      }),
+      maxOutputTokens: 700,
+      reasoningEffort: 'low',
+      schemaName: 'sign_future_reading',
+      schema: SIGN_FUTURE_SCHEMA,
+      singleAttempt: true,
+    });
+    previousDraft = parseSignHoroscopeJson(response.content);
     const valid = validateSignHoroscopeReading(previousDraft, { sign: input.sign, period: input.period, periodKey: periodKey(input) });
     if (valid.ok) {
       const words = (value: string) => value.toLocaleLowerCase().replace(/ё/gu, 'е').match(/[\p{L}\p{N}]+/gu) || [];

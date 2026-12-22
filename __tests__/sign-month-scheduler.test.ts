@@ -26,7 +26,7 @@ function fullCachedBatch(period: 'day' | 'week' | 'month', periodKey: string) {
   return readings;
 }
 
-describe('automatic monthly DeepSeek sign horoscope scheduler', () => {
+describe('automatic monthly OpenAI Luna sign horoscope scheduler', () => {
   it('is wired into instrumentation.node.ts alongside the other background schedulers', () => {
     const source = fs.readFileSync(path.join(ROOT, 'instrumentation.node.ts'), 'utf8');
     expect(source).toContain('scheduleSignMonthPrewarm');
@@ -40,16 +40,16 @@ describe('automatic monthly DeepSeek sign horoscope scheduler', () => {
     expect(getScheduledSignMonthKeys(new Date('2026-12-28T10:00:00Z'))).toEqual(['2026-12', '2027-01']);
   });
 
-  it('respects runtime, NODE_ENV, and DEEPSEEK_API_KEY while staying active when DISABLE_INPROCESS_CRON=1', () => {
-    expect(isSignMonthSchedulerAllowedByEnv({ NODE_ENV: 'production', DEEPSEEK_API_KEY: 'sk-test' })).toBe(true);
-    expect(isSignMonthSchedulerAllowedByEnv({ NODE_ENV: 'production', DISABLE_INPROCESS_CRON: '1', DEEPSEEK_API_KEY: 'sk-test' })).toBe(true);
+  it('respects runtime, NODE_ENV, and OPENAI_API_KEY while staying active when DISABLE_INPROCESS_CRON=1', () => {
+    expect(isSignMonthSchedulerAllowedByEnv({ NODE_ENV: 'production', OPENAI_API_KEY: 'sk-test' })).toBe(true);
+    expect(isSignMonthSchedulerAllowedByEnv({ NODE_ENV: 'production', DISABLE_INPROCESS_CRON: '1', OPENAI_API_KEY: 'sk-test' })).toBe(true);
     expect(isSignMonthSchedulerAllowedByEnv({ NODE_ENV: 'production' })).toBe(false);
-    expect(isSignMonthSchedulerAllowedByEnv({ NODE_ENV: 'development', DEEPSEEK_API_KEY: 'sk-test' })).toBe(false);
-    expect(isSignMonthSchedulerAllowedByEnv({ NODE_ENV: 'test', DEEPSEEK_API_KEY: 'sk-test' })).toBe(false);
-    expect(isSignMonthSchedulerAllowedByEnv({ NODE_ENV: 'production', NEXT_RUNTIME: 'edge', DEEPSEEK_API_KEY: 'sk-test' })).toBe(false);
+    expect(isSignMonthSchedulerAllowedByEnv({ NODE_ENV: 'development', OPENAI_API_KEY: 'sk-test' })).toBe(false);
+    expect(isSignMonthSchedulerAllowedByEnv({ NODE_ENV: 'test', OPENAI_API_KEY: 'sk-test' })).toBe(false);
+    expect(isSignMonthSchedulerAllowedByEnv({ NODE_ENV: 'production', NEXT_RUNTIME: 'edge', OPENAI_API_KEY: 'sk-test' })).toBe(false);
   });
 
-  it('short-circuits on the first missing priority target and triggers DeepSeek catch-up', async () => {
+  it('short-circuits on the first missing priority target and triggers OpenAI Luna catch-up', async () => {
     const readCached = jest.fn().mockResolvedValue({});
     const prewarm = jest.fn().mockResolvedValue({
       targetMonthKey: '2026-12',
@@ -62,7 +62,7 @@ describe('automatic monthly DeepSeek sign horoscope scheduler', () => {
     });
     const notifyFailure = jest.fn().mockResolvedValue(undefined);
     const now = new Date('2026-12-03T09:00:00Z');
-    const results = await runSignMonthAutoCheck({ now, readCached, prewarm, notifyFailure, hasDeepSeekKey: true });
+    const results = await runSignMonthAutoCheck({ now, readCached, prewarm, notifyFailure, hasOpenAIKey: true });
 
     expect(readCached).toHaveBeenCalledTimes(1);
     expect(readCached).toHaveBeenCalledWith('day', '2026-12-03', 'ru', ZODIAC_KEYS);
@@ -74,7 +74,7 @@ describe('automatic monthly DeepSeek sign horoscope scheduler', () => {
     ]);
   });
 
-  it('skips DeepSeek completely when the entire scheduled month is already cached', async () => {
+  it('skips OpenAI Luna completely when the entire scheduled month is already cached', async () => {
     const readCached = jest.fn(async (period: 'day' | 'week' | 'month', periodKey: string) =>
       fullCachedBatch(period, periodKey),
     );
@@ -83,7 +83,7 @@ describe('automatic monthly DeepSeek sign horoscope scheduler', () => {
     const now = new Date('2026-12-03T09:00:00Z');
 
     expect(await isSignMonthComplete('2026-12', now, readCached)).toBe(true);
-    const results = await runSignMonthAutoCheck({ now, readCached, prewarm, notifyFailure, hasDeepSeekKey: true });
+    const results = await runSignMonthAutoCheck({ now, readCached, prewarm, notifyFailure, hasOpenAIKey: true });
     expect(prewarm).not.toHaveBeenCalled();
     expect(notifyFailure).not.toHaveBeenCalled();
     expect(results).toEqual([{ monthKey: '2026-12', action: 'skipped_complete' }]);
@@ -107,7 +107,7 @@ describe('automatic monthly DeepSeek sign horoscope scheduler', () => {
     });
     const notifyFailure = jest.fn().mockResolvedValue(undefined);
     const now = new Date('2026-12-25T09:00:00Z');
-    const results = await runSignMonthAutoCheck({ now, readCached, prewarm, notifyFailure, hasDeepSeekKey: true });
+    const results = await runSignMonthAutoCheck({ now, readCached, prewarm, notifyFailure, hasOpenAIKey: true });
 
     expect(prewarm).toHaveBeenCalledTimes(1);
     expect(prewarm).toHaveBeenCalledWith({ targetMonthKey: '2027-01', now });
@@ -118,27 +118,27 @@ describe('automatic monthly DeepSeek sign horoscope scheduler', () => {
     ]);
   });
 
-  it('alerts the owner Telegram errors bot when DeepSeek fails or leaves targets incomplete', async () => {
+  it('alerts the owner Telegram errors bot when OpenAI Luna fails or leaves targets incomplete', async () => {
     const readCached = jest.fn().mockResolvedValue({});
     const notifyFailure = jest.fn().mockResolvedValue(undefined);
     const now = new Date('2026-12-03T09:00:00Z');
 
-    // Case 1: missing DEEPSEEK_API_KEY
+    // Case 1: missing OPENAI_API_KEY
     const missingKey = await runSignMonthAutoCheck({
-      now, readCached, prewarm: jest.fn(), notifyFailure, hasDeepSeekKey: false,
+      now, readCached, prewarm: jest.fn(), notifyFailure, hasOpenAIKey: false,
     });
     expect(missingKey).toEqual([{ monthKey: '2026-12', action: 'error', error: 'SIGN_HOROSCOPE_GENERATION_UNAVAILABLE' }]);
     expect(notifyFailure).toHaveBeenCalledWith({
       monthKey: '2026-12', errorCode: 'SIGN_HOROSCOPE_GENERATION_UNAVAILABLE', now,
     });
 
-    // Case 2: DeepSeek batch returned partial failures
+    // Case 2: OpenAI Luna batch returned partial failures
     notifyFailure.mockClear();
     const prewarmPartial = jest.fn().mockResolvedValue({
       targetMonthKey: '2026-12', totalTargets: 37, scannedTargets: 3, cached: 0, generated: 0, inProgress: 0, failed: 3,
     });
     await runSignMonthAutoCheck({
-      now, readCached, prewarm: prewarmPartial, notifyFailure, hasDeepSeekKey: true,
+      now, readCached, prewarm: prewarmPartial, notifyFailure, hasOpenAIKey: true,
     });
     expect(notifyFailure).toHaveBeenCalledWith({
       monthKey: '2026-12', errorCode: 'SIGN_HOROSCOPE_PREWARM_INCOMPLETE', now,

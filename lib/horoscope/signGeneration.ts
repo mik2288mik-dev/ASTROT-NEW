@@ -1,11 +1,10 @@
 import type { Language, SignHoroscopePeriod, SignHoroscopeReadingV2 } from '../../types';
-import { getDeepSeekClient } from '../deepseekClient';
-import { buildDeepSeekChatParams } from '../deepseekChat';
+import { createOpenAILunaStructuredResponse, type StrictJsonSchema } from '../openaiResponses';
+import { withoutLongDash } from '../voice/punctuation';
 import { normalizeZodiacKey, type ZodiacKey } from '../zodiacKeys';
 import type { SignSkyBatchDigest } from './signSkyDigest';
 import {
   SIGN_HOROSCOPE_READING_SCHEMA_VERSION,
-  SIGN_HOROSCOPE_MODEL,
   isReadableSignForecastText,
   parseSignHoroscopeJson,
 } from './signContract';
@@ -50,36 +49,49 @@ export type SignHoroscopeBatchGenerationResult = {
 
 const PERIOD_INSTRUCTIONS: Record<SignHoroscopePeriod, { ru: string; en: string }> = {
   day: {
-    ru: 'Напиши живой прогноз на этот день на «ты»: короткий яркий заголовок (3-6 слов) и 2 коротких абзаца (вместе 350-550 знаков) о настроении дня, отношениях, делах и одном простом практичном совете.',
-    en: 'Write a vivid, warm daily forecast: a short headline (3-6 words) and 2 concise paragraphs about the mood of the day, people, practical matters, and one grounded tip.',
+    ru: 'Напиши живой прогноз на этот день на «ты»: точный заголовок (3-5 слов, без общих клише) и 2 цельных абзаца через перенос строки (вместе 380-560 знаков). 1-й абзац: реальное настроение дня для этого знака и сфера, которая выходит на первый план (разговоры, близкие, работа, деньги или личный темп). 2-й абзац: один конкретный, сразу применимый шаг дня и момент, где лучше не спешить.',
+    en: 'Write a vivid, grounded daily forecast: a sharp headline (3-5 words, no generic cliches) and 2 cohesive paragraphs (380-560 chars total). Paragraph 1: the real mood and main life focus of this day for the sign. Paragraph 2: one concrete, immediately usable move and where not to rush.',
   },
   week: {
-    ru: 'Напиши живой прогноз на эту неделю на «ты»: короткий заголовок (3-6 слов) и 2-3 абзаца (вместе 500-800 знаков) про ритм недели, когда проще действовать, что важнее в любви и работе, и на чём лучше не тратить нервы.',
-    en: 'Write a vivid, warm weekly forecast: a short headline (3-6 words) and 2-3 concise paragraphs covering the rhythm of the week, relationships, work, and what to avoid.',
+    ru: 'Напиши живой прогноз на эту неделю на «ты»: выразительный заголовок (3-5 слов) и 2-3 абзаца через перенос строки (вместе 580-820 знаков). Покажи реальный ритм недели (когда проще договариваться и действовать, а когда лучше сбавить темп), что главное в отношениях и делах/деньгах, и куда не стоит тратить нервы.',
+    en: 'Write a vivid, grounded weekly forecast: a sharp headline (3-5 words) and 2-3 cohesive paragraphs (580-820 chars total). Show the real rhythm of the week (when momentum builds vs when to ease off), what matters most in relationships and work/money, and what not to waste energy on.',
   },
   month: {
-    ru: 'Напиши содержательный прогноз на этот месяц на «ты»: короткий заголовок (3-6 слов) и 3 абзаца (вместе 650-950 знаков) про главную тему месяца, отношения, деньги и дела, и то, что поможет пройти месяц с удовольствием.',
-    en: 'Write a rich, warm monthly forecast: a short headline (3-6 words) and 3 concise paragraphs covering the main theme of the month, relationships, money and work, and grounded advice.',
+    ru: 'Напиши содержательный прогноз на этот месяц на «ты»: сильный заголовок (3-5 слов) и 3 абзаца через перенос строки (вместе 720-980 знаков). 1-й абзац: главный сюжет и поворот месяца для знака. 2-й абзац: любовь, близкие, работа и деньги - где открываются двери, а где лучше не давить. 3-й абзац: простой и ясный ориентир, чтобы пройти месяц спокойно и в удовольствие.',
+    en: 'Write a rich, grounded monthly forecast: a strong headline (3-5 words) and 3 cohesive paragraphs (720-980 chars total). Paragraph 1: the main story and shift of the month for the sign. Paragraph 2: love, close people, work, and money. Paragraph 3: a clear grounded compass for the month.',
   },
 };
 
 function promptSystem(language: Language): string {
   return language === 'en'
-    ? `You are the voice of NEBO, a warm and grounded astrology app. Write a vivid, friendly forecast for each requested sign and period based on the supplied astronomical calculation.
-Style rules:
-- Speak directly and warmly, like a perceptive friend - never stiff, corporate, or robotic.
-- Use plain everyday English: no astrological jargon (no "sector of solitude", "transits", "aspects", "houses"), no mystical fluff, and no invented facts about the reader's private life.
-- Never use em-dashes; use short dashes or commas instead.
-- Return valid JSON with a readings array; each entry must include sign, headline, and text.`
-    : `Ты голос астрологического приложения NEBO. Напиши для каждого запрошенного знака тёплый, живой и понятный прогноз на указанный период по переданному астрономическому расчёту.
-Правила стиля NEBO:
+    ? `You are the editorial voice of NEBO, a warm, sharp, human astrology app. Write a distinct, vivid forecast for each requested zodiac sign and period using the supplied Swiss Ephemeris calculation.
+
+HOW TO USE THE CALCULATION (hidden layer):
+- For each sign, inspect its rulers, solarHousePlacements (life areas activated: 1 self/pace, 2 money/purchases, 3 conversations/errands, 4 home/family, 5 love/joy, 6 daily work/body, 7 partner/agreements, 8 shared money/change, 9 travel/big plans, 10 career/results, 11 friends/ideas, 12 rest/quiet), tightest aspects, retrograde states, and events (ingress/station).
+- Translate those real sky shifts into ordinary, recognizable human moments - never name planets, signs, houses, transits, aspects, orbs, or astrology terms in the user-facing text.
+
+NEBO VOICE RULES:
+- Speak directly as "you", like a perceptive, warm friend. No stiff corporate prose, no coaching buzzwords (resource, potential, mindfulness, growth point, inner support), no mystical cliches (Universe, vibrations, cosmic energies, karmic signs).
+- Keep wording gender-neutral because general sign readers are of any gender.
+- Never invent private biography, diagnoses, financial/medical directives, or guaranteed promises.
+- No em-dashes, no emojis, no bullet lists. Separate paragraphs with \\n\\n.
+- ANTI-CLONE RULE: Across all requested signs in one response, every sign must have a genuinely different headline, opening hook, emotional angle, and practical tip. Never repeat the same template advice across signs.
+Return strict JSON matching the schema with a readings array containing sign, headline, and text.`
+    : `Ты редакционный голос астрологического приложения NEBO. Напиши для каждого запрошенного знака тёплый, точный и по-настоящему живой прогноз на указанный период по переданному расчёту Swiss Ephemeris.
+
+КАК РАБОТАТЬ С АСТРОНОМИЧЕСКИМ РАСЧЁТОМ (скрытый слой):
+- Для каждого знака смотри на его управителей (rulers), дома от знака (solarHousePlacements: 1 личный темп и самочувствие, 2 деньги и покупки, 3 разговоры и дела в дороге, 4 дом и семья, 5 любовь и радость, 6 рабочая рутина и тело, 7 партнёр и договорённости, 8 общие финансы и перемены, 9 планы и поездки, 10 работа и результат, 11 друзья и идеи, 12 отдых и тишина), самые точные аспекты (минимальный orb), ретроградность и смены знаков/развороты (events).
+- Переводи эти реальные сдвиги в живые человеческие ситуации - так, чтобы читатель узнавал своё состояние и день, но в самом тексте НИКОГДА не упоминай планеты, аспекты, дома, транзиты, орбы, ретроградность и астрологический жаргон.
+
+ПРАВИЛА СТИЛЯ NEBO:
 - Обращайся строго на «ты» (никогда на «вы» или «ваш»).
-- Пиши простым разговорным русским языком, как умный и внимательный друг - без канцелярита, сухих отчётов, пафоса и шаблонных фраз («займитесь делами, не требующими срочности», «сфокусируйтесь на задачах», «гармонизируйте энергию»).
-- Не используй астрологический жаргон («сектор уединения», «аспект», «транзит», «дом гороскопа», «напряжённая конфигурация»): переводи смысл расчёта в обычные человеческие ситуации - настроение, разговоры, отношения, дела, отдых.
-- Не выдумывай конкретные факты из жизни человека и не обещай гарантированных событий.
-- Не используй длинное тире и эмодзи; для пауз ставь запятые, двоеточие или короткий дефис.
-- Для каждого знака в одном ответе делай интонацию и сюжет разными, без повторения одних и тех же формулировок.
-Верни строгий JSON с массивом readings; для каждого прогноза укажи sign, headline и text.`;
+- Пиши живым, ясным разговорным русским языком, как внимательный и умный друг: без канцелярита, сухих отчётов, пафоса, мистики («Вселенная», «вибрации», «энергии космоса») и коуч-жвачки («ресурс», «потенциал», «осознанность», «проработка», «вектор», «держать фокус», «замедлиться», «личные границы»).
+- Общий знак читают и мужчины, и женщины: используй нейтральные формы без привязки к полу (вместо «ты устал/устала» пиши «может накопиться усталость», «легче получится», «захочется», «стоит»).
+- Пиши полными ясными предложениями: что именно может сработать, в чём подвох и что конкретно поможет. Никаких шаблонных отписок вроде «хороший день для дел» или «удели время близким».
+- Не выдумывай факты личной биографии, не ставь диагнозов, не давай инвестиционных указаний и не обещай гарантированных событий.
+- Никогда не используй длинное тире (—), эмодзи и списки с буллитами; для пауз ставь запятые, двоеточие или короткий дефис (-). Абзацы разделяй через \\n\\n.
+- ПРАВИЛО РАЗЛИЧИЯ 12 ЗНАКОВ: в одном ответе у всех знаков должны быть принципиально разные заголовки, разные первые фразы, разные сюжеты и разные советы. Не повторяй один и тот же вывод для двух знаков разными словами.
+Верни строгий JSON с массивом readings; для каждого знака укажи sign, headline и text.`;
 }
 
 function uniqueSigns(signs: readonly ZodiacKey[]): ZodiacKey[] {
@@ -91,6 +103,29 @@ function digestForSigns(digest: SignSkyBatchDigest, signs: readonly ZodiacKey[])
   return {
     ...digest,
     signs: digest.signs.filter((item) => requested.has(item.sign)),
+  };
+}
+
+function buildSignBatchJsonSchema(signs: readonly ZodiacKey[]): StrictJsonSchema {
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['readings'],
+    properties: {
+      readings: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['sign', 'headline', 'text'],
+          properties: {
+            sign: { type: 'string', enum: [...signs] },
+            headline: { type: 'string' },
+            text: { type: 'string' },
+          },
+        },
+      },
+    },
   };
 }
 
@@ -175,7 +210,7 @@ async function runAttempt(
   const content = await runner({
     system: promptSystem(language),
     user: promptUser(digest, signs, language, repairIssues),
-    maxTokens: Math.min(5_200, Math.max(900, signs.length * 430)),
+    maxTokens: Math.min(7_500, Math.max(1_400, signs.length * 560)),
   });
   const parsed = parseSignHoroscopeJson(content);
   const items = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
@@ -203,8 +238,10 @@ async function runAttempt(
       sign,
       period: digest.period,
       periodKey: digest.periodKey,
-      headline: isReadableSignForecastText(raw.headline) ? raw.headline : (language === 'en' ? 'Forecast' : 'Прогноз'),
-      text,
+      headline: isReadableSignForecastText(raw.headline)
+        ? withoutLongDash(raw.headline)
+        : (language === 'en' ? 'Forecast' : 'Прогноз'),
+      text: withoutLongDash(text),
     });
   }
   const failures: SignHoroscopeBatchFailure[] = signs.filter((sign) => !readings.some((item) => item.sign === sign))
@@ -262,25 +299,29 @@ export async function generateSignHoroscopeBatch(
   signs: readonly ZodiacKey[],
   language: Language,
 ): Promise<SignHoroscopeBatchGenerationResult> {
-  const client = getDeepSeekClient();
-  if (!client) {
+  if (!String(process.env.OPENAI_API_KEY || '').trim()) {
     throw new SignHoroscopeGenerationError(
       'SIGN_HOROSCOPE_GENERATION_UNAVAILABLE',
-      'DeepSeek content generation is not configured',
+      'OpenAI Luna content generation is not configured',
     );
   }
 
   try {
     return await generateSignHoroscopeBatchWithRunner(digest, signs, language, async (request) => {
-      const completion = await client.chat.completions.create(buildDeepSeekChatParams(SIGN_HOROSCOPE_MODEL, {
-        messages: [
-          { role: 'system', content: request.system },
-          { role: 'user', content: request.user },
-        ],
-        maxTokens: request.maxTokens,
-        jsonMode: true,
-      }));
-      return completion.choices[0]?.message?.content || '';
+      const parsedUser = JSON.parse(request.user) as { signs?: ZodiacKey[] };
+      const attemptSigns = Array.isArray(parsedUser.signs) && parsedUser.signs.length
+        ? parsedUser.signs
+        : uniqueSigns(signs);
+      const result = await createOpenAILunaStructuredResponse({
+        instructions: request.system,
+        input: request.user,
+        maxOutputTokens: request.maxTokens,
+        reasoningEffort: 'low',
+        schemaName: 'sign_horoscope_batch',
+        schema: buildSignBatchJsonSchema(attemptSigns),
+        allowIncompleteOutput: true,
+      });
+      return result.content;
     });
   } catch (error) {
     if (error instanceof SignHoroscopeGenerationError) throw error;

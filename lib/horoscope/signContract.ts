@@ -1,11 +1,12 @@
 import type { SignHoroscopePeriod, SignHoroscopeReadingV2 } from '../../types';
 import { getPersonalForecastVoiceViolationCodes, hasAppVoiceViolation } from '../appVoice';
+import { OPENAI_LUNA_PRIMARY_MODEL } from '../openai-models';
 import { getNeboCoreVoice } from '../voice/core';
 import type { ZodiacKey } from '../zodiacKeys';
 
 export const SIGN_HOROSCOPE_READING_SCHEMA_VERSION = 'sign-horoscope-reading-v5' as const;
-export const SIGN_HOROSCOPE_CACHE_VERSION = 'sign-horoscope-v8-plain-deepseek' as const;
-export const SIGN_HOROSCOPE_MODEL = 'deepseek-flash' as const;
+export const SIGN_HOROSCOPE_CACHE_VERSION = 'sign-horoscope-v9-openai-luna' as const;
+export const SIGN_HOROSCOPE_MODEL = OPENAI_LUNA_PRIMARY_MODEL;
 export const MAX_SIGN_HOROSCOPE_WORDS = 130;
 
 export function getSignForecastVoice(language: 'ru' | 'en'): string {

@@ -8,10 +8,12 @@ import {
   getWholeSignSolarHouse,
 } from '../lib/horoscope/signSkyDigest';
 import {
+  generateSignHoroscopeBatch,
   generateSignHoroscopeBatchWithRunner,
   SIGN_HOROSCOPE_MODEL,
   type SignHoroscopeBatchGenerationResult,
 } from '../lib/horoscope/signGeneration';
+import * as openaiResponses from '../lib/openaiResponses';
 import { validateSignHoroscopeReading } from '../lib/horoscope/signContract';
 import { parseCachedSignReading } from '../lib/horoscope/signCache';
 import { projectSignHoroscopeForWire } from '../lib/horoscope/signWireCompatibility';
@@ -148,7 +150,7 @@ describe('shared sign horoscope contract', () => {
     ).ok).toBe(false);
   });
 
-  it('asks DeepSeek once for all twelve signs and sends the Swiss digest once', async () => {
+  it('asks OpenAI Luna once for all twelve signs and sends the Swiss digest once', async () => {
     const digest = buildSignSkyBatchDigest('day', '2026-08-09', transitAt);
     const calls: Array<{ system: string; user: string }> = [];
     const result = await generateSignHoroscopeBatchWithRunner(
@@ -161,7 +163,7 @@ describe('shared sign horoscope contract', () => {
       },
     );
 
-    expect(SIGN_HOROSCOPE_MODEL).toMatch(/^deepseek-/);
+    expect(SIGN_HOROSCOPE_MODEL).toBe('gpt-5.6-luna');
     expect(result.readings).toHaveLength(12);
     expect(result.failures).toEqual([]);
     expect(calls).toHaveLength(1);
@@ -173,6 +175,7 @@ describe('shared sign horoscope contract', () => {
     expect(calls[0].user).not.toContain('"astrology"');
     expect(request.outputContract).not.toHaveProperty('maxWordsTogetherPerSign');
     expect(calls[0].system).not.toContain('130');
+    expect(calls[0].system).toContain('ПРАВИЛО РАЗЛИЧИЯ 12 ЗНАКОВ');
   });
 
   it('repairs only the invalid sign after the twelve-sign batch', async () => {
@@ -474,5 +477,63 @@ describe('shared sign horoscope contract', () => {
     expect(prewarmTarget.mock.calls[2][0]).toEqual({ period: 'month', periodKey: '2026-09' });
     expect(prewarmTarget.mock.calls[3][0]).toEqual({ period: 'day', periodKey: '2026-09-01' });
     expect(result).toMatchObject({ generated: 36, scannedTargets: 36 });
+  });
+
+  it('routes production sign batch generation through OpenAI Luna with strict JSON schema and strips em-dashes', async () => {
+    const prevKey = process.env.OPENAI_API_KEY;
+    const prevDs = process.env.DEEPSEEK_API_KEY;
+    process.env.OPENAI_API_KEY = 'sk-openai-test';
+    delete process.env.DEEPSEEK_API_KEY;
+    const spy = jest.spyOn(openaiResponses, 'createOpenAILunaStructuredResponse').mockResolvedValue({
+      content: JSON.stringify({
+        readings: ZODIAC_KEYS.map((sign) => ({
+          sign,
+          headline: `${sign} — ясный шаг`,
+          text: `Для ${sign} сегодня — удачный момент навести порядок в делах.\n\nНе спеши с выводами к вечеру.`,
+        })),
+      }),
+      responseId: 'resp_test_1',
+      inputTokens: 1200,
+      outputTokens: 2100,
+      reasoningTokens: 120,
+    });
+    try {
+      const digest = buildSignSkyBatchDigest('day', '2027-01-01', transitAt);
+      const result = await generateSignHoroscopeBatch(digest, ZODIAC_KEYS, 'ru');
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy).toHaveBeenCalledWith(expect.objectContaining({
+        schemaName: 'sign_horoscope_batch',
+        reasoningEffort: 'low',
+        allowIncompleteOutput: true,
+        schema: expect.objectContaining({
+          type: 'object',
+          additionalProperties: false,
+          required: ['readings'],
+        }),
+      }));
+      expect(result.failures).toEqual([]);
+      expect(result.readings).toHaveLength(12);
+      expect(result.readings[0].headline).toBe('Aries - ясный шаг');
+      expect(result.readings[0].text).not.toContain('—');
+    } finally {
+      spy.mockRestore();
+      if (prevKey === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = prevKey;
+      if (prevDs === undefined) delete process.env.DEEPSEEK_API_KEY;
+      else process.env.DEEPSEEK_API_KEY = prevDs;
+    }
+  });
+
+  it('fails cleanly with SIGN_HOROSCOPE_GENERATION_UNAVAILABLE when OPENAI_API_KEY is missing', async () => {
+    const prevKey = process.env.OPENAI_API_KEY;
+    delete process.env.OPENAI_API_KEY;
+    try {
+      const digest = buildSignSkyBatchDigest('day', '2027-01-01', transitAt);
+      await expect(generateSignHoroscopeBatch(digest, ['Aries'], 'ru'))
+        .rejects.toMatchObject({ code: 'SIGN_HOROSCOPE_GENERATION_UNAVAILABLE', status: 503 });
+    } finally {
+      if (prevKey === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = prevKey;
+    }
   });
 });

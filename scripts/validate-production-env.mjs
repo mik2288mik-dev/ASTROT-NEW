@@ -134,7 +134,6 @@ if (configured('DATABASE_PUBLIC_URL')) {
 requireValue('PUBLIC_APP_ORIGIN');
 parseUrl('PUBLIC_APP_ORIGIN', ['https:'], { publicHttps: true });
 requireValue('OPENAI_API_KEY');
-requireValue('DEEPSEEK_API_KEY');
 if (configured('DEEPSEEK_BASE_URL')) parseUrl('DEEPSEEK_BASE_URL', ['https:']);
 
 for (const name of ['YANDEX_AUTH_CLIENT_ID', 'YANDEX_AUTH_CLIENT_SECRET']) {

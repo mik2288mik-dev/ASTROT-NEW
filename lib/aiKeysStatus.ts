@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import { DEFAULT_ANTHROPIC_RELAY_URL } from './anthropicContent';
-import { SIGN_HOROSCOPE_MODEL } from './horoscope/signContract';
+import { DEFAULT_DEEPSEEK_CONTENT_MODEL } from './openaiResponses';
 
 const DEFAULT_OPENAI_RELAY_URL = 'https://astrot-production.up.railway.app/api/internal/openai-responses';
 
@@ -60,10 +60,10 @@ async function checkDeepSeek(key: string): Promise<AiKeyStatus> {
   if (!status.ok) status.error = 'на счёте нет денег';
   if (!(models instanceof Error) && models.ok) {
     const list = (await models.json()) as { data?: Array<{ id?: string }> };
-    status.modelAvailable = (list.data || []).some((m) => m.id === SIGN_HOROSCOPE_MODEL);
+    status.modelAvailable = (list.data || []).some((m) => m.id === DEFAULT_DEEPSEEK_CONTENT_MODEL);
     if (!status.modelAvailable) {
       status.ok = false;
-      status.error = `модель ${SIGN_HOROSCOPE_MODEL} больше не доступна`;
+      status.error = `модель ${DEFAULT_DEEPSEEK_CONTENT_MODEL} больше не доступна`;
     }
   }
   return status;

@@ -52,8 +52,11 @@ function validate(env: NodeJS.ProcessEnv) {
 }
 
 describe('production environment validator', () => {
-  it('accepts the fail-closed RuStore backend baseline with payments disabled', () => {
-    const result = validate(validProductionEnv());
+  it('accepts the fail-closed RuStore backend baseline with payments disabled and without DeepSeek', () => {
+    const env = validProductionEnv();
+    delete env.DEEPSEEK_API_KEY;
+    delete env.DEEPSEEK_BASE_URL;
+    const result = validate(env);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('Production environment contract is valid');
   });
