@@ -1,6 +1,8 @@
 import { createCipheriv, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import https from 'node:https';
+import type { TLSSocket } from 'node:tls';
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { useTelegramRelay } from './telegramRelay';
+import { telegramApiRequest, useTelegramRelay } from './telegramRelay';
 
 // Only the current handoff lives in memory. The existing outbox owns retries and delivery.
 type Pending = { finish: (reply: Response) => void; packet: string };
@@ -19,14 +21,57 @@ function seal(job: object): string {
   return Buffer.concat([iv, cipher.getAuthTag(), data]).toString('base64');
 }
 
-export async function loginTelegramRequest(token: string, method: 'sendMessage' | 'getMe', payload: unknown) {
-  if (!useTelegramRelay() || !bridge.lastPoll || Date.now() - bridge.lastPoll > 35_000) {
-    // When the Railway service is offline, its forward endpoint is offline too.
-    // Choose a single route before sending. Never retry a timed-out send inline.
-    return fetch(`https://api.telegram.org/bot${token}/${method}`, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8_000),
-      headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
+const agent = new https.Agent({ keepAlive: true, maxSockets: 2, timeout: 8_000 });
+
+// Return null only when no HTTP request was sent. After end(), even a lost
+// response has to go through the normal delivery queue instead of an inline retry.
+function directAttempt(path: string, body: string): Promise<Response | null> {
+  return new Promise((resolve, reject) => {
+    let sent = false;
+    const request = https.request({
+      hostname: 'api.telegram.org', method: 'POST', path, agent,
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
+    }, response => {
+      const chunks: Buffer[] = [];
+      response.on('data', chunk => chunks.push(chunk));
+      response.once('error', () => reject(new Error('TELEGRAM_RESPONSE_FAILED')));
+      response.once('end', () => {
+        const status = response.statusCode || 502;
+        resolve(new Response(Buffer.concat(chunks).toString('utf8'),
+          { status: status === 200 || (status >= 400 && status < 600) ? status : 502 }));
+      });
     });
+    const deadline = setTimeout(() => request.destroy(new Error('CONNECT_TIMEOUT')), 1_800);
+    request.once('error', () => {
+      clearTimeout(deadline);
+      if (sent) reject(new Error('TELEGRAM_RESPONSE_FAILED'));
+      else resolve(null);
+    });
+    request.once('socket', socket => {
+      const secure = socket as TLSSocket;
+      const send = () => {
+        clearTimeout(deadline);
+        if (request.destroyed) return;
+        if (!secure.authorized) return request.destroy(new Error('TLS_UNAUTHORIZED'));
+        sent = true;
+        request.setTimeout(5_000, () => request.destroy(new Error('RESPONSE_TIMEOUT')));
+        request.end(body);
+      };
+      if (request.reusedSocket || secure.authorized) send();
+      else secure.once('secureConnect', send);
+    });
+  });
+}
+
+export async function loginTelegramRequest(token: string, method: 'sendMessage' | 'getMe', payload: unknown) {
+  if (!useTelegramRelay()) return telegramApiRequest(token, method, payload, { signal: AbortSignal.timeout(8_000) });
+  if (!bridge.lastPoll || Date.now() - bridge.lastPoll > 35_000) {
+    const body = JSON.stringify(payload);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const response = await directAttempt(`/bot${token}/${method}`, body);
+      if (response) return response;
+    }
+    throw new Error('LOGIN_CONNECT_FAILED');
   }
   const id = randomUUID();
   const packet = seal({ id, token, method, payload, until: Date.now() + 10_000 });
