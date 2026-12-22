@@ -30,7 +30,7 @@ describe('Luna content routing', () => {
     expect(normalizeInterpretationModelId(OPENAI_LUNA_MODEL)).toBe(OPENAI_LUNA_MODEL);
   });
 
-  it('keeps sign horoscopes on their dedicated DeepSeek route', () => {
-    expect(SIGN_HOROSCOPE_MODEL).toMatch(/^deepseek-/);
+  it('routes sign horoscopes to OpenAI Luna (gpt-5.6-luna primary)', () => {
+    expect(SIGN_HOROSCOPE_MODEL).toBe('gpt-5.6-luna');
   });
 });

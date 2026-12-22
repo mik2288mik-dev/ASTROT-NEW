@@ -18,13 +18,15 @@ const REMOTE_MEDIA_PREFIXES = [
 ];
 const CANVAS_VIDEO_RE = /^\/canvas-assets\/[^?#]+\.(?:webm|mp4)(?:[?#].*)?$/i;
 
+function isRemoteMediaPath(url: string): boolean {
+  if (!url || !url.startsWith('/')) return false;
+  return CANVAS_VIDEO_RE.test(url) || REMOTE_MEDIA_PREFIXES.some((prefix) => url.startsWith(prefix));
+}
+
 /** Resolves server-streamed media paths via apiUrl() on native builds while keeping relative paths on web. */
 export function resolveCanvasMediaUrl(url: string): string {
-  if (!url || !url.startsWith('/')) return url;
-  if (CANVAS_VIDEO_RE.test(url) || REMOTE_MEDIA_PREFIXES.some((prefix) => url.startsWith(prefix))) {
-    return apiUrl(url);
-  }
-  return url;
+  if (!isRemoteMediaPath(url)) return url;
+  return apiUrl(url);
 }
 
 /** Runs the canvas source as it is: its template tree and its logic class. */
@@ -33,31 +35,111 @@ type Scope = Record<string, unknown>;
 
 const HOLE = /\{\{\s*([^{}]+?)\s*\}\}/g;
 const WHOLE_HOLE = /^\{\{\s*([^{}]+?)\s*\}\}$/;
+const NUM_RE = /^-?\d+(\.\d+)?$/;
+const QUOTED_RE = /^(['"]).*\1$/;
 
-function lookup(path: string, scope: Scope): unknown {
-  if (path.startsWith('!')) return !lookup(path.slice(1).trim(), scope);
-  if (path === 'true') return true;
-  if (path === 'false') return false;
-  if (path === 'null') return null;
-  if (/^-?\d+(\.\d+)?$/.test(path)) return Number(path);
-  if (/^(['"]).*\1$/.test(path)) return path.slice(1, -1);
-  let value: unknown = scope;
-  for (const key of path.split('.')) {
-    if (value === null || value === undefined) return undefined;
-    value = (value as Record<string, unknown>)[key];
+type NegMode = 0 | 1 | 2;
+type CompiledExpr =
+  | { kind: 'lit'; value: unknown }
+  | { kind: 'key1'; k0: string; neg: NegMode }
+  | { kind: 'key2'; k0: string; k1: string; neg: NegMode }
+  | { kind: 'key3'; k0: string; k1: string; k2: string; neg: NegMode }
+  | { kind: 'path'; keys: string[]; neg: NegMode };
+
+type InterpPart = string | CompiledExpr;
+
+function compileExpr(rawPath: string): CompiledExpr {
+  let path = rawPath.trim();
+  let negCount = 0;
+  while (path.startsWith('!')) {
+    negCount += 1;
+    path = path.slice(1).trim();
   }
-  return value;
+  const neg: NegMode = negCount === 0 ? 0 : (negCount % 2 === 1 ? 1 : 2);
+  let litVal: unknown;
+  let isLit = false;
+  if (path === 'true') { litVal = true; isLit = true; }
+  else if (path === 'false') { litVal = false; isLit = true; }
+  else if (path === 'null') { litVal = null; isLit = true; }
+  else if (NUM_RE.test(path)) { litVal = Number(path); isLit = true; }
+  else if (QUOTED_RE.test(path)) { litVal = path.slice(1, -1); isLit = true; }
+  if (isLit) {
+    return { kind: 'lit', value: neg === 0 ? litVal : neg === 1 ? !litVal : !!litVal };
+  }
+  const keys = path.split('.');
+  if (keys.length === 1) return { kind: 'key1', k0: keys[0], neg };
+  if (keys.length === 2) return { kind: 'key2', k0: keys[0], k1: keys[1], neg };
+  if (keys.length === 3) return { kind: 'key3', k0: keys[0], k1: keys[1], k2: keys[2], neg };
+  return { kind: 'path', keys, neg };
 }
 
-function interpolate(text: string, scope: Scope): string {
-  return text.replace(HOLE, (_, path: string) => {
-    const value = lookup(path, scope);
-    return value === null || value === undefined || value === false ? '' : String(value);
-  });
+function evalExpr(expr: CompiledExpr, scope: Scope): unknown {
+  let value: unknown;
+  if (expr.kind === 'lit') return expr.value;
+  if (expr.kind === 'key1') {
+    value = scope[expr.k0];
+  } else if (expr.kind === 'key2') {
+    const a = scope[expr.k0];
+    value = a == null ? undefined : (a as Record<string, unknown>)[expr.k1];
+  } else if (expr.kind === 'key3') {
+    const a = scope[expr.k0];
+    if (a == null) value = undefined;
+    else {
+      const b = (a as Record<string, unknown>)[expr.k1];
+      value = b == null ? undefined : (b as Record<string, unknown>)[expr.k2];
+    }
+  } else {
+    value = scope;
+    const keys = expr.keys;
+    for (let i = 0; i < keys.length; i += 1) {
+      if (value == null) { value = undefined; break; }
+      value = (value as Record<string, unknown>)[keys[i]];
+    }
+  }
+  if (expr.neg === 0) return value;
+  return expr.neg === 1 ? !value : !!value;
+}
+
+function compileInterp(text: string): InterpPart[] {
+  const parts: InterpPart[] = [];
+  HOLE.lastIndex = 0;
+  let last = 0;
+  let match: RegExpExecArray | null;
+  while ((match = HOLE.exec(text)) !== null) {
+    if (match.index > last) parts.push(text.slice(last, match.index));
+    parts.push(compileExpr(match[1]));
+    last = match.index + match[0].length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return parts;
+}
+
+function evalInterp(parts: InterpPart[], scope: Scope): string {
+  let out = '';
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i];
+    if (typeof part === 'string') {
+      out += part;
+    } else {
+      const value = evalExpr(part, scope);
+      if (value !== null && value !== undefined && value !== false) out += String(value);
+    }
+  }
+  return out;
+}
+
+function fastSanitize(text: string): string {
+  return text.indexOf('\u2014') >= 0 ? withoutLongDash(text) : text;
 }
 
 const styleCache = new Map<string, React.CSSProperties>();
 const LIGHT_GLASS = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+
+function normalizeBackdropForAndroid(value: string): string {
+  if (value === 'none') return value;
+  const cleaned = value.replace(/url\([^)]*\)\s*/g, '').replace(/blur\(\d+(\.\d+)?px\)/, 'blur(8px)').trim();
+  return cleaned || 'blur(8px)';
+}
 
 function parseStyle(css: string): React.CSSProperties {
   const cached = styleCache.get(css);
@@ -73,8 +155,10 @@ function parseStyle(css: string): React.CSSProperties {
     const value = chunk.slice(colon + 1).trim();
     if (!name || !value) return;
     const key = name.startsWith('--') ? name : name.replace(/^-(webkit|moz|ms)-/, (_, vendor: string) => `${vendor[0].toUpperCase()}${vendor.slice(1)}-`).replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
-    // SVG refraction inside backdrop-filter costs a repaint per frame on Android phones.
-    style[key] = key === 'backdropFilter' && LIGHT_GLASS ? value.replace(/url\([^)]*\)\s*/g, '').replace(/blur\(\d+(\.\d+)?px\)/, 'blur(10px)') || 'blur(10px)' : value;
+    // SVG refraction and heavy blur inside backdrop-filter cost a repaint per frame on Android phones.
+    style[key] = (key === 'backdropFilter' || key === 'WebkitBackdropFilter') && LIGHT_GLASS
+      ? normalizeBackdropForAndroid(value)
+      : value;
   };
   for (let i = 0; i < css.length; i += 1) {
     const ch = css[i];
@@ -102,70 +186,204 @@ function propName(name: string): string {
   return name.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
 }
 
-function renderNodes(nodes: TreeNode[], scope: Scope): React.ReactNode[] {
-  const out: React.ReactNode[] = [];
-  nodes.forEach((node, index) => {
-    const rendered = renderNode(node, scope, index);
-    if (Array.isArray(rendered)) out.push(...rendered);
-    else if (rendered !== null) out.push(rendered);
-  });
+const SANITIZE_TEXT_ATTRS = new Set(['placeholder', 'title', 'alt', 'aria-label']);
+
+type CompiledAttr =
+  | { kind: 'style'; parts: InterpPart[] }
+  | { kind: 'whole'; prop: string; expr: CompiledExpr; isMedia: boolean; isSanitize: boolean }
+  | { kind: 'interp'; prop: string; parts: InterpPart[]; isMedia: boolean; isSanitize: boolean }
+  | { kind: 'staticMedia'; prop: string; raw: string };
+
+type CompiledNode =
+  | { kind: 'staticText'; value: string }
+  | { kind: 'dynText'; parts: InterpPart[] }
+  | { kind: 'staticEl'; element: React.ReactElement }
+  | { kind: 'periods'; key: number }
+  | { kind: 'homeBanner'; key: number }
+  | { kind: 'if'; key: number; condExpr: CompiledExpr | null; condLit: boolean; children: CompiledNode[] }
+  | { kind: 'for'; key: number; listExpr: CompiledExpr | null; as: string; children: CompiledNode[] }
+  | { kind: 'el'; tag: string; staticProps: Record<string, unknown>; dynamicAttrs: CompiledAttr[]; children: CompiledNode[]; staticChildren: React.ReactNode[] | null };
+
+function compileList(nodes: TreeNode[]): CompiledNode[] {
+  const out: CompiledNode[] = new Array(nodes.length);
+  for (let i = 0; i < nodes.length; i += 1) {
+    out[i] = compileNode(nodes[i], i);
+  }
   return out;
 }
 
-const SANITIZE_TEXT_ATTRS = new Set(['placeholder', 'title', 'alt', 'aria-label']);
-
-function renderNode(node: TreeNode, scope: Scope, key: number): React.ReactNode {
+function compileNode(node: TreeNode, key: number): CompiledNode {
   if (typeof node === 'string') {
-    const text = node.includes('{{') ? interpolate(node, scope) : node;
-    return withoutLongDash(text);
+    if (!node.includes('{{')) return { kind: 'staticText', value: fastSanitize(node) };
+    return { kind: 'dynText', parts: compileInterp(node) };
   }
   const [tag, attrs, children] = node;
-  if (tag === 'nebo-periods') return <PersonalPeriods key={key} {...scope.personalPeriods as React.ComponentProps<typeof PersonalPeriods>} />;
-  if (tag === 'nebo-home-banner') {
-    const banner = scope.homeBanner as React.ComponentProps<typeof HomeBanner> | null;
-    return banner ? <HomeBanner key={key + ':' + banner.userId + ':' + banner.premium} {...banner} /> : null;
-  }
+  if (tag === 'nebo-periods') return { kind: 'periods', key };
+  if (tag === 'nebo-home-banner') return { kind: 'homeBanner', key };
   if (tag === 'sc-if') {
     const raw = String(attrs.value ?? '');
     const whole = raw.match(WHOLE_HOLE);
-    if (!(whole ? lookup(whole[1], scope) : raw)) return null;
-    return <React.Fragment key={key}>{renderNodes(children, scope)}</React.Fragment>;
+    return {
+      kind: 'if',
+      key,
+      condExpr: whole ? compileExpr(whole[1]) : null,
+      condLit: Boolean(raw),
+      children: compileList(children),
+    };
   }
   if (tag === 'sc-for') {
     const whole = String(attrs.list ?? '').match(WHOLE_HOLE);
-    const list = whole ? lookup(whole[1], scope) : null;
-    if (!Array.isArray(list)) return null;
-    const as = String(attrs.as ?? 'item');
-    return (
-      <React.Fragment key={key}>
-        {list.map((item, index) => (
-          <React.Fragment key={index}>{renderNodes(children, { ...scope, [as]: item, $index: index })}</React.Fragment>
-        ))}
-      </React.Fragment>
-    );
-  }
-  const props: Record<string, unknown> = { key };
-  for (const name of Object.keys(attrs)) {
-    const raw = attrs[name];
-    if (raw === true) { props[propName(name)] = true; continue; }
-    if (name === 'style') {
-      props.style = parseStyle(raw.includes('{{') ? interpolate(raw, scope) : raw);
-      continue;
-    }
-    const whole = raw.match(WHOLE_HOLE);
-    let value = whole ? lookup(whole[1], scope) : raw.includes('{{') ? interpolate(raw, scope) : raw;
-    if ((name === 'src' || name === 'poster') && typeof value === 'string') {
-      value = resolveCanvasMediaUrl(value);
-    } else if (SANITIZE_TEXT_ATTRS.has(name) && typeof value === 'string') {
-      value = withoutLongDash(value);
-    }
-    props[propName(name)] = value;
+    return {
+      kind: 'for',
+      key,
+      listExpr: whole ? compileExpr(whole[1]) : null,
+      as: String(attrs.as ?? 'item'),
+      children: compileList(children),
+    };
   }
   if (tag === 'style') {
-    return <style key={key} dangerouslySetInnerHTML={{ __html: children.filter((c) => typeof c === 'string').join('') }} />;
+    const html = children.filter((c) => typeof c === 'string').join('');
+    return { kind: 'staticEl', element: <style key={key} dangerouslySetInnerHTML={{ __html: html }} /> };
   }
-  const kids = renderNodes(children, scope);
-  return React.createElement(tag, props, ...(kids.length ? kids : []));
+
+  const staticProps: Record<string, unknown> = { key };
+  const dynamicAttrs: CompiledAttr[] = [];
+  const attrKeys = Object.keys(attrs);
+  for (let i = 0; i < attrKeys.length; i += 1) {
+    const name = attrKeys[i];
+    const raw = attrs[name];
+    if (raw === true) {
+      staticProps[propName(name)] = true;
+      continue;
+    }
+    if (name === 'style') {
+      if (!raw.includes('{{')) {
+        staticProps.style = parseStyle(raw);
+      } else {
+        dynamicAttrs.push({ kind: 'style', parts: compileInterp(raw) });
+      }
+      continue;
+    }
+    const pName = propName(name);
+    const isMedia = name === 'src' || name === 'poster';
+    const isSanitize = SANITIZE_TEXT_ATTRS.has(name);
+    const whole = raw.match(WHOLE_HOLE);
+    if (whole) {
+      dynamicAttrs.push({ kind: 'whole', prop: pName, expr: compileExpr(whole[1]), isMedia, isSanitize });
+    } else if (raw.includes('{{')) {
+      dynamicAttrs.push({ kind: 'interp', prop: pName, parts: compileInterp(raw), isMedia, isSanitize });
+    } else if (isMedia && isRemoteMediaPath(raw)) {
+      dynamicAttrs.push({ kind: 'staticMedia', prop: pName, raw });
+    } else {
+      staticProps[pName] = isSanitize ? fastSanitize(raw) : raw;
+    }
+  }
+
+  const compiledChildren = compileList(children);
+  let allStatic = true;
+  const staticChildrenVals: React.ReactNode[] = [];
+  for (let i = 0; i < compiledChildren.length; i += 1) {
+    const child = compiledChildren[i];
+    if (child.kind === 'staticText') {
+      staticChildrenVals.push(child.value);
+    } else if (child.kind === 'staticEl') {
+      staticChildrenVals.push(child.element);
+    } else {
+      allStatic = false;
+      break;
+    }
+  }
+
+  if (dynamicAttrs.length === 0 && allStatic) {
+    const element = staticChildrenVals.length
+      ? React.createElement(tag, staticProps, ...staticChildrenVals)
+      : React.createElement(tag, staticProps);
+    return { kind: 'staticEl', element };
+  }
+
+  return {
+    kind: 'el',
+    tag,
+    staticProps,
+    dynamicAttrs,
+    children: compiledChildren,
+    staticChildren: allStatic ? staticChildrenVals : null,
+  };
+}
+
+const COMPILED_TEMPLATE: CompiledNode[] = compileList(template as unknown as TreeNode[]);
+
+function renderCompiledList(nodes: CompiledNode[], scope: Scope): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  for (let i = 0; i < nodes.length; i += 1) {
+    const rendered = renderCompiled(nodes[i], scope);
+    if (rendered !== null) out.push(rendered);
+  }
+  return out;
+}
+
+function renderCompiled(node: CompiledNode, scope: Scope): React.ReactNode {
+  switch (node.kind) {
+    case 'staticText':
+      return node.value;
+    case 'staticEl':
+      return node.element;
+    case 'dynText':
+      return fastSanitize(evalInterp(node.parts, scope));
+    case 'periods':
+      return <PersonalPeriods key={node.key} {...scope.personalPeriods as React.ComponentProps<typeof PersonalPeriods>} />;
+    case 'homeBanner': {
+      const banner = scope.homeBanner as React.ComponentProps<typeof HomeBanner> | null;
+      return banner ? <HomeBanner key={node.key + ':' + banner.userId + ':' + banner.premium} {...banner} /> : null;
+    }
+    case 'if': {
+      const active = node.condExpr ? evalExpr(node.condExpr, scope) : node.condLit;
+      if (!active) return null;
+      return <React.Fragment key={node.key}>{renderCompiledList(node.children, scope)}</React.Fragment>;
+    }
+    case 'for': {
+      const list = node.listExpr ? evalExpr(node.listExpr, scope) : null;
+      if (!Array.isArray(list) || list.length === 0) return list && Array.isArray(list) ? <React.Fragment key={node.key} /> : null;
+      const items: React.ReactNode[] = new Array(list.length);
+      for (let i = 0; i < list.length; i += 1) {
+        // Prototype inheritance is O(1) vs copying 150+ keys from root scope per item.
+        const childScope = Object.create(scope) as Scope;
+        childScope[node.as] = list[i];
+        childScope.$index = i;
+        items[i] = <React.Fragment key={i}>{renderCompiledList(node.children, childScope)}</React.Fragment>;
+      }
+      return <React.Fragment key={node.key}>{items}</React.Fragment>;
+    }
+    case 'el': {
+      const props: Record<string, unknown> = Object.assign({}, node.staticProps);
+      const dyn = node.dynamicAttrs;
+      for (let i = 0; i < dyn.length; i += 1) {
+        const attr = dyn[i];
+        if (attr.kind === 'style') {
+          props.style = parseStyle(evalInterp(attr.parts, scope));
+        } else if (attr.kind === 'staticMedia') {
+          props[attr.prop] = resolveCanvasMediaUrl(attr.raw);
+        } else {
+          let value = attr.kind === 'whole' ? evalExpr(attr.expr, scope) : evalInterp(attr.parts, scope);
+          if (attr.isMedia && typeof value === 'string') {
+            value = resolveCanvasMediaUrl(value);
+          } else if (attr.isSanitize && typeof value === 'string') {
+            value = fastSanitize(value);
+          }
+          props[attr.prop] = value;
+        }
+      }
+      if (node.staticChildren !== null) {
+        return node.staticChildren.length
+          ? React.createElement(node.tag, props, ...node.staticChildren)
+          : React.createElement(node.tag, props);
+      }
+      const kids = renderCompiledList(node.children, scope);
+      return kids.length
+        ? React.createElement(node.tag, props, ...kids)
+        : React.createElement(node.tag, props);
+    }
+  }
 }
 
 /** The base class the canvas logic extends: a React class whose view is the template. */
@@ -219,6 +437,6 @@ export class DCLogic<P = Record<string, unknown>, S = Record<string, unknown>> e
   }
 
   render() {
-    return <>{renderNodes(template as unknown as TreeNode[], this.renderVals())}</>;
+    return <>{renderCompiledList(COMPILED_TEMPLATE, this.renderVals())}</>;
   }
 }

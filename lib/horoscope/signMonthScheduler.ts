@@ -11,7 +11,7 @@ import {
 const MSK_TZ = 'Europe/Moscow';
 export const NEXT_MONTH_PREWARM_START_DAY = 25;
 const DEFAULT_INITIAL_DELAY_MS = 10_000;
-const DEFAULT_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const DEFAULT_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 export type SignMonthFailureCode =
   | 'SIGN_HOROSCOPE_GENERATION_UNAVAILABLE'
@@ -64,7 +64,7 @@ function getSchedulerState(): SignMonthSchedulerState {
 
 export function getSignMonthSchedulerStatus(): Omit<SignMonthSchedulerState, 'inFlight'> & {
   running: boolean;
-  hasDeepSeekKey: boolean;
+  hasOpenAIKey: boolean;
   disableInProcessCron: boolean;
   nodeEnv: string;
 } {
@@ -76,7 +76,7 @@ export function getSignMonthSchedulerStatus(): Omit<SignMonthSchedulerState, 'in
     lastResults: state.lastResults.map((item) => ({ ...item })),
     skipReason: state.skipReason,
     bootError: state.bootError ?? schedulerGlobal.__neboSignMonthBootError ?? null,
-    hasDeepSeekKey: Boolean(String(process.env.DEEPSEEK_API_KEY || '').trim()),
+    hasOpenAIKey: Boolean(String(process.env.OPENAI_API_KEY || '').trim()),
     disableInProcessCron: process.env.DISABLE_INPROCESS_CRON === '1',
     nodeEnv: String(process.env.NODE_ENV || 'unset'),
   };
@@ -96,7 +96,7 @@ export function isSignMonthSchedulerRuntimeAllowed(env: NodeJS.ProcessEnv = proc
 
 export function isSignMonthSchedulerAllowedByEnv(env: NodeJS.ProcessEnv = process.env): boolean {
   if (!isSignMonthSchedulerRuntimeAllowed(env)) return false;
-  if (!String(env.DEEPSEEK_API_KEY || '').trim()) return false;
+  if (!String(env.OPENAI_API_KEY || '').trim()) return false;
   return true;
 }
 
@@ -194,7 +194,7 @@ export function runSignMonthAutoCheck(options: {
   readCached?: typeof getCachedSignHoroscopes;
   prewarm?: typeof prewarmSignMonth;
   notifyFailure?: (alert: SignMonthFailureAlert) => Promise<void>;
-  hasDeepSeekKey?: boolean;
+  hasOpenAIKey?: boolean;
 } = {}): Promise<SignMonthAutoCheckItem[]> {
   const state = getSchedulerState();
   if (state.inFlight) return state.inFlight;
@@ -203,7 +203,7 @@ export function runSignMonthAutoCheck(options: {
   const readCached = options.readCached ?? getCachedSignHoroscopes;
   const prewarm = options.prewarm ?? prewarmSignMonth;
   const reportFailure = options.notifyFailure ?? notifySignMonthFailure;
-  const hasDeepSeekKey = options.hasDeepSeekKey ?? Boolean(String(process.env.DEEPSEEK_API_KEY || '').trim());
+  const hasOpenAIKey = options.hasOpenAIKey ?? Boolean(String(process.env.OPENAI_API_KEY || '').trim());
 
   const task = (async (): Promise<SignMonthAutoCheckItem[]> => {
     const monthKeys = getScheduledSignMonthKeys(now);
@@ -214,13 +214,13 @@ export function runSignMonthAutoCheck(options: {
           results.push({ monthKey, action: 'skipped_complete' });
           continue;
         }
-        if (!hasDeepSeekKey) {
-          console.warn(`[sign-month-scheduler] month ${monthKey} incomplete, but DEEPSEEK_API_KEY is missing`);
+        if (!hasOpenAIKey) {
+          console.warn(`[sign-month-scheduler] month ${monthKey} incomplete, but OPENAI_API_KEY is missing`);
           await reportFailure({ monthKey, errorCode: 'SIGN_HOROSCOPE_GENERATION_UNAVAILABLE', now });
           results.push({ monthKey, action: 'error', error: 'SIGN_HOROSCOPE_GENERATION_UNAVAILABLE' });
           continue;
         }
-        console.log(`[sign-month-scheduler] month ${monthKey} incomplete, starting DeepSeek prewarm`);
+        console.log(`[sign-month-scheduler] month ${monthKey} incomplete, starting OpenAI Luna prewarm`);
         const summary = await prewarm({ targetMonthKey: monthKey, now });
         console.log('[sign-month-scheduler] finished', JSON.stringify(summary));
         if (summary.failed > 0) {
@@ -254,7 +254,8 @@ export function runSignMonthAutoCheck(options: {
 
 /**
  * Automatically ensures the current month (catch-up) and, from the 25th onward,
- * the next month of DeepSeek Zodiac sign horoscopes are generated and cached.
+ * the next month of OpenAI Luna Zodiac sign horoscopes are generated and cached.
+ * Checks once per day (plus at startup) and generates any missing month in one pass.
  * Runs independently of DISABLE_INPROCESS_CRON (just like sleep story prewarm),
  * because /api/cron/tick intentionally never triggers monthly zodiac generation.
  */

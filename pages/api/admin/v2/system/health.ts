@@ -71,10 +71,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       openai: {
         configured: Boolean(process.env.OPENAI_API_KEY),
         model: OPENAI_LUNA_MODEL,
+        zodiacModel: SIGN_HOROSCOPE_MODEL,
       },
       deepseek: {
         configured: Boolean(process.env.DEEPSEEK_API_KEY),
-        model: SIGN_HOROSCOPE_MODEL,
+        model: 'deepseek-flash',
       },
       anthropic: {
         configured: Boolean(process.env.ANTHROPIC_API_KEY),

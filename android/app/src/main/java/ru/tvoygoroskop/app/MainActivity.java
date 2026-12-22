@@ -3,6 +3,7 @@ package ru.tvoygoroskop.app;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.Display;
 import android.view.View;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -42,6 +43,7 @@ public class MainActivity extends BridgeActivity {
             registerFlavorPlugin("ru.tvoygoroskop.app.rustore.RuStoreReviewPlugin");
         }
         super.onCreate(savedInstanceState);
+        requestHighRefreshRate();
         NativeDiagnosticsPlugin.mark(this, "activity_onCreate_after_capacitor");
         if (isRuStorePaymentsEnabled() && savedInstanceState == null) proceedRuStoreIntent(getIntent());
     }
@@ -69,17 +71,79 @@ public class MainActivity extends BridgeActivity {
     /** The app fills the whole screen: clock row and Android buttons appear only on a swipe from the edge. */
     @SuppressWarnings("deprecation")
     private void enterFullScreen() {
+        WindowManager.LayoutParams params = getWindow().getAttributes();
+        boolean changed = false;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            WindowManager.LayoutParams params = getWindow().getAttributes();
-            params.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+            int desiredCutoutMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
                 ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                 : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            if (params.layoutInDisplayCutoutMode != desiredCutoutMode) {
+                params.layoutInDisplayCutoutMode = desiredCutoutMode;
+                changed = true;
+            }
+        }
+        if (applyHighRefreshRate(params)) {
+            changed = true;
+        }
+        if (changed) {
             getWindow().setAttributes(params);
         }
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         bars.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         bars.hide(WindowInsetsCompat.Type.systemBars());
+    }
+
+    /** Requests the highest physical refresh rate (90/120/144Hz) matching the active display resolution. */
+    private void requestHighRefreshRate() {
+        try {
+            WindowManager.LayoutParams params = getWindow().getAttributes();
+            if (applyHighRefreshRate(params)) {
+                getWindow().setAttributes(params);
+            }
+        } catch (Throwable ignored) {
+            // Best-effort refresh rate hint; never block Activity lifecycle on OEM devices.
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private boolean applyHighRefreshRate(WindowManager.LayoutParams params) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || params == null) return false;
+        try {
+            Display display = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ? getDisplay() : null;
+            if (display == null) {
+                display = getWindowManager().getDefaultDisplay();
+            }
+            if (display == null) return false;
+            Display.Mode current = display.getMode();
+            Display.Mode[] modes = display.getSupportedModes();
+            if (current == null || modes == null || modes.length == 0) return false;
+
+            Display.Mode best = current;
+            int width = current.getPhysicalWidth();
+            int height = current.getPhysicalHeight();
+            for (Display.Mode mode : modes) {
+                if (mode == null) continue;
+                if (mode.getPhysicalWidth() == width
+                        && mode.getPhysicalHeight() == height
+                        && mode.getRefreshRate() > best.getRefreshRate()) {
+                    best = mode;
+                }
+            }
+            if (best.getRefreshRate() <= 60f) return false;
+            boolean changed = false;
+            if (params.preferredDisplayModeId != best.getModeId()) {
+                params.preferredDisplayModeId = best.getModeId();
+                changed = true;
+            }
+            if (Float.compare(params.preferredRefreshRate, best.getRefreshRate()) != 0) {
+                params.preferredRefreshRate = best.getRefreshRate();
+                changed = true;
+            }
+            return changed;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     @Override

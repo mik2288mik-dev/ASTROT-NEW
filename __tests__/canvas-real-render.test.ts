@@ -1491,3 +1491,95 @@ describe('Release 1.0.35 vc40 UI and natal fixes', () => {
     expect(ch2.hasNext).toBe(false);
   });
 });
+
+describe('120/144Hz Android smoothness and zero-lag typing optimizations', () => {
+  test('Android MainActivity requests max refresh rate and Manifest declares hardware acceleration', () => {
+    const mainActivity = fs.readFileSync(
+      path.join(process.cwd(), 'android/app/src/main/java/ru/tvoygoroskop/app/MainActivity.java'),
+      'utf8',
+    );
+    const manifest = fs.readFileSync(
+      path.join(process.cwd(), 'android/app/src/main/AndroidManifest.xml'),
+      'utf8',
+    );
+    expect(mainActivity).toContain('requestHighRefreshRate()');
+    expect(mainActivity).toContain('preferredDisplayModeId');
+    expect(mainActivity).toContain('preferredRefreshRate');
+    expect(mainActivity).toContain('getSupportedModes()');
+    expect(mainActivity).toContain('getPhysicalWidth()');
+    expect(mainActivity).toContain('getPhysicalHeight()');
+    expect((manifest.match(/android:hardwareAccelerated="true"/g) || []).length).toBeGreaterThanOrEqual(2);
+  });
+
+  test('Canvas runtime normalizes WebkitBackdropFilter on Android and APP_CSS guards scroll layers', () => {
+    const runtimeSrc = fs.readFileSync(path.join(process.cwd(), 'lib/canvasApp/runtime.tsx'), 'utf8');
+    const canvasAppSrc = fs.readFileSync(path.join(process.cwd(), 'components/canvasApp/CanvasApp.tsx'), 'utf8');
+    expect(runtimeSrc).toContain("key === 'backdropFilter' || key === 'WebkitBackdropFilter'");
+    expect(runtimeSrc).toContain('Object.create(scope)');
+    expect(canvasAppSrc).toContain('.nb-scrolling *,.nb-scrolling *::before,.nb-scrolling *::after{animation-play-state:paused!important;}');
+    expect(canvasAppSrc).toContain('.nb-scrolling .nbs *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}');
+    expect(canvasAppSrc).toContain('.h28-post{content-visibility:auto;contain-intrinsic-size:auto 380px;}');
+    expect(canvasAppSrc).toContain('if (!isScrolling)');
+  });
+
+  test('Astrologer chat typing triggers zero setState re-renders while send/spread/reset still work', () => {
+    const Component = loadCanvasComponent();
+    const inst = new Component({
+      start: 'askAnswer',
+      account: 'plus',
+      vr: 'navN4',
+      homeNov: 'true',
+      forecastCover: 'photo',
+    });
+    const spySetState = jest.spyOn(inst, 'setState');
+    const vals = inst.renderVals();
+    const mockInput = { value: '' };
+    vals.ask.inputRef(mockInput);
+
+    let typed = '';
+    for (const ch of 'Что ждёт меня в любви и работе на этой неделе?') {
+      typed += ch;
+      mockInput.value = typed;
+      vals.ask.onDraft({ target: mockInput });
+    }
+    expect(spySetState).toHaveBeenCalledTimes(0);
+    expect(inst.readAstroDraft()).toBe(typed);
+
+    vals.ask.send();
+    expect(spySetState).toHaveBeenCalled();
+    expect(inst.readAstroDraft()).toBe('');
+    expect(mockInput.value).toBe('');
+    const afterVals = inst.renderVals();
+    expect(afterVals.ask.msgs.some((m: { text?: string }) => m.text === typed)).toBe(true);
+  });
+
+  test('Friend chat typing updates setState at most once per empty->non-empty transition and sends cleanly', () => {
+    const Component = loadCanvasComponent();
+    const inst = new Component({
+      start: 'friends',
+      account: 'plus',
+      vr: 'navN4',
+      homeNov: 'true',
+      forecastCover: 'photo',
+    });
+    inst.setState({ fScr: 'socialChat', fWho: 'dariya' });
+    const spySetState = jest.spyOn(inst, 'setState');
+    const vals = inst.renderVals();
+    const mockInput = { value: '' };
+    vals.n.chatInputRef(mockInput);
+
+    let typed = '';
+    for (const ch of 'Привет! Как прошёл твой день? Пойдём гулять вечером?') {
+      typed += ch;
+      mockInput.value = typed;
+      vals.n.chatInput({ target: mockInput });
+    }
+    expect(spySetState).toHaveBeenCalledTimes(1);
+    expect(inst.renderVals().n.chatSendDisabled).toBe(false);
+
+    inst.renderVals().n.chatSend();
+    expect(inst.readSocialDraft()).toBe('');
+    expect(mockInput.value).toBe('');
+    expect(inst.renderVals().n.chatMessages.some((m: { text?: string }) => m.text === typed)).toBe(true);
+  });
+});
