@@ -63,9 +63,11 @@ it('does not send twice if Railway disconnects after taking the job', async () =
   expect(forward).not.toHaveBeenCalled();
 });
 
-it('keeps the existing forward path if no poller is online', async () => {
+it('contacts Telegram directly if the Railway service is offline', async () => {
   const forward = jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ok: true }));
   jest.advanceTimersByTime(60_000);
   await loginTelegramRequest('test', 'getMe', {});
-  expect(forward).toHaveBeenCalledWith(process.env.NEBO_TELEGRAM_RELAY_URL, expect.anything());
+  expect(forward).toHaveBeenCalledTimes(1);
+  expect(forward).toHaveBeenCalledWith('https://api.telegram.org/bottest/getMe',
+    expect.objectContaining({ method: 'POST', redirect: 'error' }));
 });
