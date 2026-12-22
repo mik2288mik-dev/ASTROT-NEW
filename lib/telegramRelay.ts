@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { directTelegramApiRequest } from './telegramDirect';
 
 const RELAY_CONTEXT = 'nebo-telegram-relay-v1';
 
@@ -14,7 +15,8 @@ function relayAuthorization(env: NodeJS.ProcessEnv = process.env): string | null
 }
 
 export function useTelegramRelay(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.OPENAI_RELAY_DIRECT !== '1' && configuredRelayUrl(env) !== null && relayAuthorization(env) !== null;
+  return env.NEBO_TELEGRAM_DIRECT !== '1' && env.OPENAI_RELAY_DIRECT !== '1'
+    && configuredRelayUrl(env) !== null && relayAuthorization(env) !== null;
 }
 
 export function telegramRelayAuthorized(value: string, env: NodeJS.ProcessEnv = process.env): boolean {
@@ -34,6 +36,9 @@ export async function telegramApiRequest(
   payload?: unknown,
   options?: { signal?: AbortSignal },
 ): Promise<Response> {
+  if (process.env.NEBO_TELEGRAM_DIRECT === '1') {
+    return directTelegramApiRequest(token, method, payload, options?.signal);
+  }
   const relayUrl = configuredRelayUrl();
   const authorization = relayAuthorization();
   if (useTelegramRelay() && relayUrl && authorization) {

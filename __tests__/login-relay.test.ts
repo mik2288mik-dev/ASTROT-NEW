@@ -111,3 +111,38 @@ it('distinguishes a completely offline connection from a lost reply', async () =
   expect(connect).toHaveBeenCalledTimes(5);
   expect(write).not.toHaveBeenCalled();
 });
+
+it('uses the direct Bot API for non-login requests when opted in, even with a stale relay', async () => {
+  const { telegramApiRequest, useTelegramRelay } = await import('../lib/telegramRelay');
+  process.env.NEBO_TELEGRAM_DIRECT = '1';
+  const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('stale relay'));
+  const { write, connect } = mockTelegram(2);
+  const response = await telegramApiRequest('test', 'sendPhoto', { chat_id: 1, photo: 'image' });
+  expect(useTelegramRelay()).toBe(false);
+  expect(response.ok).toBe(true);
+  expect(connect).toHaveBeenCalledTimes(3);
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(connect.mock.calls[0][0]).toMatchObject({ hostname: 'api.telegram.org', path: '/bottest/sendPhoto' });
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('does not retry or fall back to the relay after a non-login request was handed off', async () => {
+  const { telegramApiRequest } = await import('../lib/telegramRelay');
+  process.env.NEBO_TELEGRAM_DIRECT = '1';
+  const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('stale relay'));
+  const { write, connect } = mockTelegram(0, true);
+  await expect(telegramApiRequest('test', 'sendMessage', {})).rejects.toThrow('TELEGRAM_RESPONSE_FAILED');
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(connect).toHaveBeenCalledTimes(1);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('does not open a direct connection when the caller already cancelled', async () => {
+  const { telegramApiRequest } = await import('../lib/telegramRelay');
+  process.env.NEBO_TELEGRAM_DIRECT = '1';
+  const { write, connect } = mockTelegram(0);
+  await expect(telegramApiRequest('test', 'getMe', {}, { signal: AbortSignal.abort() }))
+    .rejects.toThrow('TELEGRAM_CONNECT_FAILED');
+  expect(connect).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+});

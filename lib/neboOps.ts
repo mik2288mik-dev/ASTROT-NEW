@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { telegramApiRequest } from './telegramRelay';
+import { TELEGRAM_RESPONSE_FAILED } from './telegramDirect';
 import { loginTelegramRequest } from './loginRelay';
 import type { PoolClient } from 'pg';
 import { getPool } from './db';
@@ -719,6 +720,9 @@ async function sendNeboOpsWithConfig(
         : response.status === 403 ? 'TELEGRAM_FORBIDDEN' : response.status === 400 ? 'TELEGRAM_BAD_REQUEST' : 'TELEGRAM_UNAVAILABLE',
         detail: `HTTP ${response.status} ${String(data?.description || '')}`.replace(/\d{5,}:[A-Za-z0-9_-]{20,}/g, '<token>').slice(0, 160) };
     } catch (error) {
+      if (error instanceof Error && error.message === TELEGRAM_RESPONSE_FAILED) {
+        return { ok: false, error: 'TELEGRAM_DELIVERY_UNKNOWN' };
+      }
       if (visit && error instanceof Error && error.message === 'LOGIN_CONNECT_FAILED') {
         // No message left the server. Keep the attempt for a real send.
         return { ok: false, error: 'TELEGRAM_NETWORK_ERROR', retryAfterSeconds: 120, deferred: true };
@@ -978,7 +982,7 @@ export async function processNeboOpsOutbox(limit = MAX_BATCH): Promise<{ sent: n
         ? Math.max(1, sent.retryAfterSeconds || 2)
         : Math.max(sent.retryAfterSeconds || 0, Math.min(3600, 5 * 2 ** Math.max(0, Number(row.attempts) - 1)));
       await pool.query(
-        `UPDATE nebo_ops_outbox SET status = CASE WHEN attempts - $6 >= $3 THEN 'dead' ELSE 'failed' END,
+        `UPDATE nebo_ops_outbox SET status = CASE WHEN $4 = 'TELEGRAM_DELIVERY_UNKNOWN' OR attempts - $6 >= $3 THEN 'dead' ELSE 'failed' END,
            attempts = GREATEST(0, attempts - $6),
            locked_at = NULL, lease_token = NULL, last_error_code = $4,
            next_attempt_at = NOW() + $5 * INTERVAL '1 second', updated_at = NOW()
