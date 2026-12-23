@@ -17,7 +17,7 @@ export type EventToggle = typeof EVENT_TOGGLES[number];
 export const EVENT_LABELS: Record<EventToggle, string> = {
   first_launch: 'Первые запуски', registration: 'Регистрации', return_visit: 'Возвраты в приложение',
   payment: 'Покупки', renewal: 'Продления', cancellation: 'Отмены подписки', refund: 'Возвраты денег',
-  paywall: 'Экран оплаты', onboarding_abandon: 'Бросил знакомство', ai_error: 'Ошибки ИИ',
+  paywall: 'Экран оплаты', onboarding_abandon: 'Натальная карта не создана', ai_error: 'Ошибки ИИ',
   tech_error: 'Ошибки сервера', support: 'Обращения в поддержку', review: 'Оценки и отзывы', old_version: 'Старая версия APK',
 };
 

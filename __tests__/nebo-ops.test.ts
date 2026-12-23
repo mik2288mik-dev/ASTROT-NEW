@@ -159,6 +159,16 @@ describe('operational data and message formatting', () => {
     expect(message).not.toContain('MyTracker');
   });
 
+  it('describes an account with no saved natal chart without claiming why', () => {
+    const message = renderNeboOpsMessage({
+      event_type: 'onboarding_abandoned', user_id: '42',
+      occurred_at: '2026-09-04T16:03:09Z', payload_json: { hoursSince: 3 },
+    }, { name: 'Анна' });
+    expect(message).toContain('Натальная карта не создана · Анна');
+    expect(message).toContain('Аккаунт создан 3 ч назад. Сохранённой натальной карты пока нет.');
+    expect(message).not.toContain('Бросил знакомство');
+  });
+
   it('adds install channel for login when distribution channel is present', () => {
     const message = renderNeboOpsMessage({
       event_type: 'login', user_id: '9000000003446',
