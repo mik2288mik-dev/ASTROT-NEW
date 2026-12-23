@@ -313,14 +313,88 @@ function toNeboFeedPostFromShort(
   };
 }
 
-// Precompute deterministic fallback pools (preferring posts with verified local images)
+const NON_FALLBACK_CATEGORIES = new Set([
+  'Праздник дня',
+  'Памятная дата',
+  'Сезон',
+  'Астрологический календарь',
+]);
+
+const DATED_OR_HOLIDAY_FALLBACK_RE = /(?:^|[^\p{L}])(?:завтра|вчера|сегодня\s+(?:новолун|полнолун|затмен|солнцестоян|равноденств|праздник)\p{L}*|в\s+20\d\d\s+год\p{L}*|8\s+март\p{L}*|23\s+февр\p{L}*|1\s+ма[яй]\p{L}*|9\s+ма[яй]\p{L}*|пасх\p{L}*|рождеств\p{L}*|маслениц\p{L}*|новогодн\p{L}*|с\s+нов\p{L}*\s+год\p{L}*|дн[еёяю]м?\s+(?:кошек|влюблённ\p{L}*|побед\p{L}*|космонавтик\p{L}*|матер\p{L}*|учител\p{L}*|знани\p{L}*|защитник\p{L}*))(?![\p{L}])/iu;
+
+const MONTH_NAME_RES: Record<number, RegExp> = {
+  1: /(?:^|[^\p{L}])январ\p{L}*(?![\p{L}])/iu,
+  2: /(?:^|[^\p{L}])феврал\p{L}*(?![\p{L}])/iu,
+  3: /(?:^|[^\p{L}])март(?:а|у|е|ом|овск\p{L}*)?(?![\p{L}])/iu,
+  4: /(?:^|[^\p{L}])апрел\p{L}*(?![\p{L}])/iu,
+  5: /(?:^|[^\p{L}])ма(?:й|я|ю|е|ем|йск\p{L}*)(?![\p{L}])/iu,
+  6: /(?:^|[^\p{L}])июн\p{L}*(?![\p{L}])/iu,
+  7: /(?:^|[^\p{L}])июл\p{L}*(?![\p{L}])/iu,
+  8: /(?:^|[^\p{L}])август\p{L}*(?![\p{L}])/iu,
+  9: /(?:^|[^\p{L}])сентябр\p{L}*(?![\p{L}])/iu,
+  10: /(?:^|[^\p{L}])октябр\p{L}*(?![\p{L}])/iu,
+  11: /(?:^|[^\p{L}])ноябр\p{L}*(?![\p{L}])/iu,
+  12: /(?:^|[^\p{L}])декабр\p{L}*(?![\p{L}])/iu,
+};
+
+const SEASONAL_CUE_RE = /(?:^|[^\p{L}])(?:снег\p{L}*|снеж\p{L}*|ине(?:й|я|ю|ем|е)|мороз\p{L}*|зим(?:а|ы|е|у|ой|н\p{L}*)|мандарин\p{L}*|имбирн\p{L}*\s+пряник\p{L}*|весн(?:а|ы|е|у|ой)|весенн\p{L}*|подснеж\p{L}*|лет(?:о|а|у|ом)|летн\p{L}*|бел\p{L}*\s+ноч\p{L}*|осен(?:ь|и|ью|н\p{L}*)|листопад\p{L}*)(?![\p{L}])/iu;
+
+function parseMonthFromDateKey(dateKey: string | null | undefined): number | null {
+  if (typeof dateKey !== 'string') return null;
+  const match = /^\d{4}-(\d{2})-\d{2}$/.exec(dateKey.trim());
+  if (!match) return null;
+  const month = Number(match[1]);
+  return month >= 1 && month <= 12 ? month : null;
+}
+
+function seasonOfMonth(month: number): 'winter' | 'spring' | 'summer' | 'autumn' {
+  if (month === 12 || month <= 2) return 'winter';
+  if (month <= 5) return 'spring';
+  if (month <= 8) return 'summer';
+  return 'autumn';
+}
+
+function isEligibleFallbackPost(post: RawFeedPost): boolean {
+  // Date-bound events and holidays must only appear on their exact date, never as fallback fill.
+  if (post.event_date) return false;
+  if (post.kind !== 'editorial') return false;
+  const category = (post.category || '').trim();
+  if (category && NON_FALLBACK_CATEGORIES.has(category)) return false;
+  const text = `${post.title}\n${post.body}`;
+  if (DATED_OR_HOLIDAY_FALLBACK_RE.test(text)) return false;
+  return true;
+}
+
+function isSeasonCompatibleFallback(post: RawFeedPost, targetDateKey: string): boolean {
+  const targetMonth = parseMonthFromDateKey(targetDateKey);
+  if (!targetMonth) return true;
+  const text = `${post.title}\n${post.body}`;
+  const pubMonth = parseMonthFromDateKey(post.publish_date);
+
+  // Posts naming their own month (e.g. December wishes, July heat, August sunsets) stay in that month.
+  if (pubMonth && MONTH_NAME_RES[pubMonth]?.test(text)) {
+    return targetMonth === pubMonth;
+  }
+
+  // Posts with seasonal cues (snow, frost, spring blossoms, summer heat, autumn leaves) stay in their season.
+  const hasMonthName = Object.values(MONTH_NAME_RES).some((re) => re.test(text));
+  if (hasMonthName || SEASONAL_CUE_RE.test(text)) {
+    if (!pubMonth) return false;
+    return seasonOfMonth(targetMonth) === seasonOfMonth(pubMonth);
+  }
+
+  return true;
+}
+
+// Precompute deterministic fallback pools (evergreen/seasonal editorial posts only, never dated events)
 function buildFallbackPools(): {
   imagePosts: RawFeedPost[];
   allPosts: RawFeedPost[];
   evergreenShorts: RawFeedShort[];
 } {
+  const eligiblePosts = RAW_POSTS.filter(isEligibleFallbackPost);
   const imagePosts: RawFeedPost[] = [];
-  for (const post of RAW_POSTS) {
+  for (const post of eligiblePosts) {
     if (resolveImageUrl(post.image) !== null) {
       imagePosts.push(post);
     }
@@ -351,7 +425,7 @@ function buildFallbackPools(): {
 
   return {
     imagePosts: permute(imagePosts, 37),
-    allPosts: permute(RAW_POSTS, 53),
+    allPosts: permute(eligiblePosts, 53),
     evergreenShorts,
   };
 }
@@ -441,6 +515,7 @@ export function getAutoFeedForDate(dateKey: string, nowMskMinutes?: number): Neb
     for (let probe = 0; probe < fallbackPool.length; probe++) {
       const candidate = fallbackPool[(baseIdx + probe) % fallbackPool.length];
       if (usedRawPostIds.has(candidate.id)) continue;
+      if (!isSeasonCompatibleFallback(candidate, dateKey)) continue;
       // Avoid picking a post that will appear as an exact date match within +-14 days
       if (
         isNearbyDate(candidate.publish_date, dayIndex, 14)
@@ -450,10 +525,12 @@ export function getAutoFeedForDate(dateKey: string, nowMskMinutes?: number): Neb
       }
       return candidate;
     }
-    // Relax nearby-date constraint if pool is very small
+    // Relax nearby-date constraint if pool is very small, but never allow wrong-season posts
     for (let probe = 0; probe < fallbackPool.length; probe++) {
       const candidate = fallbackPool[(baseIdx + probe) % fallbackPool.length];
-      if (!usedRawPostIds.has(candidate.id)) return candidate;
+      if (!usedRawPostIds.has(candidate.id) && isSeasonCompatibleFallback(candidate, dateKey)) {
+        return candidate;
+      }
     }
     return null;
   };

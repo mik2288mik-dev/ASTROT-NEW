@@ -99,12 +99,74 @@ it('returns a problem-led result rather than hiding the only reading', async () 
   expect(result.overview.text).toContain('Сегодня всё раздражает.');
 });
 
-it('returns an identical earlier reading without another model call', async () => {
+it('attempts one rewrite on an identical earlier reading and falls back cleanly if the rewrite also repeats', async () => {
   writer.mockResolvedValue({ content: JSON.stringify({ title: 'Время общения', body: 'Сегодня разговор потечёт легко и непринуждённо.', closing: 'Хорошо поболтать.' }) });
   const history = [{ period: 'day' as const, periodKey: '2026-07-25', fragments: [{ kind: 'forecast' as const, text: 'Сегодня разговор потечёт легко и непринуждённо.', semanticFingerprint: null }] }];
   const result = await generatePersonalForecastPackage({ ...base, period: 'day', window: resolvePersonalForecastWindow('day', '2026-07-26', 'Europe/Moscow'), history });
   expect(result.overview.text).toContain('Сегодня разговор потечёт легко и непринуждённо.');
+  expect(writer).toHaveBeenCalledTimes(2);
+});
+
+it('rejects repeating soft-cliche titles like Мягкий свет after Мягкая проверка and sugary boilerplate', async () => {
+  const sugaryDraft = {
+    title: 'Мягкий свет',
+    alternate_title: 'Тихое тепло',
+    body: 'Сегодня день, в котором много света и тепла, и оно идёт не от громких событий, а из простых вещей.',
+    closing: '',
+    do: ['Запланируй живую встречу с друзьями ближе к вечеру'],
+    dont: [],
+    why: [],
+    theme: 'friends',
+  };
+  const freshDraft = {
+    title: 'Ясный ход',
+    alternate_title: 'Живой разговор',
+    body: 'Удачный момент для прямого разговора и смелой идеи, которую ты давно держал при себе.',
+    closing: '',
+    do: ['Если подвернётся повод встретиться вечером, соглашайся без долгих раздумий'],
+    dont: [],
+    why: [],
+    theme: 'talk',
+  };
+  const history = [{
+    period: 'day' as const,
+    periodKey: '2026-12-21',
+    fragments: [
+      { kind: 'title' as const, text: 'Мягкая проверка', semanticFingerprint: null },
+      { kind: 'forecast' as const, text: 'Сегодня внутри тебя спокойный фон, но с лёгкой проверкой на терпение.', semanticFingerprint: null },
+    ],
+  }];
+  writer.mockResolvedValueOnce(writerResponse(sugaryDraft)).mockResolvedValueOnce(writerResponse(freshDraft));
+  const result = await generatePersonalForecastPackage({
+    ...base,
+    period: 'day',
+    window: resolvePersonalForecastWindow('day', '2026-12-23', 'Europe/Moscow'),
+    history,
+  });
+  expect(writer).toHaveBeenCalledTimes(2);
+  expect(result.overview.title).toBe('Ясный ход');
+  expect(result.overview.text).toContain('Удачный момент для прямого разговора');
+});
+
+it('prefers a concrete alternate_title over a generic soft title without extra retries', async () => {
+  const draft = {
+    title: 'Мягкий свет',
+    alternate_title: 'Свежий поворот',
+    body: 'Разговоры сегодня идут живо, а случайная встреча легко поднимет настроение.',
+    closing: '',
+    do: ['Если позовут прогуляться после дел, соглашайся смело'],
+    dont: [],
+    why: [],
+    theme: 'friends',
+  };
+  writer.mockResolvedValueOnce(writerResponse(draft));
+  const result = await generatePersonalForecastPackage({
+    ...base,
+    period: 'day',
+    window: resolvePersonalForecastWindow('day', '2026-12-23', 'Europe/Moscow'),
+  });
   expect(writer).toHaveBeenCalledTimes(1);
+  expect(result.overview.title).toBe('Свежий поворот');
 });
 
 it.each([

@@ -1334,14 +1334,30 @@ describe('Card of the Day and home Rune tile layout', () => {
     expect(declaration).toContain('"onClick":"{{ card.openProof }}"');
   });
 
-  test('home Rune tile uses the plain draw instruction while Rune proof remains unchanged', () => {
+  test('home Rune tile uses the plain draw instruction while Rune overlay centers fan and face layouts cleanly', () => {
     const Component = loadCanvasComponent();
     const app = new Component({ start: 'today', account: 'guest', real: guestReal, vr: 'navN4', homeNov: 'true' });
     expect(app.renderVals().t.runeTileSub).toBe('Выбери 1 из 3 камней');
     app.renderVals().dayRune.open();
     const rune = app.renderVals().runeCard;
-    expect(rune.fan).toBe(true);
+    expect(rune).toMatchObject({ on: true, fan: true, face: false, layout: 'fan' });
     expect(rune.proof.hash).toMatch(/^[a-f0-9]{64}$/i);
+
+    rune.backs[1].pick();
+    const face = app.renderVals().runeCard;
+    expect(face).toMatchObject({ on: true, fan: false, face: true, layout: 'face' });
+
+    const [[, , nodes]] = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'lib/canvasApp/template.json'), 'utf8'));
+    const overlay = nodes.find((node: any) => node[1]?.value === '{{ runeCard.on }}')[2][0];
+    const declaration = JSON.stringify(overlay);
+    expect(overlay[1].class).toBe('nb-day-rune');
+    expect(overlay[1]['data-layout']).toBe('{{ runeCard.layout }}');
+    expect(overlay[1].style).toContain('var(--nb-top-safe');
+    expect(declaration).toContain('"class":"nb-day-rune-fan"');
+    expect(declaration).toContain('"class":"nb-day-rune-scroll"');
+    expect(declaration).toContain('"class":"nb-day-rune-center"');
+    expect(declaration).toContain('"class":"nb-day-rune-foot"');
+    expect(declaration).toContain('"onClick":"{{ runeCard.openProof }}"');
   });
 });
 

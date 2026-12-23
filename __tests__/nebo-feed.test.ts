@@ -67,6 +67,43 @@ describe('NEBO automatic daily feed (lib/neboFeed)', () => {
     expect(princessDay.some((p) => p.title.includes('День принцесс'))).toBe(true);
     expect(princessDay.length).toBeGreaterThanOrEqual(2);
     expect(princessDay.length).toBeLessThanOrEqual(3);
+
+    // Exact holiday still appears on March 8
+    const march8 = getAutoFeedForDate('2027-03-08');
+    expect(march8.some((p) => p.id === 'nebo-news-0143' && p.title.includes('8 Марта'))).toBe(true);
+  });
+
+  it('never leaks dated holidays, event posts, or wrong-season posts into fallback days', () => {
+    // Regression: Dec 23 2026 previously leaked "С 8 Марта!" (nebo-news-0143) as fallback fill
+    const dec23 = getAutoFeedForDate('2026-12-23');
+    expect(dec23.length).toBeGreaterThanOrEqual(2);
+    expect(dec23.some((p) => p.id.startsWith('nebo-news-0143'))).toBe(false);
+    expect(dec23.some((p) => /8\s+март|весны,\s*цветов|дн[еёя]м?\s+кошек/iu.test(p.title))).toBe(false);
+
+    // Every fallback post (id containing ":YYYY-MM-DD") across a full year outside dataset must never be kind === 'event'
+    const allYearDates = [
+      '2026-12-19', '2026-12-23', '2026-12-27',
+      '2027-01-10', '2027-04-15', '2027-07-20', '2027-10-12',
+      '2028-01-15', '2028-03-22', '2028-06-18', '2028-09-14', '2028-12-23',
+    ];
+    for (const dateKey of allYearDates) {
+      const posts = getAutoFeedForDate(dateKey);
+      expect(posts.length).toBeGreaterThanOrEqual(2);
+      for (const post of posts) {
+        if (post.id.includes(`:${dateKey}`) && post.kind !== 'short') {
+          expect(post.kind).toBe('editorial');
+          expect(post.title).not.toMatch(/8\s+март|23\s+февр|пасх|завтра\s+(?:новолун|зимнее\s+солнцестоян)/iu);
+        }
+      }
+    }
+
+    // Winter days must never receive spring/summer/autumn seasonal editorial fallbacks
+    const decRecent = getRecentAutoFeed(25, new Date('2026-12-25T20:00:00+03:00'));
+    for (const post of decRecent) {
+      if (post.id.includes(':')) {
+        expect(post.title).not.toMatch(/весенн|мартовск|майск|июльск|августовск|осенн|белые\s+ночи|летн(?:яя|ий|ее|ем)/iu);
+      }
+    }
   });
 
   it('is deterministic and avoids repeats across a 14-day window', () => {
