@@ -185,13 +185,18 @@ function dayRetryFeedback(reason: string | undefined, language: 'ru' | 'en'): st
   }
   if (reason.endsWith(':REPEATED_READING')) {
     return language === 'ru'
-      ? 'Предыдущий текст повторил недавний прогноз (начало, тему «важного дела» или формулировки). Напиши про другую сторону жизни (общение, симпатия, отдых, прогулка, свежие впечатления, удачное совпадение), начни с нового слова и НЕ используй слова «важное дело», «продвинуть дело» или «откладывал».'
+      ? 'Предыдущий текст повторил недавний прогноз (похожий заголовок, слово «мягкий/мягкая», первое слово, тему «важного дела» или формулировки). Выбери совершенно другой сюжет дня (живое общение, азарт, удачная покупка, прогулка, свежие впечатления, чувство юмора, неожиданная встреча), начни с нового слова, НЕ начинай с «Сегодня день, в котором...» и НЕ используй слова «мягкий/мягкая/мягко», «важное дело» или «откладывал».'
       : 'The previous draft repeated a recent reading. Find another supported observation in the calculation and write a new story and title.';
   }
   if (reason.includes(':TONE:ASTROLOGY_JARGON')) {
     return language === 'ru'
       ? 'Предыдущий текст показал астрологические термины. Напиши приятный прогноз обычными словами, не называя планеты, аспекты, транзиты или натальную карту.'
       : 'The previous reading exposed astrology terminology. Rewrite it in ordinary language without planets, aspects, transits or birth charts.';
+  }
+  if (reason.includes(':TONE:SUGARY_CLICHE')) {
+    return language === 'ru'
+      ? 'Предыдущий текст получился слишком шаблонным и сиропным («мягкий свет», «много света и тепла», «из простых вещей», «интуиция работает точно» или «Сегодня день, в котором...»). Перепиши живо, конкретно и свежо - с характером, другим заголовком и без слова «мягкий/мягкая/мягко».'
+      : 'The previous draft relied on generic sugary cliches. Rewrite with concrete, vivid, varied everyday imagery and a fresh title.';
   }
   if (reason.includes(':TONE:COACHING_OR_FILLER')) {
     return language === 'ru'
@@ -222,6 +227,26 @@ function hasChecklistInfinitiveDoDont(forecast: PersonalForecastPackage): boolea
   });
 }
 
+const RU_TITLE_STOPWORDS = new Set([
+  'день', 'дня', 'днем', 'утро', 'вечер', 'время', 'себя', 'себе', 'свой', 'своя', 'свое', 'свои',
+  'твой', 'твоя', 'твое', 'твои', 'очень', 'просто', 'когда', 'после', 'через', 'перед', 'около',
+]);
+
+function ruSignificantStem(word: string): string {
+  const normalized = String(word || '').toLowerCase().replace(/ё/g, 'е');
+  if (normalized.length < 4 || RU_TITLE_STOPWORDS.has(normalized)) return '';
+  const stripped = normalized.replace(
+    /(?:ыми|ими|ого|его|ому|ему|ость|ый|ий|ой|ая|яя|ое|ее|ые|ие|ым|им|ом|ем|ую|юю|ых|их|ов|ев|ей|ам|ям|ах|ях|а|я|у|ю|е|ы|и|о)$/u,
+    '',
+  );
+  return (stripped.length >= 3 ? stripped : normalized).slice(0, 5);
+}
+
+function titleStemsOf(title: string): string[] {
+  const words = String(title || '').toLowerCase().match(/[а-яёa-z0-9]+/giu) || [];
+  return words.map(ruSignificantStem).filter(Boolean);
+}
+
 function detectDayRepetitionIssue(
   forecast: PersonalForecastPackage,
   recent: Array<{ date: string; title: string; body: string; notes: string[] }>,
@@ -230,11 +255,28 @@ function detectDayRepetitionIssue(
   const wordsOf = (s: string) => (String(s || '').toLowerCase().match(/[а-яёa-z0-9]+/giu) || []);
   const firstWord = (s: string) => wordsOf(s)[0] || '';
   const curBody = String(forecast.overview.text || '');
+  const curTitle = String(forecast.overview.title || '');
   const curFirst = firstWord(curBody);
-  const prevFirst = firstWord(recent[0]?.body || '');
-  if (curFirst && prevFirst && curFirst === prevFirst) {
+  const recentOpenings = recent.slice(0, 2).map((r) => firstWord(r.body)).filter(Boolean);
+  if (curFirst && recentOpenings.includes(curFirst)) {
     return `SAME_OPENING_WORD:${curFirst}`;
   }
+  if (curFirst === 'сегодня' && recent.slice(0, 3).some((r) => firstWord(r.body) === 'сегодня')) {
+    return 'SAME_OPENING_WORD:сегодня';
+  }
+
+  // Catch repeating title root words across the last 5 days (e.g. "Мягкая проверка" -> "Мягкий свет")
+  const recentTitleStems = new Set<string>();
+  for (const r of recent.slice(0, 5)) {
+    for (const stem of titleStemsOf(r.title)) {
+      recentTitleStems.add(stem);
+    }
+  }
+  const repeatedTitleStem = titleStemsOf(curTitle).find((stem) => recentTitleStems.has(stem));
+  if (repeatedTitleStem) {
+    return `REPEATED_TITLE_STEM:${repeatedTitleStem}`;
+  }
+
   const prevTrigrams = new Set<string>();
   const prevNoteSets: Set<string>[] = [];
   for (const r of recent.slice(0, 4)) {
@@ -254,7 +296,11 @@ function detectDayRepetitionIssue(
   }
   if (repeatedTrigrams >= 2) return 'REPEATED_BODY_PHRASES';
 
-  const curAll = `${curBody}\n${(forecast.overview.dayNotes?.do || []).join('\n')}\n${(forecast.overview.dayNotes?.dont || []).join('\n')}`;
+  const curAll = `${curTitle}\n${curBody}\n${(forecast.overview.dayNotes?.do || []).join('\n')}\n${(forecast.overview.dayNotes?.dont || []).join('\n')}`;
+  const softWordRe = /(?:^|[^\p{L}])мягк\p{L}*(?![\p{L}])/iu;
+  if (softWordRe.test(curAll) && recent.slice(0, 5).some((r) => softWordRe.test(`${r.title}\n${r.body}`))) {
+    return 'REPEATED_SOFT_CLICHE';
+  }
   const deloCliche = /(?:продвин\p{L}*\s+(?:важн\p{L}*\s+)?дел|двин\p{L}*\s+важн\p{L}*\s+дел|шаг\s+в\s+важн\p{L}*\s+дел|дел\p{L}*,?\s+котор\p{L}*\s+(?:давно\s+)?(?:откладыва|требовал)|взяться\s+за\s+важн\p{L}*\s+дел)/iu;
   if (deloCliche.test(curAll)) return 'DELO_CLICHE';
   const hasDeloFocus = (s: string) => /(?:^|[^\p{L}])(?:дело|дела|делах|деле|задач\p{L}*)(?![\p{L}])/iu.test(s);
@@ -477,10 +523,13 @@ export async function generatePersonalForecastPackage(
         && !/[.!?…\r\n]/u.test(value) && !/^(?:а я бы|хочется чего-нибудь|куда я)\s|\sс характером$/iu.test(value));
     const normalizeTitle = (value: string) => value.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
     const recentTitles = new Set(recentReadings.map((reading) => normalizeTitle(reading.title)));
-    const fresh = candidates.filter(value => !recentTitles.has(normalizeTitle(value)));
+    const recentTitleStemSet = new Set(recentReadings.slice(0, 5).flatMap((reading) => titleStemsOf(reading.title)));
+    const freshExact = candidates.filter((value) => !recentTitles.has(normalizeTitle(value)));
+    const freshByStem = freshExact.filter((value) => !titleStemsOf(value).some((stem) => recentTitleStemSet.has(stem)));
+    const fresh = freshByStem.length ? freshByStem : freshExact;
     // A concrete second title is already in this response. No extra generation.
-    const genericWarmth = /(?:^| )(?:тепл(?:ый|ой|ая|ого|ое|ые|ых|ыми|ом|ую|о|а)|уютн(?:ый|ой|ая|ого|ое|ые)|уют|уюта|выдох|мелочей)(?: |$)/u;
-    title = fresh.find(value => !genericWarmth.test(normalizeTitle(value)))
+    const genericWarmth = /(?:^| )(?:мягк\p{L}*|тепл\p{L}*|уютн\p{L}*|уют\p{L}*|свет(?:а|у|ом|е|л\p{L}*)?|тих(?:ий|ая|ое|ие|ого|ому|им|ом|ой|ую)|спокойн\p{L}*|выдох|мелочей)(?: |$)/u;
+    title = fresh.find((value) => !genericWarmth.test(normalizeTitle(value)))
       ?? fresh[0]
       ?? candidates[0] ?? fallbackTitles.day;
   }
@@ -544,9 +593,11 @@ export async function generatePersonalForecastPackage(
           ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:ASTROLOGY_JARGON'
           : toneCodes.some((code) => code === 'MORBID_OR_ACCOUNTING')
             ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:ACCOUNTING_OR_MORBID'
-            : toneCodes.some((code) => code === 'COACHING_CLICHE' || code === 'FILLER_WATER')
-              ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:COACHING_OR_FILLER'
-              : 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:NEGATIVE';
+            : toneCodes.some((code) => code === 'SUGARY_CLICHE')
+              ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:SUGARY_CLICHE'
+              : toneCodes.some((code) => code === 'COACHING_CLICHE' || code === 'FILLER_WATER')
+                ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:COACHING_OR_FILLER'
+                : 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:NEGATIVE';
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const rewritten = await Promise.race([
