@@ -90,6 +90,7 @@ function mockTelegram(failures: number, loseReply = false) {
 }
 
 it('retries failed connections but writes the login just once', async () => {
+  process.env.NEBO_TELEGRAM_DIRECT = '1';
   const { write, connect } = mockTelegram(3);
   const response = await loginTelegramRequest('test', 'sendMessage', { text: 'login' });
   expect(response.ok).toBe(true);
@@ -99,6 +100,7 @@ it('retries failed connections but writes the login just once', async () => {
 });
 
 it('never retries inline after handing the message to Telegram', async () => {
+  process.env.NEBO_TELEGRAM_DIRECT = '1';
   const { write, connect } = mockTelegram(0, true);
   await expect(loginTelegramRequest('test', 'sendMessage', {})).rejects.toThrow('TELEGRAM_RESPONSE_FAILED');
   expect(connect).toHaveBeenCalledTimes(1);
@@ -106,10 +108,29 @@ it('never retries inline after handing the message to Telegram', async () => {
 });
 
 it('distinguishes a completely offline connection from a lost reply', async () => {
+  process.env.NEBO_TELEGRAM_DIRECT = '1';
   const { write, connect } = mockTelegram(10);
-  await expect(loginTelegramRequest('test', 'getMe', {})).rejects.toThrow('LOGIN_CONNECT_FAILED');
+  await expect(loginTelegramRequest('test', 'getMe', {})).rejects.toThrow('TELEGRAM_CONNECT_FAILED');
   expect(connect).toHaveBeenCalledTimes(5);
   expect(write).not.toHaveBeenCalled();
+});
+
+it('sends a visit through the configured relay when the polling connection is absent', async () => {
+  const state = (globalThis as any).__neboLoginRelay;
+  state.lastPoll = 0;
+  const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ok: true }));
+  const response = await loginTelegramRequest('test', 'sendMessage', { text: 'login' });
+  expect(response.ok).toBe(true);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls[0][0]).toBe(process.env.NEBO_TELEGRAM_RELAY_URL);
+});
+
+it('does not retry a visit when the relay response is ambiguous', async () => {
+  const state = (globalThis as any).__neboLoginRelay;
+  state.lastPoll = 0;
+  const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 502 }));
+  await expect(loginTelegramRequest('test', 'sendMessage', {})).rejects.toThrow('TELEGRAM_RESPONSE_FAILED');
+  expect(fetch).toHaveBeenCalledTimes(1);
 });
 
 it('uses the direct Bot API for non-login requests when opted in, even with a stale relay', async () => {

@@ -1,5 +1,5 @@
 import { createCipheriv, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { directTelegramApiRequest, TELEGRAM_CONNECT_FAILED } from './telegramDirect';
+import { TELEGRAM_RESPONSE_FAILED } from './telegramDirect';
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { telegramApiRequest, useTelegramRelay } from './telegramRelay';
 
@@ -23,10 +23,16 @@ function seal(job: object): string {
 export async function loginTelegramRequest(token: string, method: 'sendMessage' | 'getMe', payload: unknown) {
   if (!useTelegramRelay()) return telegramApiRequest(token, method, payload, { signal: AbortSignal.timeout(8_000) });
   if (!bridge.lastPoll || Date.now() - bridge.lastPoll > 35_000) {
-    return directTelegramApiRequest(token, method, payload).catch(error => {
-      if (error instanceof Error && error.message === TELEGRAM_CONNECT_FAILED) throw new Error('LOGIN_CONNECT_FAILED');
+    // The relay can have handed a message to Telegram even if its reply is lost.
+    // Treat that outcome as unknown so the outbox does not send a duplicate.
+    try {
+      const response = await telegramApiRequest(token, method, payload, { signal: AbortSignal.timeout(25_000) });
+      if (method === 'sendMessage' && response.status >= 500) throw new Error(TELEGRAM_RESPONSE_FAILED);
+      return response;
+    } catch (error) {
+      if (method === 'sendMessage') throw new Error(TELEGRAM_RESPONSE_FAILED);
       throw error;
-    });
+    }
   }
   const id = randomUUID();
   const packet = seal({ id, token, method, payload, until: Date.now() + 10_000 });
