@@ -593,10 +593,10 @@ export function renderNeboOpsMessage(
     if (device) lines.push(`📦 ${device}`);
     if (rating && rating <= 3) lines.push('💡 Низкая оценка: стоит ответить в консоли RuStore.');
   } else if (row.event_type === 'onboarding_abandoned') {
-    lines = [`🚪 Бросил знакомство · ${name}`];
+    lines = [`📋 Натальная карта не создана · ${name}`];
     const person = personLine(row, user);
     if (person) lines.push(person);
-    lines.push(`Пришёл ${p.hoursSince ? `${p.hoursSince} ч назад` : 'недавно'} и так и не получил натальную карту.`);
+    lines.push(`Аккаунт создан ${p.hoursSince ? `${p.hoursSince} ч назад` : 'недавно'}. Сохранённой натальной карты пока нет.`);
     if (p.lastStep) lines.push(`📍 Остановился на шаге «${p.lastStep}»`);
     lines.push(...deviceLines(p.deviceModel ? p : sanitizeNeboOpsPayload(user.runtime || {})));
     const source = sourceLine(p, user);
