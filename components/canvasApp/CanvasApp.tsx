@@ -179,6 +179,26 @@ input,textarea{-webkit-user-select:text;user-select:text;}
 img,video{-webkit-user-drag:none;pointer-events:none;}
 button{touch-action:manipulation;outline:none;transition:transform 160ms cubic-bezier(.22,1,.36,1);}
 button:not(:disabled):active{transform:scale(.97);}
+/* Year screen: chronological Glowing Optical Dial */
+.nb-year-dial-wrap{margin:0 16px;display:flex;flex-direction:column;gap:6px;}
+.nb-year-dial-shell{position:relative;border-radius:26px;padding:13px 0 11px;overflow:hidden;touch-action:pan-y;cursor:grab;box-sizing:border-box;transition:background 340ms ease,border-color 340ms ease,box-shadow 340ms ease;}
+.nb-year-dial-shell:active{cursor:grabbing;}
+.nb-year-dial-aura{position:absolute;inset:-18px -10px;pointer-events:none;z-index:0;transition:background 360ms ease,opacity 300ms ease;}
+.nb-year-dial-lens{position:absolute;left:50%;top:8px;bottom:8px;width:100px;transform:translateX(-50%);border-radius:20px;pointer-events:none;z-index:1;box-sizing:border-box;transition:background 320ms ease,border-color 320ms ease,box-shadow 320ms ease;}
+.nb-year-dial-ptr{pointer-events:none;position:absolute;left:50%;top:6px;transform:translateX(-50%);width:8px;height:8px;border-radius:999px;z-index:20;transition:background 300ms ease,box-shadow 300ms ease;}
+.nb-year-dial-mask{position:relative;z-index:2;-webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 15%,#000 85%,transparent 100%);mask-image:linear-gradient(90deg,transparent 0%,#000 15%,#000 85%,transparent 100%);}
+.nb-year-dial-rail{display:flex;align-items:center;width:100%;padding-top:4px;box-sizing:border-box;will-change:transform;transition:transform 360ms cubic-bezier(.22,1.08,.36,1);}
+.nb-year-dial-rail.dragging,.nb-year-dial-rail[data-dragging="true"]{transition:none;}
+.nb-year-dial-item{flex:0 0 88px;width:88px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:4px 0;margin:0;background:transparent;border:0;font:inherit;color:inherit;cursor:pointer;touch-action:pan-y;box-sizing:border-box;transition:transform 300ms cubic-bezier(.22,1,.36,1),opacity 240ms ease;}
+.nb-year-dial-num{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-variant-numeric:tabular-nums;line-height:1.1;transition:color 200ms ease;}
+.nb-year-dial-name{font-size:15.5px;font-weight:700;letter-spacing:-.02em;line-height:1.05;white-space:nowrap;}
+.nb-year-dial-ticks{display:flex;align-items:flex-end;justify-content:center;gap:5px;margin-top:6px;height:11px;}
+.nb-year-dial-tick{display:block;border-radius:999px;background:var(--nb-dial-tick,rgba(15,23,42,.17));}
+.nb-year-dial-tick-sm{width:1px;height:5px;}
+.nb-year-dial-tick-md{width:1px;height:6px;}
+.nb-year-dial-tick-ctr{width:2.5px;height:10px;transition:height 250ms ease,background 250ms ease,box-shadow 250ms ease;}
+.nb-year-dial-sub{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px;font-size:11px;line-height:1.25;}
+.nb-year-dial-status{font-weight:600;white-space:nowrap;}
 .nbCta{animation:none!important;position:relative;overflow:hidden;isolation:isolate;}
 .nbCta::before{content:'';position:absolute;z-index:-1;left:0;top:0;width:200%;height:100%;pointer-events:none;background-image:radial-gradient(1.4px 1.4px at 8% 30%,rgba(255,255,255,.95),transparent),radial-gradient(1px 1px at 19% 72%,rgba(255,255,255,.7),transparent),radial-gradient(1.7px 1.7px at 33% 24%,rgba(255,231,170,.95),transparent),radial-gradient(1px 1px at 41% 60%,rgba(255,255,255,.7),transparent),radial-gradient(1.4px 1.4px at 58% 30%,rgba(255,255,255,.95),transparent),radial-gradient(1px 1px at 69% 72%,rgba(255,255,255,.7),transparent),radial-gradient(1.7px 1.7px at 83% 24%,rgba(255,231,170,.95),transparent),radial-gradient(1px 1px at 91% 60%,rgba(255,255,255,.7),transparent);animation:nbStars 16s linear infinite;will-change:transform;}
 @keyframes nbStars{from{transform:translate3d(0,0,0)}to{transform:translate3d(-50%,0,0)}}
