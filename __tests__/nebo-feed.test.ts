@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import type { NextApiRequest, NextApiResponse } from 'next';
+import rawAstroViral50 from '../data/neboFeedAstroViral50.json';
 import {
   getAutoFeedForDate,
   getRecentAutoFeed,
@@ -71,6 +72,16 @@ describe('NEBO automatic daily feed (lib/neboFeed)', () => {
     // Exact holiday still appears on March 8
     const march8 = getAutoFeedForDate('2027-03-08');
     expect(march8.some((p) => p.id === 'nebo-news-0143' && p.title.includes('8 Марта'))).toBe(true);
+
+    // Exact YYYY-MM-DD astro-viral opener appears on 2026-12-23 at 18:30 MSK with verified WebP, never repeats in 2027
+    const dec23 = getAutoFeedForDate('2026-12-23');
+    const viralOpener = dec23.find((p) => p.id === 'astro-viral-01:2026-12-23');
+    expect(viralOpener).toBeDefined();
+    expect(viralOpener?.timeMsk).toBe('18:30');
+    expect(viralOpener?.category).toBe('Астроновости');
+    expect(viralOpener?.imageUrl).toBe('/assets/nebo-feed/nebo-astro-viral-01.webp');
+    expect(fs.existsSync(publicAssetPath(viralOpener!.imageUrl!))).toBe(true);
+    expect(getAutoFeedForDate('2027-12-23').some((p) => p.id.startsWith('astro-viral-01'))).toBe(false);
   });
 
   it('never leaks dated holidays, event posts, or wrong-season posts into fallback days', () => {
@@ -192,6 +203,73 @@ describe('NEBO automatic daily feed (lib/neboFeed)', () => {
         expect((post.emoji || '').trim().length).toBeGreaterThan(0);
       }
     }
+  });
+
+  it('loads data/neboFeedAstroViral50.json with 50 spaced posts, 14 verified WebPs, and zero evergreen leaks', () => {
+    const items = rawAstroViral50 as Array<{
+      id: string;
+      date: string;
+      timeMsk: string;
+      category: string;
+      emoji: string;
+      title: string;
+      body: string;
+      image: { local_path: string; status: string } | null;
+      ctaScreen: string;
+      pushTitle: string;
+      pushBody: string;
+    }>;
+
+    expect(items).toHaveLength(50);
+    expect(new Set(items.map((x) => x.id)).size).toBe(50);
+    expect(new Set(items.map((x) => x.title)).size).toBe(50);
+
+    const toUtcDay = (d: string) => {
+      const [y, m, day] = d.split('-').map(Number);
+      return Math.floor(Date.UTC(y, m - 1, day) / (24 * 60 * 60 * 1000));
+    };
+
+    let illustratedCount = 0;
+    let emojiOnlyCount = 0;
+
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      expect(item.id).toBe(`astro-viral-${String(i + 1).padStart(2, '0')}`);
+      expect(item.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(`${item.title}\n${item.body}\n${item.pushTitle}\n${item.pushBody}`).not.toContain('\u2014');
+
+      if (i > 0) {
+        const gapDays = toUtcDay(item.date) - toUtcDay(items[i - 1].date);
+        expect(gapDays).toBeGreaterThanOrEqual(4);
+        expect(gapDays).toBeLessThanOrEqual(5);
+      }
+
+      const dayPosts = getAutoFeedForDate(item.date);
+      const surfaced = dayPosts.find((p) => p.id === `${item.id}:${item.date}`);
+      expect(surfaced).toBeDefined();
+
+      if (item.image) {
+        illustratedCount += 1;
+        const expectedPath = `public/assets/nebo-feed/nebo-astro-viral-${String(i + 1).padStart(2, '0')}.webp`;
+        expect(item.image.local_path).toBe(expectedPath);
+        const diskPath = path.join(process.cwd(), ...expectedPath.split('/'));
+        expect(fs.existsSync(diskPath)).toBe(true);
+        expect(fs.statSync(diskPath).size).toBeGreaterThan(10 * 1024);
+        expect(surfaced?.imageUrl).toBe(`/assets/nebo-feed/nebo-astro-viral-${String(i + 1).padStart(2, '0')}.webp`);
+        expect(surfaced?.emoji).toBeNull();
+      } else {
+        emojiOnlyCount += 1;
+        expect(surfaced?.imageUrl).toBeNull();
+        expect((surfaced?.emoji || '').trim().length).toBeGreaterThan(0);
+      }
+    }
+
+    expect(illustratedCount).toBe(14);
+    expect(emojiOnlyCount).toBe(36);
+
+    // Dated astro-viral posts must never leak into unrelated fallback dates (e.g., 2028)
+    const fallback2028 = getRecentAutoFeed(30, new Date('2028-08-30T18:00:00Z'));
+    expect(fallback2028.some((p) => p.id.startsWith('astro-viral-'))).toBe(false);
   });
 });
 

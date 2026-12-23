@@ -1599,3 +1599,154 @@ describe('120/144Hz Android smoothness and zero-lag typing optimizations', () =>
     expect(inst.renderVals().n.chatMessages.some((m: { text?: string }) => m.text === typed)).toBe(true);
   });
 });
+
+describe('Year screen Glowing Optical Dial', () => {
+  const MONTHS_2027: Array<[string, string, string, string]> = [
+    ['Январь 2027', 'Январь с проверкой на прочность', 'Спокойный старт года.', 'hard'],
+    ['Февраль 2027', 'Тёплый разговор', 'Удачный месяц для встреч.', 'good'],
+    ['Март 2027', 'Ясный план на весну', 'Ровный рабочий ритм.', 'calm'],
+    ['Апрель 2027', 'Свежий импульс', 'Хорошо идут новые идеи.', 'good'],
+    ['Май 2027', 'Свой ритм', 'Без спешки и гонки.', 'calm'],
+    ['Июнь 2027', 'Проверяй детали', 'Не спеши с крупными решениями.', 'hard'],
+    ['Июль 2027', 'Яркие встречи', 'Тёплый месяц для отдыха.', 'good'],
+    ['Август 2027', 'Время плодов', 'Хорошая отдача в делах.', 'good'],
+    ['Сентябрь 2027', 'Сильный рывок', 'Ясность в работе и планах.', 'good'],
+    ['Октябрь 2027', 'Настройка баланса', 'Спокойный ритм осени.', 'calm'],
+    ['Ноябрь 2027', 'Глубина и порядок', 'Честные решения без суеты.', 'calm'],
+    ['Декабрь 2027', 'Тёплый финал года', 'Завершение года в лёгком тоне.', 'good'],
+  ];
+
+  const BEST_2027: Array<[string, string]> = [
+    ['Любовь', 'февраль и июль'],
+    ['Дела', 'сентябрь и декабрь'],
+    ['Деньги', 'август и декабрь'],
+    ['Осторожно', 'январь и июнь'],
+  ];
+
+  test('renders all 12 months strictly in chronological order 01..12 with rich Light/Dark dialGlow, optical depth, tap, jump, and pointer drag', () => {
+    const Component = loadCanvasComponent();
+    const real = {
+      account: 'plus',
+      yearAhead: true,
+      me: { name: 'Михаил', sign: 'Рыбы', nat: [], chartMissing: false },
+      people: [],
+      purchases: [],
+      friends: [],
+      feed: [],
+      year: {
+        rows: MONTHS_2027,
+        best: BEST_2027,
+        forCalendarYear: () => ({ rows: MONTHS_2027, best: BEST_2027 }),
+      },
+    };
+    const inst = new Component({
+      start: 'year',
+      account: 'plus',
+      theme: 'light',
+      vr: 'navN4',
+      homeNov: 'true',
+      real,
+    });
+
+    const v0 = inst.renderVals();
+    expect(v0.show.year).toBe(true);
+    expect(v0.year.seasonTabs).toBeUndefined();
+    expect(v0.year.seasonMonthBtns).toBeUndefined();
+    expect(v0.year.dialItems).toHaveLength(12);
+
+    // Strictly chronological Jan (01) -> Dec (12), December is index 11, NEVER after February
+    expect(v0.year.dialItems.map((it: { num: string }) => it.num)).toEqual([
+      '01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12',
+    ]);
+    expect(v0.year.dialItems.map((it: { monthOnly: string }) => it.monthOnly)).toEqual([
+      'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
+      'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь',
+    ]);
+    expect(v0.year.dialItems[2].monthOnly).toBe('Март');
+    expect(v0.year.dialItems[11].monthOnly).toBe('Декабрь');
+
+    // Initial active month = Январь (idx 0, tone hard -> amber #F27D3B)
+    expect(v0.year.active.monthOnly).toBe('Январь');
+    expect(v0.year.dial.railTf).toBe('translate3d(calc(50% - 44px), 0, 0)');
+    expect(v0.year.dial.status).toBe('Январь · 1/12');
+    expect(v0.year.dial.hint).toBe('Крути шкалу или тапай по бокам');
+    expect(v0.year.dialGlow.hex).toBe('#F27D3B');
+    expect(v0.year.dialGlow.rgb).toBe('242, 125, 59');
+    expect(v0.year.dialGlow.shellBg).toContain('rgba(242, 125, 59, 0.12)');
+    expect(v0.year.dialGlow.auraBg).toContain('rgba(242, 125, 59, 0.28)');
+    expect(v0.year.dialGlow.lensBorder).toContain('rgba(242, 125, 59, 0.56)');
+
+    // Optical depth scales & opacity across active / dist 1 / dist >= 2
+    expect(v0.year.dialItems[0]).toMatchObject({ active: true, label: 'Январь', tf: 'scale(1.06)', op: '1', tickH: '11px' });
+    expect(v0.year.dialItems[1]).toMatchObject({ active: false, label: 'Фев', tf: 'scale(0.88)', op: '0.58', tickH: '8px' });
+    expect(v0.year.dialItems[2]).toMatchObject({ active: false, label: 'Мар', tf: 'scale(0.78)', op: '0.30', tickH: '6px' });
+
+    // Switching to December (idx 11, good -> emerald #1FA866) updates active, rail offset, status, and glow
+    v0.year.dialItems[11].pick();
+    const vDec = inst.renderVals();
+    expect(vDec.year.active.monthOnly).toBe('Декабрь');
+    expect(vDec.year.dial.activeIdx).toBe(11);
+    expect(vDec.year.dial.railTf).toBe('translate3d(calc(50% - 1012px), 0, 0)');
+    expect(vDec.year.dial.status).toBe('Декабрь · 12/12');
+    expect(vDec.year.dialItems[11]).toMatchObject({ active: true, label: 'Декабрь', tf: 'scale(1.06)', op: '1' });
+    expect(vDec.year.dialGlow.hex).toBe('#1FA866');
+    expect(vDec.year.dialGlow.rgb).toBe('31, 168, 102');
+
+    // Long active month name (>7 chars: Сентябрь) uses compact short label inside 100px reticle
+    vDec.year.dialItems[8].pick();
+    const vSep = inst.renderVals();
+    expect(vSep.year.active.monthOnly).toBe('Сентябрь');
+    expect(vSep.year.dialItems[8].label).toBe('Сен');
+    expect(vSep.year.dial.railTf).toBe('translate3d(calc(50% - 748px), 0, 0)');
+
+    // Switching to Dark theme + calm month (Март, idx 2 -> indigo #635BFF) updates luminous dark glow
+    inst.setState({ theme: 'dark' });
+    vSep.year.dialItems[2].pick();
+    const vMarDark = inst.renderVals();
+    expect(vMarDark.year.active.monthOnly).toBe('Март');
+    expect(vMarDark.year.dialGlow.hex).toBe('#635BFF');
+    expect(vMarDark.year.dialGlow.rgb).toBe('99, 91, 255');
+    expect(vMarDark.year.dialGlow.shellBg).toContain('rgba(99, 91, 255, 0.15)');
+    expect(vMarDark.year.dialGlow.shellBg).toContain('rgba(19, 22, 34, 0.96)');
+    expect(vMarDark.year.dialGlow.auraBg).toContain('rgba(99, 91, 255, 0.38)');
+    expect(vMarDark.year.dial.railTf).toBe('translate3d(calc(50% - 220px), 0, 0)');
+
+    // Highlight tile jump moves dial smoothly (and toggles between 1st and 2nd best month on repeat tap)
+    vMarDark.year.best[0].jump(); // 'февраль и июль' -> Февраль (idx 1)
+    expect(inst.renderVals().year.active.monthOnly).toBe('Февраль');
+    inst.renderVals().year.best[0].jump(); // already on Февраль -> Июль (idx 6)
+    expect(inst.renderVals().year.active.monthOnly).toBe('Июль');
+
+    // Horizontal pointer drag scrubs across months and snaps cleanly on pointerup
+    const mockRail = { style: { transform: '' }, classList: { add: jest.fn(), remove: jest.fn() }, offsetWidth: 358 };
+    const mockShell = {
+      clientWidth: 358,
+      getBoundingClientRect: () => ({ width: 358 }),
+      setPointerCapture: jest.fn(),
+      releasePointerCapture: jest.fn(),
+    };
+    const vDrag = inst.renderVals();
+    vDrag.year.dial.shellRef(mockShell);
+    vDrag.year.dial.railRef(mockRail);
+    vDrag.year.dial.down({ pointerId: 1, pointerType: 'touch', clientX: 250, clientY: 120, currentTarget: mockShell });
+    // Drag left by 176px (2 items forward from idx 6 Июль -> idx 8 Сентябрь)
+    vDrag.year.dial.move({ pointerId: 1, clientX: 74, clientY: 122 });
+    expect(mockShell.setPointerCapture).toHaveBeenCalledWith(1);
+    expect(mockRail.classList.add).toHaveBeenCalledWith('dragging');
+    expect(inst.renderVals().year.active.monthOnly).toBe('Сентябрь');
+    vDrag.year.dial.up({ pointerId: 1 });
+    expect(mockRail.classList.remove).toHaveBeenCalledWith('dragging');
+    expect(inst.renderVals().year.dial.railCls).toBe('nb-year-dial-rail');
+    expect(inst.renderVals().year.dial.railTf).toBe('translate3d(calc(50% - 748px), 0, 0)');
+
+    // Template and CanvasApp CSS include required optical dial classes and zero legacy season picker
+    const tplRaw = fs.readFileSync(path.join(process.cwd(), 'lib/canvasApp/template.json'), 'utf8');
+    const canvasAppRaw = fs.readFileSync(path.join(process.cwd(), 'components/canvasApp/CanvasApp.tsx'), 'utf8');
+    for (const cls of ['nb-year-dial-shell', 'nb-year-dial-aura', 'nb-year-dial-lens', 'nb-year-dial-ptr', 'nb-year-dial-rail']) {
+      expect(tplRaw).toContain(cls);
+      expect(canvasAppRaw).toContain(`.${cls}`);
+    }
+    expect(tplRaw).not.toContain('year.seasonTabs');
+    expect(tplRaw).not.toContain('year.seasonMonthBtns');
+  });
+});

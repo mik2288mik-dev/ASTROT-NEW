@@ -1,18 +1,20 @@
 import rawPosts from '../data/neboFeedPosts.json';
 import rawShorts from '../data/neboFeedShorts.json';
 import rawViral from '../data/neboFeedViral130.json';
+import rawAstroViral50 from '../data/neboFeedAstroViral50.json';
 import { APP_PUSH_BODY_MAX, APP_PUSH_ROUTES, APP_PUSH_TITLE_MAX } from '../lib/appPushLimits';
 import { validateAppPushDraft } from '../lib/appPush';
 import { buildFeedPushDraft, buildFeedPushVariants } from '../lib/neboFeedPush';
 
 describe('NEBO feed push notifications', () => {
-  test('every post across all 3 feed catalogs produces a valid Android push draft without long dashes', () => {
+  test('every post across all 4 feed catalogs produces a valid Android push draft without long dashes', () => {
     const all = [
       ...(rawPosts as any[]),
       ...(rawShorts as any[]),
       ...(rawViral as any[]),
+      ...(rawAstroViral50 as any[]),
     ];
-    expect(all.length).toBeGreaterThanOrEqual(500);
+    expect(all.length).toBeGreaterThanOrEqual(550);
 
     for (const item of all) {
       const variants = buildFeedPushVariants({
@@ -62,6 +64,18 @@ describe('NEBO feed push notifications', () => {
       expect(typeof s.pushBody).toBe('string');
       expect(s.pushTitle.length).toBeLessThanOrEqual(APP_PUSH_TITLE_MAX);
       expect(s.pushBody.length).toBeLessThanOrEqual(APP_PUSH_BODY_MAX);
+    }
+
+    expect((rawAstroViral50 as any[]).length).toBe(50);
+    for (const item of rawAstroViral50 as any[]) {
+      expect(typeof item.pushTitle).toBe('string');
+      expect(typeof item.pushBody).toBe('string');
+      expect(item.pushTitle.length).toBeLessThanOrEqual(APP_PUSH_TITLE_MAX);
+      expect(item.pushBody.length).toBeLessThanOrEqual(APP_PUSH_BODY_MAX);
+      expect(item.title).not.toContain('\u2014');
+      expect(item.body).not.toContain('\u2014');
+      expect(item.pushTitle).not.toContain('\u2014');
+      expect(item.pushBody).not.toContain('\u2014');
     }
   });
 

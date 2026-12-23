@@ -46,6 +46,7 @@ interface RawFeedPost {
 interface RawFeedShort {
   id: string;
   date?: string | null;
+  timeMsk?: string | null;
   category: string;
   emoji?: string | null;
   title: string;
@@ -74,6 +75,7 @@ const CATEGORY_EMOJI_MAP: Record<string, string> = {
   'Традиции': '🏮',
   'Астрологический календарь': '✨',
   'Астрофакт': '✨',
+  'Астроновости': '🔥',
   'Добрые события': '💛',
   'Наука': '🔭',
   'Культура': '🎭',
@@ -98,6 +100,7 @@ const CATEGORY_CTA_MAP: Record<string, NeboFeedCtaScreen> = {
   'Отношения': 'pair',
   'Астрологический календарь': 'today',
   'Астрофакт': 'today',
+  'Астроновости': 'today',
 };
 
 const RAW_POSTS: RawFeedPost[] = Array.isArray(rawPostsData)
@@ -110,11 +113,11 @@ const BASE_SHORTS: RawFeedShort[] = Array.isArray(rawShortsData)
 
 let cachedAllShorts: RawFeedShort[] | null = null;
 
-function loadOptionalViralShorts(): RawFeedShort[] {
-  const viralPath = path.join(process.cwd(), 'data', 'neboFeedViral130.json');
+function loadOptionalShortsFile(fileName: string): RawFeedShort[] {
+  const filePath = path.join(process.cwd(), 'data', fileName);
   try {
-    if (!fs.existsSync(viralPath)) return [];
-    const parsed = JSON.parse(fs.readFileSync(viralPath, 'utf8'));
+    if (!fs.existsSync(filePath)) return [];
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
     if (!Array.isArray(parsed)) return [];
     return parsed.filter(
       (item): item is RawFeedShort =>
@@ -135,7 +138,11 @@ function getAllShorts(): RawFeedShort[] {
   }
   const merged: RawFeedShort[] = [];
   const seenIds = new Set<string>();
-  for (const item of [...BASE_SHORTS, ...loadOptionalViralShorts()]) {
+  for (const item of [
+    ...BASE_SHORTS,
+    ...loadOptionalShortsFile('neboFeedViral130.json'),
+    ...loadOptionalShortsFile('neboFeedAstroViral50.json'),
+  ]) {
     if (!item.id || seenIds.has(item.id)) continue;
     seenIds.add(item.id);
     merged.push(item);
@@ -483,10 +490,12 @@ export function getAutoFeedForDate(dateKey: string, nowMskMinutes?: number): Neb
     return (a.publish_time_msk || '').localeCompare(b.publish_time_msk || '');
   });
 
-  // 2. Exact MM-DD holiday matches from neboFeedShorts.json (+ optional neboFeedViral130.json)
-  const exactShorts = getAllShorts().filter((s) => s.date === mmdd);
+  // 2. Exact YYYY-MM-DD or MM-DD matches from neboFeedShorts.json (+ optional viral feeds)
+  const exactShorts = getAllShorts()
+    .filter((s) => s.date === dateKey || s.date === mmdd)
+    .sort((a, b) => (b.date === dateKey ? 1 : 0) - (a.date === dateKey ? 1 : 0));
 
-  // Add exact posts (leave room for 1 exact holiday short if present)
+  // Add exact posts (leave room for 1 exact holiday/news short if present)
   const maxExactPosts = exactShorts.length > 0 ? MAX_POSTS_PER_DAY - 1 : MAX_POSTS_PER_DAY;
   for (const raw of exactPosts) {
     if (selected.length >= maxExactPosts) break;
@@ -499,7 +508,7 @@ export function getAutoFeedForDate(dateKey: string, nowMskMinutes?: number): Neb
   for (const short of exactShorts) {
     if (selected.length >= MAX_POSTS_PER_DAY) break;
     if (usedShortIds.has(short.id)) continue;
-    const timeMsk = pickUnusedTimeSlot(usedTimes, '13:00');
+    const timeMsk = pickUnusedTimeSlot(usedTimes, short.timeMsk || '13:00');
     selected.push(toNeboFeedPostFromShort(short, dateKey, timeMsk));
     usedShortIds.add(short.id);
   }
