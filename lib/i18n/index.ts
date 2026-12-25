@@ -31,14 +31,47 @@ function readStored(): UiLanguage | null {
   }
 }
 
+/**
+ * Detects the best UI language from browser/device locale settings.
+ * - ru* -> 'ru'
+ * - es* -> 'es'
+ * - any other locale (en*, de*, fr*, pt*, etc.) -> 'en'
+ * - unavailable navigator (SSR) -> 'ru'
+ */
+export function detectDeviceUiLanguage(
+  nav?: { languages?: readonly string[]; language?: string } | null,
+): UiLanguage {
+  const source = nav === undefined ? (typeof navigator !== 'undefined' ? navigator : null) : nav;
+  if (!source) return 'ru';
+  const candidates: string[] = [];
+  if (Array.isArray(source.languages)) {
+    for (const entry of source.languages) {
+      if (typeof entry === 'string' && entry.trim()) candidates.push(entry.trim());
+    }
+  }
+  if (typeof source.language === 'string' && source.language.trim()) {
+    candidates.push(source.language.trim());
+  }
+  const primary = candidates[0];
+  if (!primary) return 'ru';
+  const lower = primary.toLowerCase();
+  if (lower === 'ru' || lower.startsWith('ru-') || lower.startsWith('ru_')) return 'ru';
+  if (lower === 'es' || lower.startsWith('es-') || lower.startsWith('es_')) return 'es';
+  return 'en';
+}
+
 /** Russian users do not download the translations: they load only when another language is on. */
 async function ensureDictionaries() {
   if (dictionaries) return;
-  const [module, canvas] = await Promise.all([import('./strings'), import('./canvasStrings')]);
+  const [module, canvas, canvasDeep] = await Promise.all([
+    import('./strings'),
+    import('./canvasStrings'),
+    import('./canvasStringsDeep'),
+  ]);
   dictionaries = {
     esFromEn: module.ES_FROM_EN,
-    enFromRu: { ...module.EN_FROM_RU, ...canvas.CANVAS_EN_FROM_RU },
-    esFromRu: { ...module.ES_FROM_RU, ...canvas.CANVAS_ES_FROM_RU },
+    enFromRu: { ...module.EN_FROM_RU, ...canvasDeep.CANVAS_DEEP_EN_FROM_RU, ...canvas.CANVAS_EN_FROM_RU },
+    esFromRu: { ...module.ES_FROM_RU, ...canvasDeep.CANVAS_DEEP_ES_FROM_RU, ...canvas.CANVAS_ES_FROM_RU },
   };
 }
 
@@ -92,12 +125,22 @@ function syncTranslator() {
 export function initUiLanguage() {
   if (typeof window === 'undefined' || initialised) return;
   initialised = true;
-  const stored = readStored();
-  if (!stored || stored === 'ru') return;
-  document.documentElement.lang = stored;
-  current = stored;
+  const resolved = readStored() ?? detectDeviceUiLanguage();
+  document.documentElement.lang = resolved;
+  current = resolved;
+  if (resolved === 'ru') return;
   notify();
   void ensureDictionaries().then(() => { syncTranslator(); notify(); }).catch(() => undefined);
+}
+
+/** Resets in-memory initialization state for automated tests. */
+export function resetUiLanguageForTests() {
+  initialised = false;
+  current = 'ru';
+  translator?.stop();
+  translator = null;
+  syncExtraRoots(null);
+  if (typeof document !== 'undefined') document.documentElement.lang = 'ru';
 }
 
 export function getUiLanguage(): UiLanguage {
@@ -120,10 +163,11 @@ export function setUiLanguage(language: UiLanguage) {
   }).catch(() => undefined);
 }
 
-/** An account that chose English before the language became a device setting keeps it on this device. */
+/** An account that saved a language keeps it on this device unless the user already chose one manually. */
 export function adoptAccountLanguage(language: string | null | undefined) {
-  if (typeof window === 'undefined' || language !== 'en' || readStored()) return;
-  setUiLanguage('en');
+  if (typeof window === 'undefined' || !language || !UI_LANGUAGES.includes(language as UiLanguage) || readStored()) return;
+  if (language === current) return;
+  setUiLanguage(language as UiLanguage);
 }
 
 export function subscribeUiLanguage(listener: () => void) {

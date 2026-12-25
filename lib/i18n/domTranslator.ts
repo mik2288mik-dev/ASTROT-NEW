@@ -24,8 +24,10 @@ export function buildTranslate(table: Record<string, string>): Translate {
     }
     const order: number[] = [];
     // A frame with few words of its own («{0} из {1}») must not catch a generated sentence, so its values have to be numbers.
+    // Structured labels with explicit separators («{0} · 24 руны», «Совет: {0}») are safe to match text values.
     const ownLetters = source.replace(/\{\d+\}/g, '').replace(/[^\p{L}]/gu, '').length;
-    const value = ownLetters < 5 ? '(\\d[\\d\\s.,]*)' : '(.{1,40}?)';
+    const hasDelimiter = /[·:]/.test(source);
+    const value = ownLetters < 5 && !hasDelimiter ? '(\\d[\\d\\s.,]*)' : '(.{1,80}?)';
     const body = normaliseKey(source).split(/(\{\d+\})/).map((part) => {
       const slot = part.match(/^\{(\d+)\}$/);
       if (!slot) return escapeRegex(part);
@@ -88,6 +90,7 @@ export function startDomTranslator(root: HTMLElement, translate: Translate): { r
   };
 
   const translateAttributes = (element: Element) => {
+    if (element.closest('[data-no-translate]')) return;
     ATTRIBUTES.forEach((name) => {
       const value = element.getAttribute(name);
       if (!value || !translatable(value)) return;

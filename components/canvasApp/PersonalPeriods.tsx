@@ -3,23 +3,210 @@ import { createPortal } from 'react-dom';
 import { ForecastButton, type ForecastTheme } from './ForecastButton';
 import { ChevronRight, Heart, Wallet, BriefcaseBusiness, Zap, MessagesSquare, LockKeyhole, X } from 'lucide-react';
 import { apiFetch } from '../../services/apiClient';
-import { factorLabel, periodDates, type MonthCalendarCopy, type MonthCalendarDay } from '../../lib/canvasApp/monthCalendar';
-import { dayLabel, sphereLabel, spheres, type WeekOverview } from '../../lib/canvasApp/weekOverview';
+import { factorLabel, periodDates, type Factor, type MonthCalendarCopy, type MonthCalendarDay } from '../../lib/canvasApp/monthCalendar';
+import { dayLabel, sphereLabel, spheres, type Sphere, type WeekOverview } from '../../lib/canvasApp/weekOverview';
 import { monthNameRu } from '../../lib/futureCalendar';
+import { useUiLanguage } from '../../lib/i18n/useUiLanguage';
+import type { UiLanguage } from '../../lib/i18n';
 
 type Props = { editorialView?: boolean; overlayRoot: ShadowRoot; ctaTheme: ForecastTheme; previewDay?: string; premium: boolean; preview: boolean; dark: boolean; openPlus: () => void; period: 'week' | 'month' };
 type ResponseData = { week?: WeekOverview; days?: MonthCalendarDay[]; copy?: MonthCalendarCopy; pending?: boolean; paused?: boolean };
-const weekdays = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+const WEEKDAYS: Record<UiLanguage, readonly string[]> = {
+  ru: ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'],
+  en: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+  es: ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'],
+};
 const icons = [Heart, Wallet, BriefcaseBusiness, Zap, MessagesSquare];
-const colors = ['#d83a69','#16835d','#2878d6','#cc6600','#8252c8'];
-const labels = { good: 'Хороший день', hard: 'Непростой день', mixed: 'Смешанный день', neutral: 'Спокойный день' };
-const chartHints = [
-  'Чем выше линия, тем теплее и легче идут дела в любви, встречах и отношениях с близкими.',
-  'Чем выше линия, тем удачнее дни для денег: проще заработать, выгодно договориться или получить приятный плюс. На спаде лучше придержать кошелёк.',
-  'Чем выше линия, тем проще сосредоточиться, сдвинуть важные дела и получить результат.',
-  'Чем выше линия, тем больше у тебя сил и бодрости. На спаде не загоняй себя и оставляй время на отдых.',
-  'Чем выше линия, тем легче тебя понимают, проще знакомиться, мириться и договариваться.',
-];
+const colors = ['#d83a69', '#16835d', '#2878d6', '#cc6600', '#8252c8'];
+const DAY_LABELS: Record<UiLanguage, Record<'good' | 'hard' | 'mixed' | 'neutral', string>> = {
+  ru: { good: 'Хороший день', hard: 'Непростой день', mixed: 'Смешанный день', neutral: 'Спокойный день' },
+  en: { good: 'Good day', hard: 'Challenging day', mixed: 'Mixed day', neutral: 'Calm day' },
+  es: { good: 'Buen día', hard: 'Día exigente', mixed: 'Día mixto', neutral: 'Día tranquilo' },
+};
+const SPHERE_LABELS: Record<UiLanguage, Record<Sphere, string>> = {
+  ru: { Любовь: 'Любовь', Деньги: 'Деньги', Работа: 'Работа', 'Запас сил': 'Запас сил / энергия', Общение: 'Общение' },
+  en: { Любовь: 'Love', Деньги: 'Money', Работа: 'Work', 'Запас сил': 'Energy', Общение: 'Social' },
+  es: { Любовь: 'Amor', Деньги: 'Dinero', Работа: 'Trabajo', 'Запас сил': 'Energía', Общение: 'Comunicación' },
+};
+const CHART_HINTS: Record<UiLanguage, readonly string[]> = {
+  ru: [
+    'Чем выше линия, тем теплее и легче идут дела в любви, встречах и отношениях с близкими.',
+    'Чем выше линия, тем удачнее дни для денег: проще заработать, выгодно договориться или получить приятный плюс. На спаде лучше придержать кошелёк.',
+    'Чем выше линия, тем проще сосредоточиться, сдвинуть важные дела и получить результат.',
+    'Чем выше линия, тем больше у тебя сил и бодрости. На спаде не загоняй себя и оставляй время на отдых.',
+    'Чем выше линия, тем легче тебя понимают, проще знакомиться, мириться и договариваться.',
+  ],
+  en: [
+    'The higher the line, the warmer and easier things go in love, dates, and close relationships.',
+    'The higher the line, the better the days for money: easier to earn, agree on good terms, or see a welcome boost. On dips, hold off on spending.',
+    'The higher the line, the easier it is to focus, move important tasks forward, and see results.',
+    'The higher the line, the more energy and drive you have. On dips, do not push too hard and leave time to rest.',
+    'The higher the line, the easier people understand you and the smoother it is to meet, make peace, and agree.',
+  ],
+  es: [
+    'Cuanto más alta la línea, más cálido y fluido va todo en el amor, las citas y las relaciones cercanas.',
+    'Cuanto más alta la línea, mejores días para el dinero: más fácil ganar, negociar bien o recibir un buen extra. En los bajones, mejor cuidar el gasto.',
+    'Cuanto más alta la línea, más fácil es concentrarte, avanzar con lo importante y ver resultados.',
+    'Cuanto más alta la línea, más energía y vitalidad tienes. En los bajones, no te fuerces y deja espacio para descansar.',
+    'Cuanto más alta la línea, mejor te entienden y más fácil resulta conocer gente, reconciliarte y llegar a acuerdos.',
+  ],
+};
+const MONTH_NAMES: Record<UiLanguage, readonly string[]> = {
+  ru: ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'],
+  en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+  es: ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'],
+};
+const LOCALE_MAP: Record<UiLanguage, string> = { ru: 'ru-RU', en: 'en-US', es: 'es-ES' };
+
+function formatPeriodDay(key: string, lang: UiLanguage): string {
+  if (lang === 'ru') return dayLabel(key);
+  return new Date(`${key}T12:00Z`).toLocaleDateString(LOCALE_MAP[lang], { timeZone: 'UTC', day: 'numeric', month: 'long' });
+}
+
+function formatMonthHeading(month: string, lang: UiLanguage): string {
+  const num = Number(month.slice(5));
+  const year = month.slice(0, 4);
+  if (lang === 'ru') return `${monthNameRu(num)} ${year}`;
+  return `${MONTH_NAMES[lang][num - 1] ?? ''} ${year}`.trim();
+}
+
+function formatLocalizedFactor(f: Factor, lang: UiLanguage): string {
+  if (lang === 'ru') return factorLabel(f);
+  const plEn = { Sun: 'Sun', Mercury: 'Mercury', Venus: 'Venus', Mars: 'Mars', Jupiter: 'Jupiter', Saturn: 'Saturn' }[f.planet];
+  const plEs = { Sun: 'Sol', Mercury: 'Mercurio', Venus: 'Venus', Mars: 'Marte', Jupiter: 'Júpiter', Saturn: 'Saturno' }[f.planet];
+  const ptEn = { sun: 'Sun', moon: 'Moon', venus: 'Venus', mars: 'Mars', mercury: 'Mercury', ascendant: 'Ascendant' }[f.point];
+  const ptEs = { sun: 'Sol', moon: 'Luna', venus: 'Venus', mars: 'Marte', mercury: 'Mercurio', ascendant: 'Ascendente' }[f.point];
+  if (lang === 'en') {
+    const asp: Record<number, string> = { 0: 'conjunct', 60: 'sextile', 90: 'square', 120: 'trine', 180: 'opposite' };
+    return `${plEn} ${asp[f.angle] ?? 'aspecting'} your natal ${ptEn}`;
+  }
+  const asp: Record<number, string> = { 0: 'en conjunción con', 60: 'en sextil con', 90: 'en cuadratura con', 120: 'en trígono con', 180: 'en oposición con' };
+  return `${plEs} ${asp[f.angle] ?? 'en aspecto con'} tu ${ptEs} natal`;
+}
+
+const COPY: Record<UiLanguage, {
+  errNoChart: string; errAuth: string; errPaused: string; errTimeout: string; errRetry: string; errServer: string;
+  loadingNextWeek: string; loadingWeek: string; loadingMonth: string;
+  nextWeekPrefix: string; weekPrefix: string; rangeTo: string;
+  spheresAria: string; easier: string; harder: string; steady: string;
+  weekEven: string; watchTitle: string; fromLabel: string; peakLabel: string; exactOrb: string;
+  allFiveCta: string; byNatalOver: string; monthHintPremium: string; monthHintFree: string;
+  monthCta: string; dayFallback: string; closeAria: string;
+  noPreviewCopy: string; preparingCopy: string; planetsTitle: string; noAspects: string;
+  dialogCta: string; viewNextWeek: string; opensThursday: string;
+}> = {
+  ru: {
+    errNoChart: 'Чтобы посчитать прогноз, нужна твоя натальная карта.',
+    errAuth: 'Не удалось проверить доступ. Войди в NEBO заново.',
+    errPaused: 'Пояснения пока не готовы. Цвета уже посчитаны по твоей карте.',
+    errTimeout: 'Не удалось дождаться ответа. Открой раздел чуть позже.',
+    errRetry: 'Связь прервалась. Пробуем ещё раз.',
+    errServer: 'Сервер не ответил. Открой раздел чуть позже.',
+    loadingNextWeek: 'Готовим обзор следующей недели…',
+    loadingWeek: 'Смотрим, как пройдёт неделя…',
+    loadingMonth: 'Считаем аспекты на весь месяц…',
+    nextWeekPrefix: 'Твоя следующая неделя · с ',
+    weekPrefix: 'С ',
+    rangeTo: ' по ',
+    spheresAria: 'Сферы жизни',
+    easier: ' легче',
+    harder: ' сложнее',
+    steady: ' ровно',
+    weekEven: 'На этой неделе все семь дней примерно одинаковы.',
+    watchTitle: 'На что обратить внимание',
+    fromLabel: 'С ',
+    peakLabel: '. Заметнее всего ',
+    exactOrb: 'До точного аспекта ',
+    allFiveCta: 'Все пять сфер с Premium',
+    byNatalOver: 'По твоей натальной карте',
+    monthHintPremium: 'Нажми на дату, чтобы узнать, почему у неё такой цвет.',
+    monthHintFree: 'У смешанного дня есть и плюсы, и сложности. В спокойный день ничего особенно не выделяется.',
+    monthCta: 'Пояснения ко всем датам · Premium',
+    dayFallback: 'День',
+    closeAria: 'Закрыть',
+    noPreviewCopy: 'Для этого месяца нет сохранённых пояснений.',
+    preparingCopy: 'Готовим пояснения на весь месяц…',
+    planetsTitle: 'Планеты и аспекты',
+    noAspects: 'В этот день нет достаточно точных аспектов к твоей карте.',
+    dialogCta: 'Пояснения с Premium',
+    viewNextWeek: 'Посмотреть следующую неделю',
+    opensThursday: 'Откроется в четверг',
+  },
+  en: {
+    errNoChart: 'Your birth chart is needed to calculate this forecast.',
+    errAuth: 'Could not verify access. Please sign in to NEBO again.',
+    errPaused: 'Notes are not ready yet. Day colors are already calculated from your chart.',
+    errTimeout: 'No response yet. Try opening this section a little later.',
+    errRetry: 'Connection dropped. Trying again.',
+    errServer: 'The server did not respond. Please try again later.',
+    loadingNextWeek: 'Preparing next week’s overview...',
+    loadingWeek: 'Looking at how your week unfolds...',
+    loadingMonth: 'Calculating aspects for the whole month...',
+    nextWeekPrefix: 'Your next week · ',
+    weekPrefix: '',
+    rangeTo: ' to ',
+    spheresAria: 'Life areas',
+    easier: ' easier',
+    harder: ' heavier',
+    steady: ' steady',
+    weekEven: 'All seven days feel fairly even this week.',
+    watchTitle: 'What to watch for',
+    fromLabel: 'From ',
+    peakLabel: '. Strongest on ',
+    exactOrb: 'Orb to exact aspect: ',
+    allFiveCta: 'All five areas with Premium',
+    byNatalOver: 'Based on your birth chart',
+    monthHintPremium: 'Tap any date to see why it has that color.',
+    monthHintFree: 'A mixed day brings both upsides and friction. On a calm day nothing stands out strongly.',
+    monthCta: 'Notes for every date · Premium',
+    dayFallback: 'Day',
+    closeAria: 'Close',
+    noPreviewCopy: 'No saved notes for this month.',
+    preparingCopy: 'Preparing notes for the whole month...',
+    planetsTitle: 'Planets and aspects',
+    noAspects: 'There are no close aspects to your chart on this day.',
+    dialogCta: 'Read notes with Premium',
+    viewNextWeek: 'See next week',
+    opensThursday: 'Opens on Thursday',
+  },
+  es: {
+    errNoChart: 'Necesitamos tu carta natal para calcular este pronóstico.',
+    errAuth: 'No pudimos comprobar tu acceso. Vuelve a entrar en NEBO.',
+    errPaused: 'Las notas aún no están listas. Los colores ya están calculados con tu carta.',
+    errTimeout: 'No hubo respuesta a tiempo. Abre esta sección un poco más tarde.',
+    errRetry: 'Se cortó la conexión. Intentando de nuevo.',
+    errServer: 'El servidor no respondió. Vuelve a intentarlo más tarde.',
+    loadingNextWeek: 'Preparando el resumen de la próxima semana...',
+    loadingWeek: 'Viendo cómo irá tu semana...',
+    loadingMonth: 'Calculando aspectos para todo el mes...',
+    nextWeekPrefix: 'Tu próxima semana · del ',
+    weekPrefix: 'Del ',
+    rangeTo: ' al ',
+    spheresAria: 'Áreas de vida',
+    easier: ' más ligero',
+    harder: ' más intenso',
+    steady: ' estable',
+    weekEven: 'Esta semana los siete días se sienten bastante parejos.',
+    watchTitle: 'A qué prestar atención',
+    fromLabel: 'Del ',
+    peakLabel: '. Más notable el ',
+    exactOrb: 'Orbe al aspecto exacto: ',
+    allFiveCta: 'Las cinco áreas con Premium',
+    byNatalOver: 'Según tu carta natal',
+    monthHintPremium: 'Toca cualquier fecha para saber por qué tiene ese color.',
+    monthHintFree: 'Un día mixto trae tanto ventajas como roces. En un día tranquilo nada destaca en exceso.',
+    monthCta: 'Notas para cada fecha · Premium',
+    dayFallback: 'Día',
+    closeAria: 'Cerrar',
+    noPreviewCopy: 'No hay notas guardadas para este mes.',
+    preparingCopy: 'Preparando notas para todo el mes...',
+    planetsTitle: 'Planetas y aspectos',
+    noAspects: 'Este día no hay aspectos exactos destacados con tu carta.',
+    dialogCta: 'Ver notas con Premium',
+    viewNextWeek: 'Ver la próxima semana',
+    opensThursday: 'Se abre el jueves',
+  },
+};
 const css = `
 .nbs:has(.np){--edge:linear-gradient(to bottom,transparent calc(var(--nb-top-safe,26px) + 47px),#000 calc(var(--nb-top-safe,26px) + 60px),#000 calc(100% - 104px),transparent calc(100% - 80px));-webkit-mask-image:var(--edge);mask-image:var(--edge)}
 .np{--blue:#1266c7;--muted:#626b7a;--surface:#fff;--line:#e4e9f1;--ink:#131e32;color:var(--ink);font:inherit;margin:12px 16px 38px;text-align:left;overflow-wrap:anywhere}
@@ -93,10 +280,11 @@ export function useForecastDate() {
   return periodDates(new Date(day + 'T09:00Z'));
 }
 
-function useData(props: Props, key: string) {
+function useData(props: Props, key: string, lang: UiLanguage) {
   const { period, premium, preview, previewDay, editorialView } = props;
   const [result, set] = useState<ResponseData>({});
   const [error, fail] = useState('');
+  const c = COPY[lang];
   useEffect(() => {
     let active = true;
     let timer: number;
@@ -108,8 +296,8 @@ function useData(props: Props, key: string) {
         const response = await apiFetch(url, { method }, 125000);
         if (!active) return;
         if (!response.ok) {
-          if (response.status === 409) return fail('Чтобы посчитать прогноз, нужна твоя натальная карта.');
-          if ([401,403].includes(response.status)) return fail('Не удалось проверить доступ. Войди в NEBO заново.');
+          if (response.status === 409) return fail(c.errNoChart);
+          if ([401,403].includes(response.status)) return fail(c.errAuth);
           throw new Error();
         }
         const data = await response.json() as ResponseData;
@@ -117,52 +305,57 @@ function useData(props: Props, key: string) {
         if (data.days || data.week) set(data);
         fail('');
         if (period === 'month' && premium && !preview && !data.copy) {
-          if (data.paused) return fail('Пояснения пока не готовы. Цвета уже посчитаны по твоей карте.');
+          if (data.paused) return fail(c.errPaused);
           if (method === 'GET' && !polling && !data.pending) {
             timer = window.setTimeout(() => void request('POST'), 50);
             return;
           }
         } else if (!data.pending) return;
         if (++attempts < 45) timer = window.setTimeout(() => void request('GET', true), 3000);
-        else fail('Не удалось дождаться ответа. Открой раздел чуть позже.');
+        else fail(c.errTimeout);
       } catch {
         if (!active) return;
         if (++attempts < 4) {
-          fail('Связь прервалась. Пробуем ещё раз.');
+          fail(c.errRetry);
           timer = window.setTimeout(() => void request('GET', method === 'POST' || polling), 3500);
-        } else fail('Сервер не ответил. Открой раздел чуть позже.');
+        } else fail(c.errServer);
       }
     };
     void request('GET');
     return () => { active = false; window.clearTimeout(timer); };
-  }, [period, key, premium, preview, previewDay, editorialView]);
+  }, [period, key, premium, preview, previewDay, editorialView, c.errAuth, c.errNoChart, c.errPaused, c.errRetry, c.errServer, c.errTimeout]);
   return { ...result, error };
 }
 
-function Week({ props, monday, today, next }: { props: Props; monday: string; today: string; next?: boolean }) {
-  const { week, error } = useData(props, monday);
+function Week({ props, monday, today, next, lang }: { props: Props; monday: string; today: string; next?: boolean; lang: UiLanguage }) {
+  const { week, error } = useData(props, monday, lang);
   const [selected, select] = useState(0);
   const id = useId().replace(/:/g, '');
-  if (!week) return <section role="status">{error || (next ? 'Готовим обзор следующей недели…' : 'Смотрим, как пройдёт неделя…')}</section>;
+  const c = COPY[lang];
+  const weekdays = WEEKDAYS[lang];
+  const chartHints = CHART_HINTS[lang];
+  const locale = LOCALE_MAP[lang];
+  if (!week) return <section role="status">{error || (next ? c.loadingNextWeek : c.loadingWeek)}</section>;
   const series = week.series[selected] || week.series[0];
   const tone = colors[selected];
   const xy = series.days.map(({ score }, i) => [22 + 44 * i, 57 - 48 * score]);
   const path = xy.map(([x, y], i) => i ? `C${x-22} ${xy[i-1][1]} ${x-22} ${y} ${x} ${y}` : `M${x} ${y}`).join(' ');
+  const labelOfSphere = (s: Sphere) => (lang === 'ru' ? sphereLabel(s) : SPHERE_LABELS[lang][s]);
   return <section>
-    <div className="over">{next ? 'Твоя следующая неделя · с ' : 'С '}{dayLabel(monday)} по {dayLabel(week.keys[6])}</div>
+    <div className="over">{next ? c.nextWeekPrefix : c.weekPrefix}{formatPeriodDay(monday, lang)}{c.rangeTo}{formatPeriodDay(week.keys[6], lang)}</div>
     <h2>{week.title}</h2>
     {week.summary && <p>{week.summary}</p>}
-    <div className="tabs" aria-label="Сферы жизни">
+    <div className="tabs" aria-label={c.spheresAria}>
       {spheres.map((name,i) => {
         const Icon = icons[i];
         const locked = !week.series[i];
         return <button type="button" key={name} aria-pressed={i === selected} style={{ '--tone': colors[i] } as React.CSSProperties}
           onClick={() => locked ? props.openPlus() : select(i)}>
-          <Icon size={16} aria-hidden />{sphereLabel(name)}{locked && <LockKeyhole size={12} aria-label="Premium" />}</button>;
+          <Icon size={16} aria-hidden />{labelOfSphere(name)}{locked && <LockKeyhole size={12} aria-label="Premium" />}</button>;
       })}
     </div>
     <div className="chart" aria-live="polite">
-      <svg viewBox="0 0 308 110" width="100%" role="img" aria-label={sphereLabel(series.sphere) + '. ' + series.days.map((d,i) => weekdays[i] + (d.score > .15 ? ' легче' : d.score < -.15 ? ' сложнее' : ' ровно')).join(', ')}>
+      <svg viewBox="0 0 308 110" width="100%" role="img" aria-label={labelOfSphere(series.sphere) + '. ' + series.days.map((d,i) => weekdays[i] + (d.score > .15 ? c.easier : d.score < -.15 ? c.harder : c.steady)).join(', ')}>
         <defs><linearGradient id={id} x1="0" x2="0" y1="0" y2="1"><stop stopColor={tone} stopOpacity=".23"/><stop offset="1" stopColor={tone} stopOpacity=".015"/></linearGradient></defs>
         <path d="M10 57 H298" stroke="currentColor" opacity=".18" strokeDasharray="3 4"/>
         <path d={path + ' L286 110 H22 Z'} fill={'url(#' + id + ')'}/>
@@ -173,66 +366,76 @@ function Week({ props, monday, today, next }: { props: Props; monday: string; to
         <small>{weekdays[i]}</small><strong>{Number(key.slice(8))}</strong></span>)}</div>
     </div>
     <p className="hint">{chartHints[selected]}</p>
-    <p aria-live="polite">{series.text ? <><b>{dayLabel(series.lead)}. </b>{series.text}</> : 'На этой неделе все семь дней примерно одинаковы.'}</p>
-    {!!week.highlights.length && <h3 style={{ marginTop: 24 }}>На что обратить внимание</h3>}
+    <p aria-live="polite">{series.text ? <><b>{formatPeriodDay(series.lead, lang)}. </b>{series.text}</> : c.weekEven}</p>
+    {!!week.highlights.length && <h3 style={{ marginTop: 24 }}>{c.watchTitle}</h3>}
     {week.highlights.map(h => <details key={h.key}>
-      <summary><span><small>{dayLabel(h.key)} · {sphereLabel(h.sphere)}</small><br/><b>{h.title}</b></span><ChevronRight size={18}/></summary>
+      <summary><span><small>{formatPeriodDay(h.key, lang)} · {labelOfSphere(h.sphere)}</small><br/><b>{h.title}</b></span><ChevronRight size={18}/></summary>
       {(series.text !== h.text || series.lead !== h.key) && <p>{h.text}</p>}
       {h.from && h.to && h.from !== h.to && <>
         <div className="progress"><i style={{ left: (100 * (Date.parse(h.key) - Date.parse(h.from)) / (Date.parse(h.to) - Date.parse(h.from))) + '%' }} /></div>
-        <small>С {dayLabel(h.from)} по {dayLabel(h.to)}. Заметнее всего {dayLabel(h.key)}.</small>
+        <small>{c.fromLabel}{formatPeriodDay(h.from, lang)}{c.rangeTo}{formatPeriodDay(h.to, lang)}{c.peakLabel}{formatPeriodDay(h.key, lang)}.</small>
       </>}
-      <p className="hint">{factorLabel(h.factor)}. До точного аспекта {h.factor.orb.toLocaleString('ru-RU')}°.</p>
+      <p className="hint">{formatLocalizedFactor(h.factor, lang)}. {c.exactOrb}{h.factor.orb.toLocaleString(locale)}°.</p>
     </details>)}
-    {!props.premium && <ForecastButton theme={props.ctaTheme} onClick={props.openPlus}>Все пять сфер с Premium</ForecastButton>}
+    {!props.premium && <ForecastButton theme={props.ctaTheme} onClick={props.openPlus}>{c.allFiveCta}</ForecastButton>}
   </section>;
 }
 
-function Month({ props, month, today }: { props: Props; month: string; today: string }) {
-  const { days, copy, error } = useData(props, month);
+function Month({ props, month, today, lang }: { props: Props; month: string; today: string; lang: UiLanguage }) {
+  const { days, copy, error } = useData(props, month, lang);
   const [picked, pick] = useState<MonthCalendarDay>();
   const dialog = useRef<HTMLDialogElement>(null);
-  if (!days) return <section role="status">{error || 'Считаем аспекты на весь месяц…'}</section>;
+  const c = COPY[lang];
+  const weekdays = WEEKDAYS[lang];
+  const labels = DAY_LABELS[lang];
+  const locale = LOCALE_MAP[lang];
+  if (!days) return <section role="status">{error || c.loadingMonth}</section>;
   const offset = (new Date(days[0].key + 'T12:00Z').getUTCDay() + 6) % 7;
+  const pickedDate = picked ? (lang === 'ru' ? picked.date : formatPeriodDay(picked.key, lang)) : '';
   return <section>
-    <div className="over">По твоей натальной карте</div>
-    <h2>{monthNameRu(Number(month.slice(5)))} {month.slice(0,4)}</h2>
+    <div className="over">{c.byNatalOver}</div>
+    <h2>{formatMonthHeading(month, lang)}</h2>
     <div className="grid dates">
       {weekdays.map(d => <small key={d}>{d}</small>)}
-      {days.map((day,i) => <button key={day.key} className={day.rating} aria-label={day.date + ', ' + labels[day.rating]}
-        style={{ gridColumn: !i ? offset + 1 : undefined }} aria-current={day.key === today ? 'date' : undefined}
-        onClick={() => { pick(day); dialog.current?.showModal(); }}>{i+1}</button>)}
+      {days.map((day,i) => {
+        const dayText = lang === 'ru' ? day.date : formatPeriodDay(day.key, lang);
+        return <button key={day.key} className={day.rating} aria-label={dayText + ', ' + labels[day.rating]}
+          style={{ gridColumn: !i ? offset + 1 : undefined }} aria-current={day.key === today ? 'date' : undefined}
+          onClick={() => { pick(day); dialog.current?.showModal(); }}>{i+1}</button>;
+      })}
     </div>
     <div className="legend">{(Object.keys(labels) as Array<keyof typeof labels>).map(r =>
       <small key={r}><i className={r}/>{labels[r]}</small>)}</div>
-    <p className="hint">{props.premium ? 'Нажми на дату, чтобы узнать, почему у неё такой цвет.' : 'У смешанного дня есть и плюсы, и сложности. В спокойный день ничего особенно не выделяется.'}</p>
+    <p className="hint">{props.premium ? c.monthHintPremium : c.monthHintFree}</p>
     {error && <p role="status">{error}</p>}
-    {!props.premium && <ForecastButton theme={props.ctaTheme} onClick={props.openPlus}>Пояснения ко всем датам · Premium</ForecastButton>}
+    {!props.premium && <ForecastButton theme={props.ctaTheme} onClick={props.openPlus}>{c.monthCta}</ForecastButton>}
     {createPortal(<div className={'np np-overlay' + (props.dark ? ' dim' : '')}>
-    <dialog ref={dialog} className={picked ? 'tone-' + picked.rating : ''} aria-label={picked?.date || 'День'} onClose={() => pick(undefined)} onClick={e => {
+    <dialog ref={dialog} className={picked ? 'tone-' + picked.rating : ''} aria-label={pickedDate || c.dayFallback} onClose={() => pick(undefined)} onClick={e => {
       if (e.target !== e.currentTarget) return;
       const rect = e.currentTarget.getBoundingClientRect();
       if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) dialog.current?.close();
      }}>
       {picked && <>
-        <button className="close" aria-label="Закрыть" onClick={() => dialog.current?.close()}><X size={17}/></button>
-        <div className="over"><i className={picked.rating}/> {picked.date}</div>
+        <button className="close" aria-label={c.closeAria} onClick={() => dialog.current?.close()}><X size={17}/></button>
+        <div className="over"><i className={picked.rating}/> {pickedDate}</div>
         <h2>{labels[picked.rating]}</h2>
         {props.premium ? <>
           <div className="explanation-card">
-            <p className="explanation" aria-live="polite">{copy?.[picked.key]?.text || error || (props.preview ? 'Для этого месяца нет сохранённых пояснений.' : 'Готовим пояснения на весь месяц…')}</p>
+            <p className="explanation" aria-live="polite">{copy?.[picked.key]?.text || error || (props.preview ? c.noPreviewCopy : c.preparingCopy)}</p>
           </div>
-          <details key={picked.key}><summary>Планеты и аспекты<ChevronRight size={18}/></summary>
-            {picked.aspects.length ? picked.aspects.map(f => <p key={f.id}>{factorLabel(f)}<small>До точного аспекта {f.orb.toLocaleString('ru-RU')}°</small></p>) :
-              <p>В этот день нет достаточно точных аспектов к твоей карте.</p>}
+          <details key={picked.key}><summary>{c.planetsTitle}<ChevronRight size={18}/></summary>
+            {picked.aspects.length ? picked.aspects.map(f => <p key={f.id}>{formatLocalizedFactor(f, lang)}<small>{c.exactOrb}{f.orb.toLocaleString(locale)}°</small></p>) :
+              <p>{c.noAspects}</p>}
           </details>
-        </> : <ForecastButton theme={props.ctaTheme} onClick={() => { dialog.current?.close(); props.openPlus(); }}>Пояснения с Premium</ForecastButton>}
+        </> : <ForecastButton theme={props.ctaTheme} onClick={() => { dialog.current?.close(); props.openPlus(); }}>{c.dialogCta}</ForecastButton>}
       </>}
     </dialog></div>, props.overlayRoot)}
   </section>;
 }
 
 export function PersonalPeriods(props: Props) {
+  const [lang] = useUiLanguage();
+  const c = COPY[lang];
   const realDates = useForecastDate();
   const dates = props.preview && props.period === 'week' && props.previewDay && Number.isFinite(Date.parse(props.previewDay + 'T09:00Z'))
     ? periodDates(new Date(props.previewDay + 'T09:00Z')) : realDates;
@@ -241,10 +444,10 @@ export function PersonalPeriods(props: Props) {
   return <div className={'np' + (props.dark ? ' dim' : '')}>
     <style>{css}</style>
     {props.period === 'week' ? <>
-      <Week key={dates.week + props.premium} props={props} monday={dates.week} today={dates.today}/>
-      {showNext ? <Week key={dates.next} props={props} monday={dates.next} today={dates.today} next/> :
-        props.premium && <div className="box"><ForecastButton theme={props.ctaTheme} disabled={!dates.early} onClick={() => open(dates.next)}>Посмотреть следующую неделю</ForecastButton>
-          {!dates.early && <p className="hint">Откроется в четверг</p>}</div>}
-    </> : <Month key={dates.month + props.premium} props={props} month={dates.month} today={dates.today}/>}
+      <Week key={dates.week + props.premium} props={props} monday={dates.week} today={dates.today} lang={lang}/>
+      {showNext ? <Week key={dates.next} props={props} monday={dates.next} today={dates.today} next lang={lang}/> :
+        props.premium && <div className="box"><ForecastButton theme={props.ctaTheme} disabled={!dates.early} onClick={() => open(dates.next)}>{c.viewNextWeek}</ForecastButton>
+          {!dates.early && <p className="hint">{c.opensThursday}</p>}</div>}
+    </> : <Month key={dates.month + props.premium} props={props} month={dates.month} today={dates.today} lang={lang}/>}
   </div>;
 }
