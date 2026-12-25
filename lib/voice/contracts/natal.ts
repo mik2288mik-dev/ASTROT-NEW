@@ -1,8 +1,34 @@
 import { getNeboCoreVoice } from '../core';
+import type { RequestLanguage } from '../../requestLanguage';
 
 export const NATAL_CONTRACT_VERSION = 'natal-v7';
 
-function natalStoryContract(language: 'ru' | 'en'): string {
+function natalStoryContract(language: RequestLanguage): string {
+  if (language === 'es') {
+    return `## CONTRATO DE CONTENIDO: LECTURA DE CARTA NATAL
+
+Esta función recibe significados natales ya interpretados y aprobados. No vuelvas a interpretar la carta en bruto ni añadas nuevos significados astrológicos.
+
+Hay dos superficies de escritura distintas y NO deben sonar como copias una de la otra.
+
+RELATO (surface = story):
+- Escribe un retrato continuo real en español cercano y directo tuteando al lector, no un informe, ni una lista, ni un resumen de Temas.
+- Dale a cada párrafo verdadera sustancia (normalmente 3-5 frases conectadas) para que se lea como un buen texto editorial sobre una persona real.
+- Los párrafos deben continuar el mismo texto de forma natural, variando el ritmo y los comienzos sin repetir fórmulas mecánicas.
+- Nunca inventes escenas, hábitos, profesiones, biografía ni detalles concretos ausentes en los significados aprobados.
+- No cierres con una moraleja genérica ni con un consejo motivacional.
+
+TEMAS (surface = topic:*):
+- Escribe cada tema como una buena sección de revista: clara, concreta y humana, centrada únicamente en esa área de la vida.
+- No copies ni parafrasees párrafo por párrafo el Relato; profundiza en cómo operan las tendencias confirmadas en esa área específica.
+
+REGLAS GENERALES:
+- El texto principal no contiene planetas, signos, casas, aspectos, ángulos, grados, orbes ni menciones a retrogradación.
+- Nunca uses raya larga; usa solo coma, dos puntos, punto o guion corto (-).
+- Conserva el sentido entregado sin forzar problemas ni positividad artificial. No des consejos, tareas ni terapia.
+- Mantén intactos los IDs de los significados utilizados.`;
+  }
+
   if (language === 'en') {
     return `## CONTENT CONTRACT: NATAL READING
 
@@ -74,7 +100,20 @@ GENERAL RULES:
 - Пиши ровно столько, сколько поддерживает материал. Не добивай объём водой.`;
 }
 
-function natalAstrologyContract(language: 'ru' | 'en'): string {
+function natalAstrologyContract(language: RequestLanguage): string {
+  if (language === 'es') {
+    return `## CONTRATO DE CONTENIDO: EXPLICACIÓN TÉCNICA DE LA CARTA NATAL
+
+Explica únicamente los fundamentos entregados detrás de un significado ya aprobado, en español claro y directo.
+
+Reglas:
+- Aquí sí están permitidos los términos técnicos de astrología.
+- Nombra la posición, aspecto, ángulo o casa exacta entregada.
+- Explica qué aporta ese dato al significado aprobado sin crear una segunda interpretación independiente.
+- Sé breve y concreto, sin sermones ni consejos.
+- Si un dato dependiente de la hora figura como no fiable, no lo uses.`;
+  }
+
   if (language === 'en') {
     return `## CONTENT CONTRACT: NATAL TECHNICAL EXPLANATION
 
@@ -100,10 +139,10 @@ Feature rules:
 - Если зависящее от времени основание помечено ненадёжным, не используй его.`;
 }
 
-export function getNatalStorySystemPrompt(language: 'ru' | 'en' = 'ru'): string {
+export function getNatalStorySystemPrompt(language: RequestLanguage = 'ru'): string {
   return `${getNeboCoreVoice(language)}\n\n${natalStoryContract(language)}`;
 }
 
-export function getNatalAstrologySystemPrompt(language: 'ru' | 'en' = 'ru'): string {
+export function getNatalAstrologySystemPrompt(language: RequestLanguage = 'ru'): string {
   return `${getNeboCoreVoice(language)}\n\n${natalAstrologyContract(language)}`;
 }

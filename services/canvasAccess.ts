@@ -1,5 +1,6 @@
 import type { UserProfile } from '../types';
 import { apiFetch } from './apiClient';
+import { resolveClientLanguage } from './clientLanguage';
 import { getMobileBuildIdentity } from './mobileBuildIdentity';
 import { getOrCalculateChart } from './chartService';
 import { getProfile, saveProfile, startGuestAccount } from './storageService';
@@ -18,7 +19,8 @@ export type BirthCity = { label: string; name: string; lat: number; lon: number;
 export async function searchBirthCities(query: string, signal?: AbortSignal): Promise<BirthCity[]> {
   const text = query.trim();
   if (text.length < 2) return [];
-  const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(text)}&count=5&language=ru&format=json`;
+  const lang = resolveClientLanguage();
+  const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(text)}&count=5&language=${lang}&format=json`;
   const response = await fetch(url, { signal });
   const data = await response.json() as { results?: Array<{ name: string; admin1?: string; country?: string; latitude: number; longitude: number; timezone?: string }> };
   return (data.results ?? []).map((city) => ({
@@ -82,7 +84,7 @@ export async function completeEntry(profile: UserProfile, draft: EntryDraft): Pr
       activeProfile = serverProfile;
     }
   }
-  await acceptRequiredDocuments(activeProfile.language || 'ru');
+  await acceptRequiredDocuments(resolveClientLanguage(activeProfile.language));
   const buildPending = (base: UserProfile): UserProfile => ({
     ...base,
     name: draft.name || base.name,
@@ -106,7 +108,7 @@ export async function completeEntry(profile: UserProfile, draft: EntryDraft): Pr
     if (!isUserIdMismatchError(error)) throw error;
     const recovered = await getProfile({ maxAttempts: 1 }).catch(() => null)
       ?? await startGuestAccount();
-    await acceptRequiredDocuments(recovered.language || 'ru');
+    await acceptRequiredDocuments(resolveClientLanguage(recovered.language));
     pending = buildPending(recovered);
     await saveProfile(pending);
   }

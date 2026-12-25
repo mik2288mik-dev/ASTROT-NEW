@@ -1,17 +1,20 @@
 import { buildTranslate } from '../lib/i18n/domTranslator';
-import { russianOnlyRequest } from '../services/apiClient';
+import { applyClientLanguageHeaders } from '../services/apiClient';
 
-describe('generation stays in Russian whatever the interface language is', () => {
-  test('rewrites the language in JSON bodies and query strings', () => {
-    const body = JSON.stringify({ sign: 'leo', language: 'en', nested: { lang: 'es' }, locale: 'en' });
-    const result = russianOnlyRequest('/api/content/home-cards?locale=en&language=es&x=1', { method: 'POST', body });
-    expect(result.path).toBe('/api/content/home-cards?locale=ru&language=ru&x=1');
-    expect(JSON.parse(String(result.init.body))).toEqual({ sign: 'leo', language: 'ru', nested: { lang: 'ru' }, locale: 'ru' });
+describe('client API requests propagate the active interface language', () => {
+  test('attaches X-NEBO-Lang and Accept-Language headers for ru, en, and es', () => {
+    for (const lang of ['ru', 'en', 'es'] as const) {
+      const headers = applyClientLanguageHeaders(new Headers(), lang);
+      expect(headers.get('X-NEBO-Lang')).toBe(lang);
+      expect(headers.get('Accept-Language')).toBe(lang);
+    }
   });
 
-  test('leaves other text alone, including what a person typed', () => {
-    const body = JSON.stringify({ question: 'What does "language":"en" mean?', language: 'ru' });
-    expect(russianOnlyRequest('/api/x?slang=en', { body })).toEqual({ path: '/api/x?slang=en', init: { body } });
+  test('respects explicit language headers already set by the caller', () => {
+    const headers = new Headers({ 'X-NEBO-Lang': 'es', 'Accept-Language': 'es' });
+    applyClientLanguageHeaders(headers, 'ru');
+    expect(headers.get('X-NEBO-Lang')).toBe('es');
+    expect(headers.get('Accept-Language')).toBe('es');
   });
 });
 

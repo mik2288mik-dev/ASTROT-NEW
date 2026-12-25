@@ -4,6 +4,8 @@ import type { SignHoroscopeReadingV2 } from '../types';
 import type { BirthTimeQuality } from '../types';
 import { coerceNatalAnchorReading, coerceNatalFullReading, coerceNatalLivingReading, getCurrentNatalPeriodKey, mapNatalAnchorToLegacyIntro } from "../lib/natalReadings";
 import { apiFetch, getApiBaseUrl } from "./apiClient";
+import { resolveClientLanguage } from "./clientLanguage";
+import type { RequestLanguage } from "../lib/requestLanguage";
 import { isValidUserId } from "../lib/userId";
 import type { NatalPlanetKey } from "../lib/natalPlanetMeta";
 import type { SignCompatibilityResult } from '../lib/synastry/signCompatibility';
@@ -137,11 +139,11 @@ const SYNASTRY_EXTENDED_REQUEST_TIMEOUT_MS = 90_000;
 
 export type SignHoroscopeClientPeriod = 'today' | 'week' | 'month';
 
-function signWeeklyClientCacheKey(sign: string, periodKey: string, language: 'ru' | 'en') {
+function signWeeklyClientCacheKey(sign: string, periodKey: string, language: RequestLanguage) {
   return `${sign.toLowerCase()}:${periodKey}:${language}`;
 }
 
-function signDailyClientCacheKey(sign: string, date: string, language: 'ru' | 'en') {
+function signDailyClientCacheKey(sign: string, date: string, language: RequestLanguage) {
   return `${sign.toLowerCase()}:${date}:${language}`;
 }
 
@@ -155,7 +157,7 @@ function signClientCacheKey(
   period: SignHoroscopeClientPeriod,
   sign: string,
   periodKey: string,
-  language: 'ru' | 'en',
+  language: RequestLanguage,
 ): string {
   return period === 'today'
     ? signDailyClientCacheKey(sign, periodKey, language)
@@ -166,7 +168,7 @@ function signLocalStorageKey(
   period: SignHoroscopeClientPeriod,
   sign: string,
   periodKey: string,
-  language: 'ru' | 'en',
+  language: RequestLanguage,
   prefix = SIGN_HOROSCOPE_LOCAL_CACHE_PREFIX,
 ): string {
   return `${prefix}:${period}:${signClientCacheKey(period, sign, periodKey, language)}`;
@@ -198,7 +200,7 @@ export function readLocalSignHoroscope(
   period: SignHoroscopeClientPeriod,
   sign: string,
   periodKey: string,
-  language: 'ru' | 'en' = 'ru',
+  language: RequestLanguage = resolveClientLanguage(),
 ): SignHoroscopeReadingV2 | null {
   const key = signClientCacheKey(period, sign, periodKey, language);
   const memory = signClientCache(period).get(key);
@@ -227,7 +229,7 @@ function storeLocalSignHoroscope(
   period: SignHoroscopeClientPeriod,
   sign: string,
   periodKey: string,
-  language: 'ru' | 'en',
+  language: RequestLanguage,
   reading: SignHoroscopeReadingV2,
 ): SignHoroscopeReadingV2 {
   signClientCache(period).set(signClientCacheKey(period, sign, periodKey, language), reading);
@@ -248,7 +250,7 @@ function dedupeSignHoroscopeRequest(
   period: SignHoroscopeClientPeriod,
   sign: string,
   periodKey: string,
-  language: 'ru' | 'en',
+  language: RequestLanguage,
   request: () => Promise<SignHoroscopeReadingV2>,
 ): Promise<SignHoroscopeReadingV2> {
   const key = `${period}:${signClientCacheKey(period, sign, periodKey, language)}`;
@@ -272,7 +274,7 @@ async function throwSignApiError(response: Response, fallback: string): Promise<
 export const loadDailySignHoroscope = async (
   sign: string,
   date: string,
-  language: 'ru' | 'en' = 'ru'
+  language: RequestLanguage = resolveClientLanguage()
 ): Promise<SignHoroscopeReadingV2> => {
   return ensureDailySignHoroscope(sign, date, language);
 };
@@ -280,7 +282,7 @@ export const loadDailySignHoroscope = async (
 export const getCachedDailySignHoroscope = async (
   sign: string,
   date: string,
-  language: 'ru' | 'en' = 'ru',
+  language: RequestLanguage = resolveClientLanguage(),
   currentOnly = false,
 ): Promise<SignHoroscopeReadingV2 | null> => {
   const local = readLocalSignHoroscope('today', sign, date, language);
@@ -295,7 +297,7 @@ export const getCachedDailySignHoroscope = async (
     credentials: 'include',
     headers: getTelegramInitDataHeaders(),
     cache: 'no-store',
-  }, 4500);
+  }, language === 'ru' ? 4500 : 35_000);
   if (response.status === 404) return currentOnly ? null : local;
 
   if (!response.ok) {
@@ -323,7 +325,7 @@ export const getCachedDailySignHoroscope = async (
 export const ensureDailySignHoroscope = async (
   sign: string,
   date: string,
-  language: 'ru' | 'en' = 'ru'
+  language: RequestLanguage = resolveClientLanguage()
 ): Promise<SignHoroscopeReadingV2> => {
   return dedupeSignHoroscopeRequest('today', sign, date, language, async () => {
     const cached = await getCachedDailySignHoroscope(sign, date, language);
@@ -335,7 +337,7 @@ export const ensureDailySignHoroscope = async (
 export const getCachedWeeklySignHoroscope = async (
   sign: string,
   periodKey: string,
-  language: 'ru' | 'en' = 'ru',
+  language: RequestLanguage = resolveClientLanguage(),
   currentOnly = false,
 ): Promise<SignHoroscopeReadingV2 | null> => {
   const local = readLocalSignHoroscope('week', sign, periodKey, language);
@@ -346,7 +348,7 @@ export const getCachedWeeklySignHoroscope = async (
     credentials: 'include',
     headers: getTelegramInitDataHeaders(),
     cache: 'no-store',
-  }, 4500);
+  }, language === 'ru' ? 4500 : 35_000);
   if (response.status === 404) return currentOnly ? null : local;
   if (!response.ok) return throwSignApiError(response, 'Weekly sign horoscope failed');
   const payload = await response.json();
@@ -360,7 +362,7 @@ export const getCachedWeeklySignHoroscope = async (
 export const ensureWeeklySignHoroscope = async (
   sign: string,
   periodKey: string,
-  language: 'ru' | 'en' = 'ru'
+  language: RequestLanguage = resolveClientLanguage()
 ): Promise<SignHoroscopeReadingV2> => {
   return dedupeSignHoroscopeRequest('week', sign, periodKey, language, async () => {
     const cached = await getCachedWeeklySignHoroscope(sign, periodKey, language);
@@ -372,7 +374,7 @@ export const ensureWeeklySignHoroscope = async (
 export const getCachedMonthlySignHoroscope = async (
   sign: string,
   periodKey: string,
-  language: 'ru' | 'en' = 'ru',
+  language: RequestLanguage = resolveClientLanguage(),
   currentOnly = false,
 ): Promise<SignHoroscopeReadingV2 | null> => {
   const local = readLocalSignHoroscope('month', sign, periodKey, language);
@@ -383,7 +385,7 @@ export const getCachedMonthlySignHoroscope = async (
     credentials: 'include',
     headers: getTelegramInitDataHeaders(),
     cache: 'no-store',
-  }, 4500);
+  }, language === 'ru' ? 4500 : 35_000);
   if (response.status === 404) return currentOnly ? null : local;
   if (!response.ok) return throwSignApiError(response, 'Monthly sign horoscope failed');
   const payload = await response.json();
@@ -397,7 +399,7 @@ export const getCachedMonthlySignHoroscope = async (
 export const ensureMonthlySignHoroscope = async (
   sign: string,
   periodKey: string,
-  language: 'ru' | 'en' = 'ru'
+  language: RequestLanguage = resolveClientLanguage()
 ): Promise<SignHoroscopeReadingV2> => {
   return dedupeSignHoroscopeRequest('month', sign, periodKey, language, async () => {
     const cached = await getCachedMonthlySignHoroscope(sign, periodKey, language);
@@ -409,8 +411,11 @@ export const ensureMonthlySignHoroscope = async (
 export function prefetchSignHoroscopePeriod(
   period: SignHoroscopeClientPeriod,
   periodKey: string,
-  language: 'ru' | 'en' = 'ru',
+  language: RequestLanguage = resolveClientLanguage(),
 ): Promise<Record<string, SignHoroscopeReadingV2>> {
+  // For non-RU languages, horoscopes are generated on demand per requested sign;
+  // do not fire 12 parallel requests from prefetch.
+  if (language !== 'ru') return Promise.resolve({});
   const prefetchKey = `${period}:${periodKey}:${language}`;
   const current = signPeriodPrefetchInFlight.get(prefetchKey);
   if (current) return current;
@@ -438,7 +443,7 @@ export const setHoroscopeReaction = async (
   sign: string,
   date: string,
   reactionKey: HoroscopeReactionKey,
-  language: 'ru' | 'en' = 'ru',
+  language: RequestLanguage = resolveClientLanguage(),
   period: 'today' | 'week' | 'month' = 'today'
 ): Promise<HoroscopeReactionSummary> => {
   if (!isValidUserId(userId)) {
@@ -469,7 +474,7 @@ export const removeHoroscopeReaction = async (
   userId: string,
   sign: string,
   date: string,
-  language: 'ru' | 'en' = 'ru',
+  language: RequestLanguage = resolveClientLanguage(),
   period: 'today' | 'week' | 'month' = 'today'
 ): Promise<HoroscopeReactionSummary | null> => {
   if (!isValidUserId(userId)) return null;
@@ -493,7 +498,7 @@ export const getHoroscopeReactionSummary = async (
   userId: string,
   sign: string,
   date: string,
-  language: 'ru' | 'en' = 'ru',
+  language: RequestLanguage = resolveClientLanguage(),
   period: 'today' | 'week' | 'month' = 'today'
 ): Promise<HoroscopeReactionSummary | null> => {
   if (!isValidUserId(userId)) return null;
@@ -832,7 +837,7 @@ const signCompatibilityClientCache = new Map<string, SignCompatibilityResult>();
 export async function getSignCompatibility(
   signA: string,
   signB: string,
-  language: 'ru' | 'en',
+  language: RequestLanguage = resolveClientLanguage(),
   genderA?: string | null,
   genderB?: string | null,
   relationshipContext: RelationshipContext = 'romance',
@@ -842,11 +847,25 @@ export async function getSignCompatibility(
   const key = `${signA.toLowerCase()}:${g(genderA)}:${signB.toLowerCase()}:${g(genderB)}:${relationshipContext}:${language}`;
   const cachedLocal = signCompatibilityClientCache.get(key);
   if (cachedLocal) return cachedLocal;
+  if (language === 'es') {
+    const response = await apiFetch(`${API_BASE_URL}/api/content/synastry/sign-compatibility`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getTelegramInitDataHeaders() },
+      body: JSON.stringify({ signA, signB, language }),
+    }, 35_000);
+    if (response.ok) {
+      const data = await response.json().catch(() => null) as { result?: SignCompatibilityResult } | null;
+      if (data?.result) {
+        signCompatibilityClientCache.set(key, data.result);
+        return data.result;
+      }
+    }
+  }
   // Текст совместимости по знакам — из нашей базы (локальный композитор), без OpenAI.
   const result = buildLocalSignCompatibility(
     signA,
     signB,
-    language,
+    language === 'ru' ? 'ru' : 'en',
     genderA,
     genderB,
     relationshipContext,
@@ -904,7 +923,7 @@ export const calculateExtendedSynastry = async (
       partnerDate,
       partnerTime,
       partnerPlace,
-      language: profile.language,
+      language: resolveClientLanguage(profile.language),
       relationshipType,
       partnerChartId,
       subjectChartId,
@@ -981,7 +1000,7 @@ export const getCompatibilityPreview = async (
     credentials: 'include',
     headers: { 'Content-Type': 'application/json', ...getTelegramInitDataHeaders() },
     body: JSON.stringify({
-      language: profile.language,
+      language: resolveClientLanguage(profile.language),
       relationshipContext,
       subjectSource: subject.source,
       subjectChartId: subject.chartId,

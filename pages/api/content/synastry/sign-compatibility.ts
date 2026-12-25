@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import type { Language } from '../../../../types';
+import { resolveRequestLanguage } from '../../../../lib/requestLanguage';
 import { buildContentGenerationLockKey, generationInProgressPayload, withContentGenerationLock } from '../../../../lib/contentGenerationLock';
 import { getCachedSignCompatibility, getOrGenerateSignCompatibility, normalizeSignPair } from '../../../../lib/synastry/signCompatibility';
 
@@ -8,7 +8,7 @@ export const config = { maxDuration: 45 };
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   const source = req.method === 'GET' ? req.query : req.body;
-  const language: Language = source?.language === 'en' ? 'en' : 'ru';
+  const language = resolveRequestLanguage(req, source?.language ?? source?.lang);
   const pair = normalizeSignPair(String(source?.signA || ''), String(source?.signB || ''));
   if (!pair) return res.status(400).json({ error: 'BAD_REQUEST', message: 'Choose two zodiac signs' });
 

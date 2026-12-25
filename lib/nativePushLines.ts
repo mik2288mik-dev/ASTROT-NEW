@@ -108,3 +108,92 @@ export const RU_RETURN_PUSHES: Record<2 | 3 | 5 | 7 | 14, readonly { title: stri
     { title: 'Привет, потеряшка!', body: 'Загляни на минутку - посмотрим, что красивого небо приготовило тебе на эту неделю.' },
   ],
 };
+
+/** Lively, warm, natural Spanish push texts for NEBO (zero em-dashes, zero emojis, direct "tú"). */
+export const ES_PUSH_LINES = {
+  daily_morning: [
+    'Tu pronóstico personal ya está listo. Pásate un minuto - hoy trae un par de pistas muy útiles.',
+    '¡Buenos días! Tu día en NEBO ya está abierto - ¿vemos dónde tienes el viento a favor hoy?',
+    'El café se enfría, pero tu horóscopo del día ya te espera. Entra a ver a qué conviene apostar hoy.',
+    'Tu adelanto del día ya está listo en NEBO. Sin relleno - solo lo que de verdad te sirve hoy.',
+    'Nuevo día, nuevo pulso en el cielo. Échale un vistazo de 30 segundos antes de salir.',
+    '¡Buen día! ¿Revisamos dónde fluyen hoy las cosas y en qué conviene no perder tiempo?',
+    'Tu pronóstico de hoy y tu carta del día ya están listos. ¿Empezamos la mañana con claridad?',
+    'Pásate un momento por NEBO - ya tienes una idea clara para aprovechar este día a tu ritmo.',
+  ],
+  daily_morning_titles: [
+    'Tu día ya está listo',
+    'Buenos días desde NEBO',
+    '¿Qué marca hoy tu carta?',
+    'Tu pronóstico de hoy',
+    'Una pista clara para hoy',
+    '¿Vemos dónde tienes suerte hoy?',
+  ],
+  full_moon: [
+    'Hoy hay luna llena - las emociones suenan más fuerte de lo normal. No discutas por pequeñeces y mira el cielo al caer la tarde.',
+    'Esta noche brilla la luna llena. Buen momento para soltar prisa, pedir un deseo y no decidir nada en caliente.',
+    'Ya llegó la luna llena. Si te dieron ganas de cambiarlo todo de golpe, entra primero a ver qué marca tu día en NEBO.',
+    'Hoy la Luna luce al 100%. Búscala al atardecer y lee cómo se nota este momento en tu semana.',
+  ],
+  new_moon: [
+    'Hoy hay luna nueva - página en blanco del ciclo lunar. Buen momento para elegir un propósito concreto.',
+    'Comienza una nueva luna. Hay un ritmo más sereno, ideal para pensar con claridad qué quieres mover este mes.',
+    'Luna nueva en NEBO: se cierra una etapa y arranca otra. ¿Vemos qué trae el mes que empieza?',
+  ],
+  mercury_rx_start: [
+    'Empieza Mercurio retrógrado. Sin dramas - solo revisa dos veces mensajes, citas y billetes antes de confirmar.',
+    'Mercurio entra en retrógrado. Buen momento para retomar una charla pendiente y no correr con compras grandes.',
+    'Mercurio retrógrado ya está aquí. Entra en NEBO - te contamos con palabras simples cómo llevarlo con calma.',
+  ],
+  mercury_rx_end: [
+    'Terminó Mercurio retrógrado. Ya puedes respirar tranquilo, cerrar acuerdos y retomar planes con más fluidez.',
+    'Mercurio sale de retrógrado - se despejan los malentendidos en charlas y trámites. Seguimos adelante.',
+    'Quedó atrás el retrógrado. Mira tu pronóstico - vienen días bastante más ligeros.',
+  ],
+  holiday: [
+    '¡Feliz día! Que hoy te rodee tu gente querida, buena mesa y muchos motivos para sonreír.',
+    '¡Un abrazo grande de todo el equipo de NEBO! Que tengas un día cálido, ligero y con lindas sorpresas.',
+    '¡Felicidades hoy! Que este día te deje buenas charlas, risas y un gran recuerdo.',
+  ],
+  birthday: [
+    '¡Feliz cumpleaños! Que tu nuevo año personal venga lleno de suerte, cariño y días que den gusto recordar.',
+    '¡Feliz vuelta al Sol! Hoy es tu día - pide en grande y celébralo como más te apetezca.',
+    '¡Feliz cumpleaños de parte de NEBO! Que cada mes te traiga buenas noticias y gente que sume.',
+  ],
+  mood_morning: [
+    '¿Cómo amaneciste hoy? Anota tu ánimo en dos segundos y mira si coincide con tu semana.',
+    'Pásate a registrar tu ánimo de hoy - luego da gusto ver cómo cambia tu ritmo en la semana.',
+    '¿Cómo arranca tu mañana? Un toque rápido en NEBO para guardar tu pulso de hoy.',
+  ],
+  story_chapter: [
+    '¡Ya salió un nuevo capítulo!',
+    'Te espera la continuación de tu historia',
+    '¿Tienes un minuto para un capítulo más?',
+    'Nuevo episodio listo en NEBO',
+  ],
+} as const;
+
+export const ES_RETURN_PUSHES: Record<2 | 3 | 5 | 7 | 14, readonly { title: string; body: string }[]> = {
+  2: [
+    { title: '¿Dónde te metiste?', body: 'Tu pronóstico de hoy y tu carta del día ya te esperan - pásate un minuto.' },
+    { title: 'El café se enfría y tu día espera', body: 'Dos días sin verte por aquí. Entra a ver qué trae hoy tu carta.' },
+    { title: '¿Un minuto para ti?', body: 'En NEBO ya está listo tu pronóstico del día, claro y directo al grano.' },
+  ],
+  3: [
+    { title: 'Tres días en silencio', body: 'Mientras no estabas, la Luna cambió de signo y tu carta del día ya está barajada.' },
+    { title: '¿Tienes 30 segundos?', body: 'Mira tu día en NEBO - a veces una sola frase a tiempo cambia toda la mañana.' },
+    { title: 'Te echábamos de menos', body: 'Tu carta del día espera tu toque. ¿Vemos qué te sale hoy?' },
+  ],
+  5: [
+    { title: 'Tu carta del día sigue esperando', body: 'Aunque el día esté nublado fuera, en la baraja puede salir el Sol. ¿Lo comprobamos?' },
+    { title: '¿Vemos cómo cambió el cielo?', body: 'En cinco días se movieron varias piezas - entra a ver qué cambió para ti.' },
+  ],
+  7: [
+    { title: '¡Una semana entera sin verte!', body: 'Entra a NEBO - ya tienes tu horóscopo semanal, tu carta del día y notas frescas.' },
+    { title: 'Guardamos tu lugar bajo el cielo', body: 'La semana voló. ¿Vemos qué días vienen con mejor impulso para ti?' },
+  ],
+  14: [
+    { title: 'Dos semanas ya son media luna', body: 'Vuelve a NEBO: te esperan tu nuevo pronóstico, cartas frescas y la lectura de esta semana.' },
+    { title: '¡Qué alegría volver a verte!', body: 'Pásate un minuto y descubre qué te prepara tu carta para estos días.' },
+  ],
+};

@@ -3,6 +3,7 @@ import { hasActivePremium } from '../lib/accessMatrix';
 import { buildPersonalForecastBirthProfileFingerprint, type PersonalForecastPeriod } from '../lib/personalForecastContract';
 import { isPersonalMicroForecast, PERSONAL_MICRO_FORECAST_VERSION, type PersonalMicroForecast } from '../lib/personalMicroForecastContract';
 import { apiFetch } from './apiClient';
+import { resolveClientLanguage } from './clientLanguage';
 import { getTelegramInitDataHeaders } from './sessionService';
 
 export type PersonalMicroForecastClientError = Error & { code?: string; status?: number };
@@ -40,7 +41,7 @@ async function request(input: Input): Promise<PersonalMicroForecast> {
 /** Ownership comes from the current session; profile is only a client deduplication key. */
 export function loadPersonalMicroForecast(input: Input): Promise<PersonalMicroForecast> {
   if (!String(input.profile.id || '').trim()) return Promise.reject(responseError('APP_AUTH_REQUIRED', 401));
-  const key = [PERSONAL_MICRO_FORECAST_VERSION, input.profile.id, input.profile.language || 'ru',
+  const key = [PERSONAL_MICRO_FORECAST_VERSION, input.profile.id, resolveClientLanguage(input.profile.language),
     buildPersonalForecastBirthProfileFingerprint(input.profile), hasActivePremium(input.profile) ? 'premium' : 'free',
     input.period, input.periodKey].join('|');
   const current = inFlight.get(key);

@@ -20,6 +20,7 @@ import { buildCompatibilityPreview } from '../../../../lib/synastry/compatibilit
 import { buildManualCompatibilityChart } from '../../../../lib/synastry/compatibilityManualChart';
 import { normalizeRelationshipContext } from '../../../../lib/synastry/relationshipContext';
 import { buildPairTalkCalendar } from '../../../../lib/synastry/pairTalkCalendar';
+import { resolveRequestLanguage } from '../../../../lib/requestLanguage';
 
 type ChartData = NatalChartData | NatalChartDataV2;
 
@@ -51,8 +52,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   const user = await db.users.get(userId);
   if (!user) return res.status(404).json({ error: 'User not found' });
   const profile = toPublicAppProfile(user, auth) as UserProfile;
-  const language: 'ru' | 'en' = (body.language || profile.language) === 'en' ? 'en' : 'ru';
-  const ru = language === 'ru';
+  const resolvedLang = resolveRequestLanguage(req, body.language ?? body.lang, profile.language);
+  const language: 'ru' | 'en' = resolvedLang === 'ru' ? 'ru' : 'en';
+  const ru = resolvedLang === 'ru';
   const relationshipContext = normalizeRelationshipContext(body.relationshipContext);
   const { isPremium } = await getPremiumEntitlementState(userId);
   const accessibleCharts = await db.natal_charts.getAll(userId);

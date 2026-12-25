@@ -552,11 +552,13 @@ export function getPreviousPersonalForecastPeriodKey(
   );
 }
 
+import { normalizeRequestLanguage, type RequestLanguage } from './requestLanguage';
+
 export function formatPersonalForecastDateLabel(
   window: Pick<PersonalForecastWindow, 'period' | 'periodStart' | 'periodEnd'>,
-  language: 'ru' | 'en',
+  language: RequestLanguage,
 ): string {
-  const locale = language === 'ru' ? 'ru-RU' : 'en-US';
+  const locale = language === 'ru' ? 'ru-RU' : language === 'es' ? 'es-ES' : 'en-US';
   const start = new Date(`${window.periodStart}T12:00:00Z`);
   const end = new Date(`${window.periodEnd}T12:00:00Z`);
   if (window.period === 'day') {
@@ -606,7 +608,7 @@ function normalizedBirthProfileField(value: string | null | undefined): string |
 export type PersonalForecastRawProfile = {
   id?: string; name: string; birthDate: string; birthTime: string; birthPlace: string;
   birthTimezone?: string | null; gender?: 'male' | 'female' | 'unspecified' | null;
-  language?: 'ru' | 'en';
+  language?: RequestLanguage;
   birthTimeMode?: 'exact' | 'approximate' | 'unknown' | 'range' | null;
   birthTimeUncertaintyMinutes?: number | null;
 };
@@ -631,7 +633,7 @@ export function getPersonalForecastRawProfile(
     birth_place: normalizedBirthProfileField(profile.birthPlace),
     birth_timezone: normalizedBirthProfileField(profile.birthTimezone),
     gender: profile.gender === 'male' || profile.gender === 'female' ? profile.gender : 'unspecified',
-    language: profile.language === 'en' ? 'en' : 'ru',
+    language: normalizeRequestLanguage(profile.language) ?? 'ru',
   } as const;
 }
 
@@ -651,7 +653,7 @@ export function buildPersonalForecastCacheKey(input: {
   period: PersonalForecastPeriod;
   periodKey: string;
   timezone: string;
-  language: 'ru' | 'en';
+  language: RequestLanguage;
   modelId: string;
 }): string {
   const identity = [
@@ -679,7 +681,7 @@ export function buildPersonalForecastInputHash(input: {
   period: PersonalForecastPeriod;
   periodKey: string;
   timezone: string;
-  language: 'ru' | 'en';
+  language: RequestLanguage;
   modelId: string;
 }, versions: {
   calculationVersion?: string;
@@ -1349,7 +1351,7 @@ export function createUnavailablePersonalForecast(
   period: PersonalForecastPeriod,
   periodKey: string,
   timezone: string,
-  language: 'ru' | 'en',
+  language: RequestLanguage,
   status: 'generating' | 'unavailable',
   diagnosticCode: string,
 ): PersonalForecastPackage {

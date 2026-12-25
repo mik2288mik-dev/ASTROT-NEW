@@ -7,6 +7,8 @@ import {
   type NatalUnifiedReadingTier,
 } from '../lib/natalReading/unifiedReading';
 import { apiFetch } from './apiClient';
+import { resolveClientLanguage } from './clientLanguage';
+import type { RequestLanguage } from '../lib/requestLanguage';
 import { getTelegramInitDataHeaders } from './sessionService';
 
 const LOCAL_CACHE_PREFIX = 'nebo:natal-unified-reading:v4';
@@ -29,8 +31,8 @@ type CacheEntry = {
 const memory = new Map<string, NatalUnifiedReading>();
 const inFlight = new Map<string, Promise<NatalUnifiedReading>>();
 
-function languageKey(language?: 'ru' | 'en'): 'ru' | 'en' {
-  return language === 'en' ? 'en' : 'ru';
+function languageKey(language?: RequestLanguage): RequestLanguage {
+  return resolveClientLanguage(language);
 }
 
 function hash(value: string): string {
@@ -64,7 +66,7 @@ function scopeKey(input: {
   userId: string;
   chartData: NatalChartData;
   chartId?: number;
-  language?: 'ru' | 'en';
+  language?: RequestLanguage;
   tier: NatalUnifiedReadingTier;
 }): string {
   return [
@@ -230,7 +232,7 @@ export function getNatalUnifiedReadingCached(input: {
   userId: string;
   chartData: NatalChartData;
   chartId?: number;
-  language?: 'ru' | 'en';
+  language?: RequestLanguage;
   tier: NatalUnifiedReadingTier;
 }): NatalUnifiedReading | null {
   const scope = scopeKey(input);
@@ -246,7 +248,7 @@ export async function ensureNatalUnifiedReading(input: {
   userId: string;
   chartData: NatalChartData;
   chartId?: number;
-  language?: 'ru' | 'en';
+  language?: RequestLanguage;
   tier: NatalUnifiedReadingTier;
 }): Promise<NatalUnifiedReading> {
   const scope = scopeKey(input);

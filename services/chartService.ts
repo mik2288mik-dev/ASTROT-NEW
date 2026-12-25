@@ -7,6 +7,7 @@ import { assertValidUserId } from '../lib/userId';
 import { buildNatalChartCacheKey, writeLocalNatalChart } from '../lib/localNatalChartCache';
 import { getTelegramInitDataHeaders } from './sessionService';
 import { apiFetch } from './apiClient';
+import { resolveClientLanguage } from './clientLanguage';
 import {
   createDiagnosticTraceId,
   diagnosticErrorCode,
@@ -95,7 +96,7 @@ function chartRequest(profile:UserProfile) {
     latitude:profile.birthLatitude??undefined,
     longitude:profile.birthLongitude??undefined,
     timezone:profile.birthTimezone??undefined,
-    language:profile.language,
+    language:resolveClientLanguage(profile.language),
     primary: true,
   };
 }

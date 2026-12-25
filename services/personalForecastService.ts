@@ -20,6 +20,7 @@ import {
 } from '../lib/personalForecastContract';
 import { getTelegramInitDataHeaders } from './sessionService';
 import { apiFetch } from './apiClient';
+import { resolveClientLanguage } from './clientLanguage';
 import {
   createDiagnosticTraceId,
   diagnosticErrorCode,
@@ -86,7 +87,7 @@ function contextKey(input: {
     input.period,
     input.periodKey,
     timezone,
-    input.profile.language === 'en' ? 'en' : 'ru',
+    resolveClientLanguage(input.profile.language),
     hasActivePremium(input.profile) ? 'premium' : 'free',
     buildPersonalForecastBirthProfileFingerprint(input.profile),
     PERSONAL_FORECAST_CALCULATION_VERSION,

@@ -23,6 +23,7 @@ import {
   type PersonalForecastRawProfile,
   type PersonalForecastSemanticSignature,
 } from './personalForecastContract';
+import { normalizeRequestLanguage, type RequestLanguage } from './requestLanguage';
 import {
   PERSONAL_FORECAST_CROSS_USER_REPEAT_FRAGMENT_LIMIT,
   generatePersonalForecastPackage,
@@ -54,7 +55,7 @@ function profileIsReady(profile: PersonalForecastRawProfile): boolean {
 async function identity(input: PersonalForecastCacheContext) {
   if (!input.userId || !profileIsReady(input.profile)) throw new Error('PERSONAL_FORECAST_PROFILE_REQUIRED');
   const model = await getUnifiedContentModel();
-  const language: 'ru' | 'en' = input.profile.language === 'en' ? 'en' : 'ru';
+  const language: RequestLanguage = normalizeRequestLanguage(input.profile.language) ?? 'ru';
   const timezone = normalizeForecastTimezone(input.profile.birthTimezone);
   const window = resolvePersonalForecastWindow(input.period, input.periodKey, timezone);
   const common = {
@@ -327,7 +328,7 @@ export async function ensurePersonalForecast(input: PersonalForecastCacheContext
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         try {
           const generated = await generatePersonalForecastPackage({
-            natal, userId: input.userId, profile: input.profile as UserProfile,
+            natal, userId: input.userId, profile: input.profile as UserProfile & { language: RequestLanguage },
             model: resolved.model, period: input.period, window: resolved.window,
             history, retryReason
           });

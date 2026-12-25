@@ -1,4 +1,5 @@
 import type { NatalChartDataV2, NatalBodyKey } from '../natalChartV2Types';
+import type { RequestLanguage } from '../requestLanguage';
 import {
   ANGLE_LABELS, ANGLE_TOPICS, ASPECT_LABELS_RU, BODY_TOPICS,
   HOUSE_AREAS_RU, HOUSE_TOPICS,
@@ -102,22 +103,23 @@ function meaningForEvidence(fact: NatalInterpretationEvidence, language: 'ru' | 
   }
   return null;
 }
-export function interpretNatalChart(chart: NatalChartDataV2, language: 'ru' | 'en' = 'ru') {
+export function interpretNatalChart(chart: NatalChartDataV2, language: RequestLanguage = 'ru') {
+  const baseLang: 'ru' | 'en' = language === 'ru' ? 'ru' : 'en';
   const extracted = extractNatalInterpretationEvidence(chart);
   const meanings = extracted.evidence.map(fact => {
-    const meaning = meaningForEvidence(fact, language);
+    const meaning = meaningForEvidence(fact, baseLang);
     if (meaning && fact.kind === 'body_sign') {
       const house = extracted.evidence.find(candidate => candidate.kind === 'body_house' && candidate.bodyKey === fact.bodyKey);
       if (house?.house) {
-        meaning.area = language === 'ru' ? HOUSE_AREAS_RU[house.house] : houseOpeningsEn[house.house];
+        meaning.area = baseLang === 'ru' ? HOUSE_AREAS_RU[house.house] : houseOpeningsEn[house.house];
         meaning.evidenceIds.push(house.id);
-        meaning.technicalText += ` · ${house.house} ${language === 'ru' ? 'дом' : 'house'}`;
+        meaning.technicalText += ` · ${house.house} ${baseLang === 'ru' ? 'дом' : 'house'}`;
         // The house locates the observation. It does not turn a way of
         // speaking into a spending habit or a feeling into a job description.
         const areaTopics = HOUSE_TOPICS[house.house] || [];
         meaning.topics = unique([...meaning.topics, ...areaTopics]);
         meaning.topicText = Object.fromEntries(areaTopics.map(topic => [topic,
-          language === 'ru' ? `${meaning.text} Ярче всего это видно здесь: ${meaning.area}.` : `${meaning.text} This observation concerns ${meaning.area}.`,
+          baseLang === 'ru' ? `${meaning.text} Ярче всего это видно здесь: ${meaning.area}.` : `${meaning.text} This observation concerns ${meaning.area}.`,
         ]));
       }
     }
