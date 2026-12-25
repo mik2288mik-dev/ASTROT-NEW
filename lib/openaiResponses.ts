@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import OpenAI from 'openai';
+import { getTimewebResponsesClient, timewebLunaModel } from './timewebAiGateway';
 import { OPENAI_LUNA_FALLBACK_MODEL, OPENAI_LUNA_MODEL, OPENAI_LUNA_PRIMARY_MODEL } from './openai-models';
 import { recordOpenAILunaTokens, selectOpenAILunaModel } from './openaiLunaBudget';
 import { recordAiCall } from './aiLogger';
@@ -162,15 +163,15 @@ export type LunaResponsesClient = {
 
 export const DEFAULT_DEEPSEEK_CONTENT_MODEL = 'deepseek-flash';
 
-export type LunaContentProviderName = 'anthropic' | 'deepseek' | 'openai';
+export type LunaContentProviderName = 'anthropic' | 'deepseek' | 'openai' | 'timeweb';
 
 /**
  * All Luna content goes to Claude once ANTHROPIC_API_KEY is set, and to DeepSeek
- * until then. AI_CONTENT_PROVIDER=anthropic|deepseek|openai pins one route.
+ * until then. AI_CONTENT_PROVIDER=anthropic|deepseek|openai|timeweb pins one route.
  */
 export function lunaContentProviderName(env: NodeJS.ProcessEnv = process.env): LunaContentProviderName {
   const pinned = String(env.AI_CONTENT_PROVIDER || '').trim().toLowerCase();
-  if (pinned === 'anthropic' || pinned === 'deepseek' || pinned === 'openai') return pinned;
+  if (pinned === 'anthropic' || pinned === 'deepseek' || pinned === 'openai' || pinned === 'timeweb') return pinned;
   return String(env.ANTHROPIC_API_KEY || '').trim() ? 'anthropic' : 'deepseek';
 }
 
@@ -186,10 +187,16 @@ function deepSeekContentModel(env: NodeJS.ProcessEnv = process.env): string {
 export function getLunaContentProvider(env: NodeJS.ProcessEnv = process.env): {
   provider: LunaContentProviderName;
   model: string;
-  keyName: 'ANTHROPIC_API_KEY' | 'DEEPSEEK_API_KEY' | 'OPENAI_API_KEY';
+  keyName: 'ANTHROPIC_API_KEY' | 'DEEPSEEK_API_KEY' | 'OPENAI_API_KEY' | 'TIMEWEB_AI_GATEWAY_KEY';
   keyPresent: boolean;
 } {
   const provider = lunaContentProviderName(env);
+  if (provider === 'timeweb') {
+    return {
+      provider, model: timewebLunaModel(env), keyName: 'TIMEWEB_AI_GATEWAY_KEY',
+      keyPresent: Boolean(String(env.TIMEWEB_AI_GATEWAY_KEY || '').trim()),
+    };
+  }
   const keyName = provider === 'anthropic' ? 'ANTHROPIC_API_KEY' : provider === 'deepseek' ? 'DEEPSEEK_API_KEY' : 'OPENAI_API_KEY';
   return {
     provider,
@@ -272,6 +279,7 @@ let client: OpenAI | null = null;
 /** The Luna content client for the active provider, despite the historical name. */
 export function getOpenAIResponsesClient(): LunaResponsesClient | null {
   const provider = lunaContentProviderName();
+  if (provider === 'timeweb') return getTimewebResponsesClient(true);
   if (provider === 'anthropic') return getAnthropicResponsesClient();
   if (provider === 'deepseek') return getDeepSeekResponsesClient();
   if (client) return client;
@@ -330,9 +338,8 @@ async function createLunaResponse(
 ): Promise<LunaResponseResult> {
   const startedAt = Date.now();
   const baseProvider = getLunaContentProvider();
-  const useOpenAI = options.forceOpenAI && Boolean(String(process.env.OPENAI_API_KEY || '').trim())
-    ? true
-    : baseProvider.provider === 'openai';
+  const useOpenAI = baseProvider.provider !== 'timeweb' && (baseProvider.provider === 'openai'
+    || Boolean(options.forceOpenAI && String(process.env.OPENAI_API_KEY || '').trim()));
   const providerName: LunaContentProviderName = useOpenAI ? 'openai' : baseProvider.provider;
   const keyName = useOpenAI ? 'OPENAI_API_KEY' : baseProvider.keyName;
   let activeParams = params;
@@ -352,7 +359,7 @@ async function createLunaResponse(
 
   const invoke = async (reqParams: OpenAI.Responses.ResponseCreateParamsNonStreaming): Promise<OpenAI.Responses.Response> => {
     if (providerName !== 'openai') {
-      const provider = getOpenAIResponsesClient();
+      const provider = providerName === 'timeweb' ? getTimewebResponsesClient(false) : getOpenAIResponsesClient();
       if (!provider) throw new Error(`${keyName} is not configured`);
       return options.singleAttempt ? provider.responses.create(reqParams, { maxRetries: 0 }) : provider.responses.create(reqParams);
     }
@@ -365,7 +372,7 @@ async function createLunaResponse(
     return createResponseViaRelay(reqParams);
   };
 
-  let response: OpenAI.Responses.Response;
+  let response: OpenAI.Responses.Response | undefined;
   try {
     try {
       response = await invoke(activeParams);
@@ -400,7 +407,11 @@ async function createLunaResponse(
         : {}),
     };
   } catch (error) {
-    recordAiCall({ ...call, durationMs: Date.now() - startedAt, error });
+    recordAiCall({ ...call, durationMs: Date.now() - startedAt, error,
+      ...(providerName === 'timeweb' && response?.usage ? {
+        tokensPrompt: response.usage.input_tokens, tokensCompletion: response.usage.output_tokens,
+      } : {}),
+    });
     throw error;
   }
 }
