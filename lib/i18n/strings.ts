@@ -2849,7 +2849,7 @@ export const EN_FROM_RU: Record<string, string> = {
   "январе": "January",
   "январь": "January",
   "января": "January",
-  "— сегодня": "— today",
+  "— сегодня": "- today",
   "● ○ Луна": "● ○ Moon",
 };
 
@@ -4596,6 +4596,6 @@ export const ES_FROM_RU: Record<string, string> = {
   "январе": "enero",
   "январь": "enero",
   "января": "de enero",
-  "— сегодня": "— hoy",
+  "— сегодня": "- hoy",
   "● ○ Луна": "● ○ Luna",
 };
