@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { Copy, Share2 } from 'lucide-react';
 import { CosmicSheet } from '../lumia-ui/CosmicSheet';
 import type { UserProfile } from '../../types';
 import { hasActivePremium } from '../../lib/accessMatrix';
 import { resolveDistributionChannel } from '../../lib/distributionChannel';
 import { getGooglePlayOneTimeEntry } from '../../lib/googlePlayCatalog';
-import { useUiLanguage } from '../../lib/i18n';
+import { getUiLanguage, subscribeUiLanguage } from '../../lib/i18n';
 import { ONE_TIME_PRODUCTS, getLocalizedOneTimeProduct, hasEsoAccess, hasSeasonAheadAccess, type OneTimeProductId } from '../../lib/oneTimeProducts';
 import { getInstalledPlayRegionMode } from '../../services/accountAuthService';
 import { loadGooglePlayOneTimeProducts } from '../../services/googlePlayBillingService';
@@ -58,7 +58,7 @@ type NeboShopProps = {
 
 /** «Магазин» as on the canvas: code, Plus, esoterica, gifts, support. Prices come from the RuStore console. */
 export function NeboShop({ profile, plusContent }: NeboShopProps) {
-  const lang = useUiLanguage();
+  const lang = useSyncExternalStore(subscribeUiLanguage, getUiLanguage, () => 'ru');
   const isGooglePlay = resolveDistributionChannel() === 'google_play';
   const [playIntl, setPlayIntl] = useState(false);
   const [playPrices, setPlayPrices] = useState<Record<string, string>>({});
@@ -83,11 +83,12 @@ export function NeboShop({ profile, plusContent }: NeboShopProps) {
       const intl = region === 'international';
       setPlayIntl(intl);
       if (!intl) return;
-      const products = await loadGooglePlayOneTimeProducts().catch(() => []);
-      if (!alive || !products.length) return;
+      const products = await loadGooglePlayOneTimeProducts().catch(() => ({}));
+      const items = Object.values(products);
+      if (!alive || !items.length) return;
       const next: Record<string, string> = {};
-      for (const item of products) {
-        if (item.productId && item.formattedPrice) next[item.productId] = item.formattedPrice;
+      for (const item of items) {
+        if (item?.productId && item.formattedPrice) next[item.productId] = item.formattedPrice;
       }
       setPlayPrices(next);
     }).catch(() => undefined);
@@ -99,7 +100,7 @@ export function NeboShop({ profile, plusContent }: NeboShopProps) {
       const live = playPrices[id];
       if (live) return live;
       const entry = getGooglePlayOneTimeEntry(id);
-      if (entry?.fallbackPriceUsd) return entry.fallbackPriceUsd;
+      if (entry?.fallbackPriceUsd != null) return `$${entry.fallbackPriceUsd.toFixed(2)}`;
     }
     return `${ONE_TIME_PRODUCTS[id].priceRub} ₽`;
   };
@@ -191,8 +192,9 @@ export function NeboShop({ profile, plusContent }: NeboShopProps) {
   );
 
   const product = (id: OneTimeProductId, priceLabel?: string) => {
-    const item = getLocalizedOneTimeProduct(id, lang);
-    return row(item.image, item.title, item.text, priceLabel || formatPrice(id), () => { void buy(id); }, busy || !canBuy);
+    const base = ONE_TIME_PRODUCTS[id];
+    const copy = getLocalizedOneTimeProduct(id, lang);
+    return row(base.image, copy.title, copy.text, priceLabel || formatPrice(id), () => { void buy(id); }, busy || !canBuy);
   };
 
   return (

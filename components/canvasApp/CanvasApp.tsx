@@ -52,7 +52,7 @@ import {
   readPendingYooKassaPayment,
 } from '../../services/yookassaPaymentService';
 import { resolveDistributionChannel } from '../../lib/distributionChannel';
-import { GOOGLE_PLAY_ONE_TIME_CATALOG, GOOGLE_PLAY_SUBSCRIPTION_CATALOG } from '../../lib/googlePlayCatalog';
+import { GOOGLE_PLAY_ONE_TIME_PRODUCTS, GOOGLE_PLAY_SUBSCRIPTION_PLANS } from '../../lib/googlePlayCatalog';
 import { requestStoreReviewNow } from '../../services/rustoreReview';
 import { useAndroidUpdateGate } from '../../services/useAndroidUpdateGate';
 import { useAppTelemetry, useTelemetrySection } from '../../services/useAppTelemetry';
@@ -282,14 +282,14 @@ const GIFT_BY_LABEL: ReadonlyArray<[RegExp, OneTimeProductId]> = [
 
 function buildGooglePlayFallbackPriceMap(): Record<string, string> {
   const prices: Record<string, string> = {};
-  for (const entry of Object.values(GOOGLE_PLAY_SUBSCRIPTION_CATALOG)) {
-    prices[entry.sku] = entry.fallbackPriceUsd;
-    if (entry.supportsIntroOffer && entry.fallbackIntroPriceUsd) {
-      prices[`${entry.sku}:intro`] = entry.fallbackIntroPriceUsd;
+  for (const entry of Object.values(GOOGLE_PLAY_SUBSCRIPTION_PLANS)) {
+    prices[entry.sku] = `$${entry.fallbackPriceUsd.toFixed(2)}`;
+    if (entry.supportsIntroOffer) {
+      prices[`${entry.sku}:intro`] = '$0.99';
     }
   }
-  for (const entry of Object.values(GOOGLE_PLAY_ONE_TIME_CATALOG)) {
-    prices[entry.sku] = entry.fallbackPriceUsd;
+  for (const entry of Object.values(GOOGLE_PLAY_ONE_TIME_PRODUCTS)) {
+    prices[entry.sku] = `$${entry.fallbackPriceUsd.toFixed(2)}`;
   }
   return prices;
 }
@@ -679,13 +679,13 @@ export default function CanvasApp() {
       if (storeChannel !== 'google_play' || !playInternationalAuth || playPricesLoaded) return;
       playPricesLoaded = true;
       void Promise.all([
-        loadGooglePlaySubscriptionProducts().catch(() => []),
-        loadGooglePlayOneTimeProducts().catch(() => []),
-      ]).then(([subs, inapps]) => {
+        loadGooglePlaySubscriptionProducts().catch(() => ({})),
+        loadGooglePlayOneTimeProducts().catch(() => ({})),
+      ]).then(([subsMap, inappsMap]) => {
         if (cancelled) return;
         const next: Record<string, string> = { ...storePrices };
-        for (const item of subs) {
-          if (!item.productId) continue;
+        for (const item of Object.values(subsMap)) {
+          if (!item?.productId) continue;
           if (item.formattedPrice) next[item.productId] = item.formattedPrice;
           const offers = item.offers || [];
           const introOffer = offers.find((o) => o.offerId && o.pricingPhases?.length >= 2);
@@ -697,8 +697,8 @@ export default function CanvasApp() {
             next[item.productId] = offers[0].pricingPhases[0].formattedPrice;
           }
         }
-        for (const item of inapps) {
-          if (item.productId && item.formattedPrice) next[item.productId] = item.formattedPrice;
+        for (const item of Object.values(inappsMap)) {
+          if (item?.productId && item.formattedPrice) next[item.productId] = item.formattedPrice;
         }
         storePrices = next;
         instance.current?.setState({ storePrices });
@@ -1545,7 +1545,7 @@ export default function CanvasApp() {
             loaded.real = buildCanvasRealData(loaded.profile, loaded.chart, nextLang);
             today = { ...today, dateLine: canvasDateLine(undefined, nextLang) };
             clearPersonalForecastSessionCache(String(loaded.profile.id));
-            clearNatalUnifiedReadingCache(String(loaded.profile.id));
+            clearNatalUnifiedReadingCache();
             if (nativeNotificationsAvailable()) {
               void setNativeNotificationContext({
                 accountId: String(loaded.profile.id),
