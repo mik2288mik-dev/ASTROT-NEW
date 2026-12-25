@@ -1793,8 +1793,15 @@ export const Settings: React.FC<SettingsProps> = ({
                                 <strong>{en ? tr('Sign in so nothing gets lost') : 'Войди, чтобы ничего не потерять'}</strong>
                                 <p>{en ? tr('Your chart and settings live only on this phone for now.') : 'Сейчас карта и настройки хранятся только на этом телефоне.'}</p>
                                 <div className="nebo-profile-signin-buttons">
-                                    <button type="button" className="is-yandex" onClick={() => openSettingsScreen('auth')}><span aria-hidden>Я</span>{en ? tr('Yandex') : 'Яндекс'}</button>
-                                    <button type="button" className="is-vk" onClick={() => openSettingsScreen('auth')}>VK ID</button>
+                                    {authCapabilities?.google ? (
+                                        <GoogleSignInButton label={en ? tr('Continue with Google') : 'Войти с Google'} disabled={identityBusy} onClick={() => openSettingsScreen('auth')} />
+                                    ) : null}
+                                    {!authCapabilities?.google && authCapabilities?.yandex !== false ? (
+                                        <button type="button" className="is-yandex" onClick={() => openSettingsScreen('auth')}><span aria-hidden>Я</span>{en ? tr('Yandex') : 'Яндекс'}</button>
+                                    ) : null}
+                                    {!authCapabilities?.google && authCapabilities?.vk !== false ? (
+                                        <button type="button" className="is-vk" onClick={() => openSettingsScreen('auth')}>VK ID</button>
+                                    ) : null}
                                     <button type="button" className="is-mail" onClick={() => openSettingsScreen('auth')}>{en ? tr('Email') : 'Почта'}</button>
                                 </div>
                             </section>

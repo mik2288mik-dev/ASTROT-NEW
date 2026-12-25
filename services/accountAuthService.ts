@@ -109,6 +109,13 @@ export function canUseGooglePlaySignIn(): boolean {
   }
 }
 
+export type PlayRegionMode = 'international' | 'ru';
+
+export async function getInstalledPlayRegionMode(): Promise<PlayRegionMode> {
+  const googleBuildConfig = await getInstalledGoogleIdentityConfig();
+  return googleBuildConfig?.webClientId ? 'international' : 'ru';
+}
+
 async function getInstalledGoogleIdentityConfig(): Promise<{ webClientId?: string } | null> {
   if (!canUseGooglePlaySignIn()) return null;
   return Promise.resolve().then(() => nativeIdentityAuth.getGoogleSignInConfiguration()).catch(() => null);
@@ -377,15 +384,15 @@ export async function getAccountAuthCapabilities(): Promise<AccountAuthCapabilit
     const payload = await response.json().catch(() => ({}));
     const emailDelivery = payload?.emailDelivery === true || payload?.email === true;
     const emailPassword = payload?.emailPassword === true;
+    // Play delivers :google_identity only outside Russia (install-time split).
+    // International Play users see Google + Email only (no VK/Yandex).
+    // RU Play users (split absent) and RuStore see VK + Yandex + Email (no Google).
+    const isPlayInternational = canUseGooglePlaySignIn() && !!googleBuildConfig?.webClientId;
     const capabilities = {
-      // Native provider buttons describe SDKs compiled into this APK. They must
-      // remain visible even when discovery is stale; provider/start is the
-      // authoritative server-side readiness check after the user taps one.
-      vk: localCapabilities ? localCapabilities.vk : payload?.vk === true,
-      yandex: localCapabilities ? localCapabilities.yandex : payload?.yandex === true,
-      google: canUseGooglePlaySignIn()
+      vk: isPlayInternational ? false : (localCapabilities ? localCapabilities.vk : payload?.vk === true),
+      yandex: isPlayInternational ? false : (localCapabilities ? localCapabilities.yandex : payload?.yandex === true),
+      google: isPlayInternational
         && payload?.google === true
-        && !!googleBuildConfig?.webClientId
         && googleBuildConfig.webClientId === payload?.googleWebClientId,
       email: emailDelivery,
       emailPassword,

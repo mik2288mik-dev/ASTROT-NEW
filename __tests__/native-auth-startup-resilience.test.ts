@@ -32,6 +32,7 @@ jest.mock('../services/nativeIdentityAuthBridge', () => ({
 import {
   authenticateWithProvider,
   getAccountAuthCapabilities,
+  getInstalledPlayRegionMode,
   getLocalAccountAuthCapabilities,
 } from '../services/accountAuthService';
 
@@ -129,11 +130,13 @@ describe('native auth startup resilience', () => {
     expect(getLocalAccountAuthCapabilities()?.google).toBe(false);
     mockGoogleConfiguration.mockResolvedValue({ webClientId });
     mockApiFetch.mockResolvedValueOnce(availability());
-    await expect(getAccountAuthCapabilities()).resolves.toMatchObject({ google: true });
+    await expect(getInstalledPlayRegionMode()).resolves.toBe('international');
+    await expect(getAccountAuthCapabilities()).resolves.toMatchObject({ google: true, vk: false, yandex: false });
     expect(mockApiFetch.mock.calls[0][0]).toContain('&nativeGoogle=available');
     mockGoogleConfiguration.mockResolvedValue({});
     mockApiFetch.mockResolvedValueOnce(availability());
-    await expect(getAccountAuthCapabilities()).resolves.toMatchObject({ google: false });
+    await expect(getInstalledPlayRegionMode()).resolves.toBe('ru');
+    await expect(getAccountAuthCapabilities()).resolves.toMatchObject({ google: false, vk: true, yandex: true });
     expect(mockApiFetch.mock.calls[1][0]).not.toContain('nativeGoogle=');
     await expect(authenticateWithProvider('google')).rejects.toThrow('AUTH_PROVIDER_NOT_AVAILABLE_IN_CHANNEL');
     expect(mockNativeSignIn).not.toHaveBeenCalled();

@@ -88,7 +88,7 @@ describe('Android account authentication UI', () => {
     expect(gate).toContain('capabilitiesLoadFailed');
     expect(gate).toContain('Повторить');
     expect(service).toContain("usesNativeAndroidProviderAuth() ? 'native' : 'browser'");
-    expect(service).toContain('`/api/auth/capabilities?runtime=${runtime}&channel=${channel}`');
+    expect(service).toContain('`/api/auth/capabilities?runtime=${runtime}&channel=${channel}${featureQuery}`');
     expect(service).toContain('usesNativeAndroidProviderAuth()');
     expect(service).toContain("body: JSON.stringify({ purpose, native: false })");
     expect(gate).toContain('emailPasswordReady');
@@ -135,8 +135,8 @@ describe('Android account authentication UI', () => {
 
     expect(gate).toContain('window.addEventListener(NATIVE_BACK_EVENT, onNativeBack)');
     expect(gate).toContain('window.removeEventListener(NATIVE_BACK_EVENT, onNativeBack)');
-    expect(gate).toContain("if (screen === 'register') return");
-    expect(gate).toContain("setScreen(screen === 'verify' ? 'register' : screen === 'reset' ? 'forgot' : 'register')");
+    expect(gate).toContain("if (screen === 'register' && !emailExpanded) return");
+    expect(gate).toContain("setScreen(screen === 'reset' ? 'forgot' : screen === 'forgot' ? 'login' : 'register')");
     expect(gate).toContain('if (detail) detail.handled = true');
   });
 

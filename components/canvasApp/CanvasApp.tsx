@@ -68,7 +68,7 @@ import { explainMapSelection } from '../NatalReading/mapExplanation';
 import { SIGN_NOMINATIVE_RU } from '../../lib/natalMoments';
 import { attachTranslatorRoot, initUiLanguage, setUiLanguage } from '../../lib/i18n';
 import { getAuthSessionMode, hasTelegramMiniAppContext, requiresExplicitAuthentication, resetAuthSessionMode, setAuthSessionMode } from '../../services/authSessionIntent';
-import { authenticateWithProvider, canUseGooglePlaySignIn, getAccountAuthCapabilities, clearNativeProviderCredentialState, completePasswordReset, loginWithEmailPassword, registerEmailPassword, requestPasswordReset, verifyEmailPasswordRegistration } from '../../services/accountAuthService';
+import { authenticateWithProvider, canUseGooglePlaySignIn, getAccountAuthCapabilities, getInstalledPlayRegionMode, clearNativeProviderCredentialState, completePasswordReset, loginWithEmailPassword, registerEmailPassword, requestPasswordReset, verifyEmailPasswordRegistration } from '../../services/accountAuthService';
 import type { NativeIdentityProvider } from '../../services/nativeIdentityAuthBridge';
 import { completeEntry, readableEntryError, searchBirthCities, type BirthCity } from '../../services/canvasAccess';
 import { meetsMinimumPasswordLength } from '../../lib/auth/passwordPolicy';
@@ -94,6 +94,7 @@ type CanvasInstance = {
     period?: string;
     googleSignInAvailable?: boolean;
     googleSignInBusy?: boolean;
+    playInternationalAuth?: boolean;
   };
   setState: (patch: Record<string, unknown>) => void;
   lastVals?: { bar?: { back?: boolean }; back?: () => void; pop?: { close?: () => void } };
@@ -579,6 +580,7 @@ export default function CanvasApp() {
     let handlePendingTap: (() => void) | undefined;
     let currentProfile: UserProfile | null = null;
     let googleSignInAvailable = false;
+    let playInternationalAuth = false;
     let capabilityRequest = 0;
     const storage = (kind: 'sessionStorage' | 'localStorage') => {
       try { return window[kind]; } catch { return undefined; }
@@ -621,7 +623,9 @@ export default function CanvasApp() {
     const attachCanvas = (app: CanvasInstance | null) => {
       instance.current = app;
       if (app) {
-        if (googleSignInAvailable) app.setState({ googleSignInAvailable });
+        if (googleSignInAvailable || playInternationalAuth) {
+          app.setState({ googleSignInAvailable, playInternationalAuth });
+        }
         handlePendingTap?.();
         showWelcomeOnHome(app);
       }
@@ -629,6 +633,14 @@ export default function CanvasApp() {
     const refreshGoogleSignIn = () => {
       if (!canUseGooglePlaySignIn()) return;
       const request = ++capabilityRequest;
+      void getInstalledPlayRegionMode().then((region) => {
+        if (cancelled) return;
+        const intl = region === 'international';
+        if (playInternationalAuth !== intl) {
+          playInternationalAuth = intl;
+          instance.current?.setState({ playInternationalAuth });
+        }
+      }).catch(() => undefined);
       void getAccountAuthCapabilities().then((items) => items.google).catch(() => false).then((available) => {
         if (cancelled || request !== capabilityRequest || googleSignInAvailable === available) return;
         googleSignInAvailable = available;

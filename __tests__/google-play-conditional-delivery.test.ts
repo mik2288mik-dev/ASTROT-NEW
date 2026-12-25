@@ -38,4 +38,23 @@ describe('Google Play country-conditional sign-in', () => {
     expect(web).toContain('googleIdentitySplit,');
     expect(read('android/app/build.gradle')).toContain('(marker.googleIdentitySplit == true) != (expectedChannel');
   });
+
+  it('hides VK and Yandex for international Google Play accounts and hides Google for RU accounts', () => {
+    const authService = read('services/accountAuthService.ts');
+    expect(authService).toContain('export async function getInstalledPlayRegionMode()');
+    expect(authService).toContain('vk: isPlayInternational ? false');
+    expect(authService).toContain('yandex: isPlayInternational ? false');
+
+    const logic = read('lib/canvasApp/canvasLogic.js');
+    expect(logic).toContain('showRuProviders: !s.playInternationalAuth');
+    expect(logic).toContain('showIntlProviders: !!s.playInternationalAuth');
+
+    const tpl = read('lib/canvasApp/template.json');
+    expect(tpl).toContain('{{ auth.showRuProviders }}');
+    expect(tpl).toContain('{{ auth.showIntlProviders }}');
+
+    const settings = read('views/Settings.tsx');
+    expect(settings).toContain('!authCapabilities?.google');
+    expect(settings).toContain('GoogleSignInButton');
+  });
 });

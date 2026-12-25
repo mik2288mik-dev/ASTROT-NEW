@@ -54,7 +54,7 @@ describe('Android NativeIdentityAuth bridge contract', () => {
     expect(googlePlayPolicy).toContain("buildConfigField 'boolean', 'GOOGLE_AUTH_ENABLED', includeGoogleIdentity ? 'true' : 'false'");
     expect(nativeProviders).toContain("['google', 'yandex', 'vk']");
     expect(rootGradle).toContain('vkid-sdk-android');
-    expect(rootGradle).toContain('vk-id-captcha/android');
+    expect(rootGradle).toContain('nexus-external.vkteam.ru/repository/maven/');
     expect(manifest).toContain('android.permission.ACCESS_NETWORK_STATE');
   });
 
@@ -123,8 +123,9 @@ describe('Android NativeIdentityAuth bridge contract', () => {
     expect(googleCase).not.toContain('"development".equals(BuildConfig.DISTRIBUTION_CHANNEL)');
     expect(googleCase).toContain('rejectSignIn(call, AUTH_CONFIGURATION)');
     expect(proguard).not.toContain('-keep class ru.tvoygoroskop.app.auth.GoogleIdentityAuthHandler');
-    expect(read('android/google_identity/proguard-rules.pro')).toContain('-keep class ru.tvoygoroskop.app.auth.GoogleIdentityAuthHandler');
-    expect(proguard).toContain('public <init>(...);');
+    const googleProguard = read('android/google_identity/proguard-rules.pro');
+    expect(googleProguard).toContain('-keep class ru.tvoygoroskop.app.auth.GoogleIdentityAuthHandler');
+    expect(googleProguard).toContain('public <init>();');
   });
 
   it('keeps Google implementation classes outside the common and RuStore source sets', () => {
@@ -139,7 +140,8 @@ describe('Android NativeIdentityAuth bridge contract', () => {
 
     expect(fs.existsSync(commonDelegatePath)).toBe(false);
     expect(appGradle).not.toContain('developmentImplementation');
-    expect(appGradle).toContain("googlePlayImplementation 'androidx.credentials:credentials:1.6.0'");
+    expect(appGradle).not.toContain('androidx.credentials:credentials');
+    expect(read('android/google_identity/build.gradle')).toContain("implementation 'androidx.credentials:credentials:1.6.0'");
     expect(appGradle).not.toContain("development.java.srcDir 'src/googleAuth/java'");
     expect(appGradle).toContain("if (includeGoogleIdentity) dynamicFeatures += [':google_identity']");
     expect(appGradle).not.toContain("googlePlay.java.srcDir 'src/googleAuth/java'");
@@ -155,7 +157,7 @@ describe('Android NativeIdentityAuth bridge contract', () => {
     const googlePlayStart = releaseHelper.indexOf("if (target === 'google-play-aab' || target === 'google-play-conditional-aab')", targetStart);
     const rustoreTaskStart = releaseHelper.indexOf('const task = rustoreTasks[target]', googlePlayStart);
     const sharedAndroidLoad = releaseHelper.indexOf(
-      'loadEnvFiles(sharedAndroidAuthEnvNames)',
+      'loadEnvFiles([...sharedAndroidAuthEnvNames',
       rustoreTaskStart,
     );
 
