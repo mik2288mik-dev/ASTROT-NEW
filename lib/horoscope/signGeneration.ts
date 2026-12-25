@@ -1,4 +1,5 @@
-import type { Language, SignHoroscopePeriod, SignHoroscopeReadingV2 } from '../../types';
+import type { SignHoroscopePeriod, SignHoroscopeReadingV2 } from '../../types';
+import { normalizeRequestLanguage, type RequestLanguage } from '../requestLanguage';
 import { createOpenAILunaStructuredResponse, type StrictJsonSchema } from '../openaiResponses';
 import { withoutLongDash } from '../voice/punctuation';
 import { normalizeZodiacKey, type ZodiacKey } from '../zodiacKeys';
@@ -47,22 +48,40 @@ export type SignHoroscopeBatchGenerationResult = {
   failures: SignHoroscopeBatchFailure[];
 };
 
-const PERIOD_INSTRUCTIONS: Record<SignHoroscopePeriod, { ru: string; en: string }> = {
+const PERIOD_INSTRUCTIONS: Record<SignHoroscopePeriod, Record<RequestLanguage, string>> = {
   day: {
     ru: 'Напиши живой прогноз на этот день на «ты»: точный заголовок (3-5 слов, без общих клише) и 2 цельных абзаца через перенос строки (вместе 380-560 знаков). 1-й абзац: реальное настроение дня для этого знака и сфера, которая выходит на первый план (разговоры, близкие, работа, деньги или личный темп). 2-й абзац: один конкретный, сразу применимый шаг дня и момент, где лучше не спешить.',
     en: 'Write a vivid, grounded daily forecast: a sharp headline (3-5 words, no generic cliches) and 2 cohesive paragraphs (380-560 chars total). Paragraph 1: the real mood and main life focus of this day for the sign. Paragraph 2: one concrete, immediately usable move and where not to rush.',
+    es: 'Escribe un pronóstico diario vivo y cercano en español tuteando al lector: un titular preciso (3-5 palabras, sin clichés genéricos) y 2 párrafos claros separados por salto de línea (380-560 caracteres en total). Párrafo 1: el ánimo real del día para este signo y el área que toma protagonismo (charlas, gente cercana, trabajo, dinero o ritmo personal). Párrafo 2: un paso concreto y útil para hoy y un punto donde conviene no correr.',
   },
   week: {
     ru: 'Напиши живой прогноз на эту неделю на «ты»: выразительный заголовок (3-5 слов) и 2-3 абзаца через перенос строки (вместе 580-820 знаков). Покажи реальный ритм недели (когда проще договариваться и действовать, а когда лучше сбавить темп), что главное в отношениях и делах/деньгах, и куда не стоит тратить нервы.',
     en: 'Write a vivid, grounded weekly forecast: a sharp headline (3-5 words) and 2-3 cohesive paragraphs (580-820 chars total). Show the real rhythm of the week (when momentum builds vs when to ease off), what matters most in relationships and work/money, and what not to waste energy on.',
+    es: 'Escribe un pronóstico semanal vivo y claro en español tuteando al lector: un titular expresivo (3-5 palabras) y 2-3 párrafos separados por salto de línea (580-820 caracteres en total). Muestra el ritmo real de la semana (cuándo fluyen mejor los acuerdos y cuándo bajar revoluciones), lo esencial en relaciones y trabajo/dinero, y en qué no gastar energías.',
   },
   month: {
     ru: 'Напиши содержательный прогноз на этот месяц на «ты»: сильный заголовок (3-5 слов) и 3 абзаца через перенос строки (вместе 720-980 знаков). 1-й абзац: главный сюжет и поворот месяца для знака. 2-й абзац: любовь, близкие, работа и деньги - где открываются двери, а где лучше не давить. 3-й абзац: простой и ясный ориентир, чтобы пройти месяц спокойно и в удовольствие.',
     en: 'Write a rich, grounded monthly forecast: a strong headline (3-5 words) and 3 cohesive paragraphs (720-980 chars total). Paragraph 1: the main story and shift of the month for the sign. Paragraph 2: love, close people, work, and money. Paragraph 3: a clear grounded compass for the month.',
+    es: 'Escribe un pronóstico mensual completo y cercano en español tuteando al lector: un titular sólido (3-5 palabras) y 3 párrafos separados por salto de línea (720-980 caracteres en total). Párrafo 1: el hilo principal y el giro del mes para el signo. Párrafo 2: amor, cercanía, trabajo y dinero - dónde se abren puertas y dónde no conviene presionar. Párrafo 3: una orientación clara para vivir el mes con calma y disfrute.',
   },
 };
 
-function promptSystem(language: Language): string {
+function promptSystem(language: RequestLanguage): string {
+  if (language === 'es') {
+    return `Eres la voz editorial de NEBO, una aplicación de astrología cálida, clara y humana. Escribe un pronóstico vivo y preciso en español para cada signo del zodiaco solicitado y el período indicado usando el cálculo real de Swiss Ephemeris entregado.
+
+CÓMO USAR EL CÁLCULO (capa interna):
+- Para cada signo, observa sus regentes (rulers), solarHousePlacements (áreas activadas: 1 ritmo personal, 2 dinero y compras, 3 charlas y trámites, 4 hogar y familia, 5 amor y disfrute, 6 trabajo diario y cuerpo, 7 pareja y acuerdos, 8 dinero compartido y cambios, 9 viajes y planes grandes, 10 carrera y resultados, 11 amistades e ideas, 12 descanso y calma), los aspectos más exactos, planetas retrógrados y eventos.
+- Traduce esos movimientos reales del cielo a situaciones humanas reconocibles. NUNCA nombres planetas, signos, casas, tránsitos, aspectos, orbes ni términos astrológicos en el texto visible.
+
+REGLAS DE VOZ NEBO:
+- Habla directo de "tú", como un amigo atento y agudo. Sin prosa rígida, sin palabras de coaching ("recurso interior", "potencial", "consciencia", "punto de crecimiento", "sostén interno") y sin clichés místicos ("Universo", "vibraciones", "energías cósmicas", "señales kármicas").
+- Mantén una redacción neutra en género porque el horóscopo del signo lo leen personas de cualquier género.
+- Nunca inventes biografía privada, diagnósticos, indicaciones médicas o financieras ni promesas garantizadas.
+- Sin rayas largas (usa solo coma, dos puntos, punto o guion corto -), sin emojis y sin listas con viñetas. Separa párrafos con \\n\\n.
+- Si se solicitan varios signos en una misma respuesta, cada signo debe tener titular, inicio, enfoque y consejo distintos.
+Devuelve JSON estricto según el esquema con un arreglo readings que contenga sign, headline y text.`;
+  }
   return language === 'en'
     ? `You are the editorial voice of NEBO, a warm, sharp, human astrology app. Write a distinct, vivid forecast for each requested zodiac sign and period using the supplied Swiss Ephemeris calculation.
 
@@ -132,15 +151,16 @@ function buildSignBatchJsonSchema(signs: readonly ZodiacKey[]): StrictJsonSchema
 function promptUser(
   digest: SignSkyBatchDigest,
   signs: readonly ZodiacKey[],
-  language: Language,
+  language: RequestLanguage,
   repairIssues?: Record<string, string[]>,
 ): string {
+  const lang = normalizeRequestLanguage(language) ?? 'ru';
   return JSON.stringify({
     signs,
     period: digest.period,
     periodKey: digest.periodKey,
-    language: language === 'en' ? 'en' : 'ru',
-    instruction: PERIOD_INSTRUCTIONS[digest.period][language === 'en' ? 'en' : 'ru'],
+    language: lang,
+    instruction: PERIOD_INSTRUCTIONS[digest.period][lang],
     repairIssues: repairIssues || null,
     outputContract: {
       type: 'object',
@@ -203,7 +223,7 @@ function readCompleteTruncatedEntries(content: unknown): unknown[] | null {
 async function runAttempt(
   digest: SignSkyBatchDigest,
   signs: readonly ZodiacKey[],
-  language: Language,
+  language: RequestLanguage,
   runner: SignHoroscopeModelRunner,
   repairIssues?: Record<string, string[]>,
 ): Promise<SignHoroscopeBatchGenerationResult> {
@@ -240,7 +260,7 @@ async function runAttempt(
       periodKey: digest.periodKey,
       headline: isReadableSignForecastText(raw.headline)
         ? withoutLongDash(raw.headline)
-        : (language === 'en' ? 'Forecast' : 'Прогноз'),
+        : (language === 'en' ? 'Forecast' : language === 'es' ? 'Pronóstico' : 'Прогноз'),
       text: withoutLongDash(text),
     });
   }
@@ -254,7 +274,7 @@ async function runAttempt(
 export async function generateSignHoroscopeBatchWithRunner(
   digest: SignSkyBatchDigest,
   requestedSigns: readonly ZodiacKey[],
-  language: Language,
+  language: RequestLanguage,
   runner: SignHoroscopeModelRunner,
 ): Promise<SignHoroscopeBatchGenerationResult> {
   const signs = uniqueSigns(requestedSigns);
@@ -297,7 +317,7 @@ export async function generateSignHoroscopeBatchWithRunner(
 export async function generateSignHoroscopeBatch(
   digest: SignSkyBatchDigest,
   signs: readonly ZodiacKey[],
-  language: Language,
+  language: RequestLanguage,
 ): Promise<SignHoroscopeBatchGenerationResult> {
   if (!String(process.env.OPENAI_API_KEY || '').trim()) {
     throw new SignHoroscopeGenerationError(

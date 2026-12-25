@@ -175,6 +175,38 @@ export const TOPIC_TITLES_RU: Record<NatalMeaningTopic, string> = {
   rest: 'Отдых',
 };
 
+export const TOPIC_TITLES_EN: Record<NatalMeaningTopic, string> = {
+  general: 'Overview',
+  character: 'Character',
+  emotions: 'Emotions',
+  communication: 'Communication',
+  relationships: 'Relationships',
+  work: 'Work',
+  money: 'Money',
+  home: 'Home',
+  learning: 'Learning',
+  rest: 'Rest',
+};
+
+export const TOPIC_TITLES_ES: Record<NatalMeaningTopic, string> = {
+  general: 'En general',
+  character: 'Carácter',
+  emotions: 'Emociones',
+  communication: 'Comunicación',
+  relationships: 'Relaciones',
+  work: 'Trabajo',
+  money: 'Dinero',
+  home: 'Hogar',
+  learning: 'Aprendizaje',
+  rest: 'Descanso',
+};
+
+export function topicTitleForLanguage(topic: NatalMeaningTopic, language: 'ru' | 'en' | 'es' = 'ru'): string {
+  if (language === 'en') return TOPIC_TITLES_EN[topic];
+  if (language === 'es') return TOPIC_TITLES_ES[topic];
+  return TOPIC_TITLES_RU[topic];
+}
+
 export function signStyle(sign: string, language: 'ru' | 'en'): string | null {
   return (language === 'en' ? SIGN_STYLE_EN : SIGN_STYLE_RU)[sign] || null;
 }

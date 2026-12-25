@@ -3,6 +3,7 @@ import { hasActivePremium } from '../lib/accessMatrix';
 import { buildPersonalForecastBirthProfileFingerprint } from '../lib/personalForecastContract';
 import { isPersonalFutureForecast, PERSONAL_FUTURE_FORECAST_VERSION, type PersonalFutureForecast, type PersonalFutureForecastTopic, type PersonalFutureForecastPeriod } from '../lib/personalFutureForecastContract';
 import { apiFetch } from './apiClient';
+import { resolveClientLanguage } from './clientLanguage';
 import { getTelegramInitDataHeaders } from './sessionService';
 
 export type PersonalFutureForecastClientError = Error & { code?: string; status?: number; freeUsedTopic?: PersonalFutureForecastTopic };
@@ -43,7 +44,7 @@ async function request(input: Input): Promise<PersonalFutureForecast> {
 /** Server derives ownership from the session; profile is never sent as authorization. */
 export function loadPersonalFutureForecast(input: Input): Promise<PersonalFutureForecast> {
   if (!String(input.profile.id || '').trim()) return Promise.reject(responseError('APP_AUTH_REQUIRED', 401));
-  const key = [PERSONAL_FUTURE_FORECAST_VERSION, input.profile.id, input.profile.language || 'ru',
+  const key = [PERSONAL_FUTURE_FORECAST_VERSION, input.profile.id, resolveClientLanguage(input.profile.language),
     buildPersonalForecastBirthProfileFingerprint(input.profile), hasActivePremium(input.profile) ? 'premium' : 'free', input.period || 'day', input.date, input.endDate || '', input.topic].join('|');
   const current = inFlight.get(key);
   if (current) return current;

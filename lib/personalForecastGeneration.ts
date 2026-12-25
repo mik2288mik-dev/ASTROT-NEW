@@ -1,4 +1,5 @@
 import type { UserProfile } from '../types';
+import { normalizeRequestLanguage, type RequestLanguage } from './requestLanguage';
 import { createLunaStructuredResponse } from './openaiResponses';
 import { withoutLongDash } from './voice/punctuation';
 import { getPersonalForecastVoiceViolationCodes } from './appVoice';
@@ -41,7 +42,7 @@ export function getDirectHoroscopeVoiceViolationCodes(text: string): string[] {
 export interface PersonalForecastGenerationInput {
   natal: NatalChartDataV2;
   userId?: string;
-  profile: UserProfile;
+  profile: Omit<UserProfile, 'language'> & { language?: RequestLanguage };
   model: string;
   period: PersonalForecastPeriod;
   window: PersonalForecastWindow;
@@ -171,8 +172,26 @@ function readWriterFields(source: string): { fields: Record<string, unknown>; re
   return { fields: parsed as Record<string, unknown>, recovered: Boolean(fenced) };
 }
 
-function dayRetryFeedback(reason: string | undefined, language: 'ru' | 'en'): string | undefined {
+function dayRetryFeedback(reason: string | undefined, language: RequestLanguage): string | undefined {
   if (!reason?.startsWith('PERSONAL_FORECAST_GENERATION_INVALID:')) return undefined;
+  if (language === 'es') {
+    if (reason.includes(':VOICE:')) {
+      return 'El borrador anterior uso cliches prohibidos, tono de informe, coaching o misticismo. Escribe una lectura nueva en espanol natural y cotidiano.';
+    }
+    if (reason.endsWith(':REPEATED_READING')) {
+      return 'El borrador anterior repitio una lectura reciente. Elige otro enfoque respaldado por el calculo y escribe una historia y un titulo nuevos.';
+    }
+    if (reason.includes(':TONE:ASTROLOGY_JARGON')) {
+      return 'El borrador anterior mostro terminos astrologicos. Reescribelo con palabras cotidianas sin nombrar planetas, aspectos, transitos ni carta natal.';
+    }
+    if (reason.includes(':TONE:COACHING_OR_FILLER')) {
+      return 'El borrador anterior uso relleno vacio o cliches de productividad. Escribe una lectura calida, viva y concreta en lenguaje diario.';
+    }
+    if (reason.includes(':TONE:')) {
+      return 'La lectura anterior resulto tensa o repetitiva. Escribe un pronostico sereno y agradable sobre otro tema respaldado por el calculo.';
+    }
+    return 'El borrador anterior no paso la validacion. Escribe una lectura nueva, coherente y fiel al calculo entregado.';
+  }
   if (reason.includes(':VOICE:')) {
     return language === 'ru'
       ? 'Предыдущий текст отклонён из-за запрещённого штампа, канцелярита, коучинга или мистики. Напиши новый текст обычным разговорным языком.'
@@ -356,7 +375,20 @@ function signOfLon(lon?: number): string {
   return keys[Math.floor((((Number(lon) % 360) + 360) % 360) / 30)] || '';
 }
 
-function buildCompactReader(natal: NatalChartDataV2, profile: UserProfile) {
+const SIGN_NAME_ES: Record<string, string> = {
+  Aries: 'Aries', Taurus: 'Tauro', Gemini: 'Géminis', Cancer: 'Cáncer',
+  Leo: 'Leo', Virgo: 'Virgo', Libra: 'Libra', Scorpio: 'Escorpio',
+  Sagittarius: 'Sagitario', Capricorn: 'Capricornio', Aquarius: 'Acuario', Pisces: 'Piscis',
+};
+
+function signLabelFor(sign: string, language: RequestLanguage): string {
+  if (!sign) return '';
+  if (language === 'ru') return SIGN_NAME_RU[sign] || sign;
+  if (language === 'es') return SIGN_NAME_ES[sign] || sign;
+  return sign;
+}
+
+function buildCompactReader(natal: NatalChartDataV2, profile: PersonalForecastGenerationInput['profile'], language: RequestLanguage) {
   const raw = getPersonalForecastRawProfile(profile);
   const pos = natal?.positions || {};
   const sunSign = pos.sun?.sign || signOfLon(pos.sun?.longitude);
@@ -368,9 +400,9 @@ function buildCompactReader(natal: NatalChartDataV2, profile: UserProfile) {
     : '';
   return {
     gender: raw.gender,
-    ...(sunSign && SIGN_NAME_RU[sunSign] ? { sun: SIGN_NAME_RU[sunSign] } : {}),
-    ...(moonSign && SIGN_NAME_RU[moonSign] ? { moon: SIGN_NAME_RU[moonSign] } : {}),
-    ...(ascSign && SIGN_NAME_RU[ascSign] ? { ascendant: SIGN_NAME_RU[ascSign] } : {}),
+    ...(sunSign ? { sun: signLabelFor(sunSign, language) } : {}),
+    ...(moonSign ? { moon: signLabelFor(moonSign, language) } : {}),
+    ...(ascSign ? { ascendant: signLabelFor(ascSign, language) } : {}),
   };
 }
 
@@ -378,7 +410,7 @@ function buildCompactReader(natal: NatalChartDataV2, profile: UserProfile) {
 export async function generatePersonalForecastPackage(
   input: PersonalForecastGenerationInput,
 ): Promise<PersonalForecastPackage> {
-  const language = input.profile.language || 'ru';
+  const language: RequestLanguage = normalizeRequestLanguage(input.profile.language) ?? 'ru';
   let systemPrompt: string;
   let writerInput: any;
   let schema: any;
@@ -421,7 +453,7 @@ export async function generatePersonalForecastPackage(
       body: String(r.body || '').slice(0, 600),
       ...(r.notes.length ? { used_do_dont: r.notes } : {}),
     }));
-    const reader = buildCompactReader(input.natal, input.profile);
+    const reader = buildCompactReader(input.natal, input.profile, language);
     writerInput = {
       reader,
       day_signals: daySignals,
@@ -512,7 +544,9 @@ export async function generatePersonalForecastPackage(
   const text = body || secondaryText;
   const fallbackTitles = language === 'ru'
     ? { day: 'Личный прогноз', week: 'На этой неделе', month: 'В этом месяце' }
-    : { day: 'Personal forecast', week: 'This week', month: 'This month' };
+    : language === 'es'
+      ? { day: 'Pronóstico personal', week: 'Esta semana', month: 'Este mes' }
+      : { day: 'Personal forecast', week: 'This week', month: 'This month' };
   const primaryTitle = typeof raw.title === 'string' ? withoutLongDash(raw.title).trim() : '';
   let title = primaryTitle || fallbackTitles[input.period];
   if (input.period === 'day') {
@@ -542,7 +576,11 @@ export async function generatePersonalForecastPackage(
   const result = createUnavailablePersonalForecast(input.period, input.window.periodKey,
     input.window.timezone, language, 'generating', 'DIRECT_GENERATION');
   const fingerprint = `direct:${Math.abs(stableHash(text)).toString(36)}`;
-  const teaser = language === 'ru' ? 'Разблокировать прогноз' : 'Read your horoscope';
+  const teaser = language === 'ru'
+    ? 'Разблокировать прогноз'
+    : language === 'es'
+      ? 'Ver tu pronóstico'
+      : 'Read your horoscope';
   
   const visibleText = closing ? `${text}\n\n${closing}` : text;
   

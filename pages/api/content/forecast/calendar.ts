@@ -7,6 +7,8 @@ import { buildCanvasMonthCalendar, monthDaySignature, periodDates, personalPoint
 import { buildWeekOverview, type WeekOverview } from '../../../../lib/canvasApp/weekOverview';
 import { monthCalendar, prepareWeekOverview } from '../../../../lib/periodPreparation';
 import { natalChartV2Repository } from '../../../../lib/natalChartV2Repository';
+import { db } from '../../../../lib/db';
+import { resolveRequestLanguage } from '../../../../lib/requestLanguage';
 
 function weekAccess(week: WeekOverview, premium: boolean) {
   return premium ? week : { ...week, series: week.series.slice(0, 1), highlights: [] };
@@ -24,6 +26,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const dates = periodDates(Number.isFinite(asOf) ? new Date(asOf) : undefined);
     // The local preview never reads or writes an account or calls a model.
     const userId = preview ? '' : String((await requireAppUser(req, { allowGuest: true })).userId);
+    const userProfile = preview ? null : await db.users.get(userId, { hydratePrimaryChart: false }).catch(() => null);
+    const language = resolveRequestLanguage(req, undefined, userProfile?.language);
     const premium = preview ? req.query.tier === 'plus' : (await getPremiumEntitlementState(userId)).isPremium;
     const snapshot = preview ? JSON.parse(await readFile('.next/cache/period-local.json', 'utf8')) : null;
     if (preview && period === 'snapshot') {
@@ -47,17 +51,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const natal = preview ? Object.fromEntries(['sun','moon','venus','mars','mercury','ascendant'].map((name,i) => [name, snapshot.values[i]]))
         : personalPoints((await natalChartV2Repository.getPrimary(userId))?.chart_data);
       if (!natal) throw new Error('CHART_REQUIRED');
-      if (period === 'week') return res.json({ week: weekAccess(buildWeekOverview(engine, natal, String(key)), premium) });
+      if (period === 'week') return res.json({ week: weekAccess(buildWeekOverview(engine, natal, String(key), language), premium) });
       const days = buildCanvasMonthCalendar(engine, natal, dates.month);
       const copy = preview && premium ? (req.query.review === 'editor' ? snapshot.editorCopy : snapshot.copy) : undefined;
       const valid = copy && days.every(day => copy[day.key]?.signature === monthDaySignature(day));
       return res.json({ days: premium ? days : days.map(d => ({ ...d, aspects: [] })), copy: valid ? copy : undefined, preview });
     }
     if (period === 'week') {
-      const result = await prepareWeekOverview(userId, String(key));
+      const result = await prepareWeekOverview(userId, String(key), language);
       return result.status === 'ready' ? res.json({ week: result.value }) : res.status(202).json({ pending: true });
     }
-    const result = await monthCalendar(userId, dates.month, req.method === 'POST');
+    const result = await monthCalendar(userId, dates.month, req.method === 'POST', language);
     return res.status('pending' in result && result.pending ? 202 : 200).json(result);
   } catch (error) {
     if ((error as Error).message === 'CHART_REQUIRED') return res.status(409).json({ code: 'CHART_REQUIRED' });

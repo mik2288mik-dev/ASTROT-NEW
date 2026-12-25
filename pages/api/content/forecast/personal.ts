@@ -35,6 +35,7 @@ import { startServerOperationalDiagnostic } from '../../../../lib/serverOperatio
 import { AdminAuthError, handleAdminError } from '../../../../lib/adminAuth';
 import { rememberNativeSignReader } from '../../../../lib/horoscope/signClientCompatibility';
 import { hasWeekGift } from '../../../../lib/forecastGifts';
+import { resolveRequestLanguage } from '../../../../lib/requestLanguage';
 
 export const config = { maxDuration: 180 };
 
@@ -135,11 +136,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     db.users.get(userId, { hydratePrimaryChart: false }),
     birthProfileRepository.get(userId),
   ]);
-  const profile = buildPersonalForecastPrewarmProfile(userId, user, birthSettings);
-  if (!profile) {
+  const baseProfile = buildPersonalForecastPrewarmProfile(userId, user, birthSettings);
+  if (!baseProfile) {
     diagnostic.log('profile', 'error', { httpStatus: 409, errorCode: 'PERSONAL_FORECAST_PROFILE_REQUIRED' });
     return res.status(409).json({ error: 'Birth profile required', code: 'PERSONAL_FORECAST_PROFILE_REQUIRED' });
   }
+  const requestLanguage = resolveRequestLanguage(req, undefined, baseProfile.language);
+  const profile = { ...baseProfile, language: requestLanguage };
   const period = readPeriod(req);
   if (!period) {
     diagnostic.log('validation', 'error', { httpStatus: 400, errorCode: 'PERSONAL_FORECAST_PERIOD_INVALID' });

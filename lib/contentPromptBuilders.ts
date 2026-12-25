@@ -1,7 +1,8 @@
 import { getContentPolicy, type GeneratedContentType } from './contentMatrix';
 import { getNeboCoreVoice } from './voice/core';
+import { normalizeRequestLanguage, type RequestLanguage } from './requestLanguage';
 
-export type AppPromptLanguage = 'ru' | 'en';
+export type AppPromptLanguage = RequestLanguage;
 export type AppContentPrompt = {
   system: string;
   user: string;
@@ -29,8 +30,8 @@ function buildPrompt(
   extra = '',
 ): AppContentPrompt {
   const policy = getContentPolicy(type);
-  const lang: AppPromptLanguage = input.language === 'en' ? 'en' : 'ru';
-  const language = lang === 'en' ? 'English' : 'Russian';
+  const lang: AppPromptLanguage = normalizeRequestLanguage(input.language) ?? 'ru';
+  const language = lang === 'en' ? 'English' : lang === 'es' ? 'Spanish' : 'Russian';
   return {
     promptVersion: policy.promptVersion,
     responseFormat: 'json_object',

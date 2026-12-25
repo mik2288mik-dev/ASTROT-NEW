@@ -1,4 +1,5 @@
 import type { CompatibilityEvidence, SynastryResult } from '../../types';
+import type { RequestLanguage } from '../requestLanguage';
 import type { CalculatedCompatibility } from './compatibilityEngine';
 import type { CompatibilityQuestionId } from './compatibilityQuestions';
 
@@ -19,7 +20,7 @@ export type CompatibilityNarrativeInput = {
   partnerName: string;
   subjectGender?: 'male' | 'female' | 'unspecified';
   partnerGender?: 'male' | 'female' | 'unspecified';
-  language: 'ru' | 'en';
+  language: RequestLanguage;
 };
 
 export class CompatibilityNarrativeError extends Error {

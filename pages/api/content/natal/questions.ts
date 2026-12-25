@@ -31,6 +31,7 @@ import {
 } from '../../../../lib/contentGenerationLock';
 import { diagnosticErrorCode } from '../../../../lib/diagnosticTrace';
 import { startServerOperationalDiagnostic } from '../../../../lib/serverOperationalDiagnostics';
+import { resolveRequestLanguage } from '../../../../lib/requestLanguage';
 
 export const config = { maxDuration: 90 };
 
@@ -77,7 +78,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   const { userId, ctx } = ready;
   diagnostic.setUser(userId);
-  const language = ctx.profile.language === 'en' ? 'en' : 'ru';
+  const language = resolveRequestLanguage(req, req.body?.language ?? req.body?.lang, ctx.language ?? ctx.profile.language);
   diagnostic.log('context', 'ok', { source: 'owned_selected_chart' });
   const entitlement = await getPremiumEntitlementState(userId);
   // Bought question packs work without Plus; each answer spends one.
@@ -110,7 +111,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       code: 'NATAL_QUESTION_SELF_CHART_REQUIRED',
       message: language === 'ru'
         ? '«Спросить о себе» работает только с твоей основной натальной картой.'
-        : 'Ask about yourself works only with your own primary natal chart.',
+        : language === 'es'
+          ? 'Las preguntas personales solo funcionan con tu carta natal principal.'
+          : 'Ask about yourself works only with your own primary natal chart.',
     });
   }
 
@@ -152,7 +155,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       error: 'Question rejected',
       message: language === 'ru'
         ? 'Здесь ИИ отвечает только на конкретные вопросы о тебе, которые можно разобрать по сохранённой натальной карте.'
-        : 'Here AI answers only specific questions about you that can be interpreted from your saved natal chart.',
+        : language === 'es'
+          ? 'Aquí la IA responde solo preguntas concretas sobre ti que puedan analizarse con tu carta natal guardada.'
+          : 'Here AI answers only specific questions about you that can be interpreted from your saved natal chart.',
       code: 'NATAL_QUESTION_REJECTED',
       moderation,
     });
@@ -190,6 +195,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const answer = await generateNatalQuestionAnswer({
           chartId,
           profile: ctx.profile,
+          language,
           chartData: ctx.chartData!,
           history: currentHistory,
           question,
@@ -260,7 +266,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       error: 'Question answer unavailable',
       message: language === 'ru'
         ? 'Не удалось подготовить ответ по карте. Попробуй отправить вопрос ещё раз.'
-        : 'Unable to prepare an answer from the chart. Please submit the question again.',
+        : language === 'es'
+          ? 'No se pudo preparar la respuesta con tu carta. Inténtalo de nuevo.'
+          : 'Unable to prepare an answer from the chart. Please submit the question again.',
       code: 'NATAL_QUESTION_GENERATION_FAILED',
     });
   }

@@ -5,6 +5,7 @@ import type { RelationshipContext } from './relationshipContext';
 import { ALL_COMPATIBILITY_QUESTION_IDS } from './compatibilityQuestions';
 import { getCompatibilitySystemPrompt } from '../voice/contracts/compatibility';
 import { hasCoreVoiceViolation } from '../voice/validators';
+import type { RequestLanguage } from '../requestLanguage';
 
 export const COMPATIBILITY_STORY_SCHEMA: StrictJsonSchema = {
   type: 'object',
@@ -46,7 +47,7 @@ export function answerableCompatibilityQuestions(calculated: CalculatedCompatibi
 }
 
 export function buildCompatibilityStoryPrompt(input: {
-  language: 'ru' | 'en';
+  language: RequestLanguage;
   calculated: CalculatedCompatibility;
   subject: WriterPerson;
   partner: WriterPerson;
@@ -58,7 +59,9 @@ export function buildCompatibilityStoryPrompt(input: {
   const questions = answerableCompatibilityQuestions(input.calculated);
   const readerRules = input.language === 'ru'
     ? 'Пиши по-русски и обращайся к первому человеку на «ты». При unspecified пиши нейтрально: не приписывай человеку мужской или женский род. Пол меняет обращение, но не назначает характер.'
-    : 'Write natural, direct English and address the first person as “you”. When gender is unspecified, use neutral wording and do not infer a gender. Gender changes grammar only, not personality.';
+    : input.language === 'es'
+      ? 'Escribe en español natural y directo tuteando a la primera persona. Cuando gender sea unspecified, usa redacción neutra sin adivinar el género. El género solo ajusta la gramática, no asigna carácter.'
+      : 'Write natural, direct English and address the first person as "you". When gender is unspecified, use neutral wording and do not infer a gender. Gender changes grammar only, not personality.';
   const system = `${getCompatibilitySystemPrompt(input.language)}
 
 ${RELATIONSHIP_BRIEFS[input.calculated.relationshipContext]}

@@ -3,6 +3,7 @@ export const CORE_VOICE_MYSTICISM_PATTERNS: readonly RegExp[] = [
   /(?:^|[^\p{L}])карм(?:а|ы|е|у|ой|ою|ическ\p{L}*)(?!\p{L})|чакр|астрал|эзотери|вселенн|мироздан|вибрац|сакральн|магич|предначертан|высшие\s+силы|тонкие\s+матери|духовн[а-яё]*\s+пут/iu,
   /(?:^|[^\p{L}])(?:космос\p{L}*|аур\p{L}*|судьб\p{L}*|знак\p{L}*\s+свыше)(?!\p{L})/iu,
   /\b(?:karma|chakra|astral|esoteric|universe|cosmos|vibration|sacred|magic|predestined|higher\s+powers|spiritual\s+path|aura|fate|sign\s+from\s+above)\b/iu,
+  /\b(?:k[aá]rmic\w*|chacra|esot[eé]ric\w*|universo|vibracion\w*|sagrad\w*|predestinad\w*|fuerzas\s+superiores|camino\s+espiritual|se[nñ]al\s+del\s+destino)\b/iu,
 ];
 
 export const CORE_VOICE_CLICHE_PATTERNS: readonly RegExp[] = [
@@ -23,6 +24,7 @@ export const CORE_VOICE_CLICHE_PATTERNS: readonly RegExp[] = [
   /период\s+выводит\s+на\s+первый\s+план|главный\s+вызов\s+(?:дня|недели|месяца)|точка\s+опоры|внешняя\s+реализац|проверка\s+фактов|сохраняй\s+гибкость/iu,
   /\b(?:slow\s+down|do\s+not\s+rush|listen\s+to\s+yourself|allow\s+yourself|let\s+go\s+of\s+control|be\s+present|protect\s+your\s+energy|trust\s+the\s+flow|keep\s+your\s+balance|unlock\s+your\s+potential|reach\s+the\s+next\s+level|everything\s+will\s+become\s+clear)\b/iu,
   /\b(?:energy\s+of\s+the\s+day|active\s+theme|inner\s+pattern|recurring\s+patterns|the\s+chart\s+has\s+come\s+together|this\s+is\s+so\s+you|day\s+asks|inner\s+precision|outside\s+noise|choose\s+from\s+clarity)\b/iu,
+  /\b(?:energ[ií]a\s+del\s+d[ií]a|punto\s+de\s+crecimiento|desbloquea\s+tu\s+potencial|fluye\s+con\s+el\s+universo|suelta\s+el\s+control|mant[eé]n\s+el\s+equilibrio|escucha\s+tu\s+interior|protege\s+tu\s+energ[ií]a|todo\s+caer[aá]\s+en\s+su\s+lugar)\b/iu,
 ];
 
 export function hasCoreVoiceMysticism(text: string): boolean {

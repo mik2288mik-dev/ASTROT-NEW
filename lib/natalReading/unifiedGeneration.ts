@@ -4,6 +4,7 @@ import { getNatalStorySystemPrompt } from '../voice/contracts/natal';
 import { hasCoreVoiceViolation } from '../voice/validators';
 import { natalPlainLanguageError } from '../natalInterpretation/plainLanguage';
 import { createLunaStructuredResponse, type StrictJsonSchema } from '../openaiResponses';
+import { normalizeRequestLanguage, type RequestLanguage } from '../requestLanguage';
 import {
   NATAL_UNIFIED_READING_CONTRACT_VERSION,
   NATAL_COPY_REVISION,
@@ -152,7 +153,7 @@ function promptPlan(
   interpretation: NatalInterpretation,
   plan: NatalUnifiedWriterPlan,
   tier: NatalUnifiedReadingTier,
-  language: 'ru' | 'en',
+  language: RequestLanguage,
   errors: readonly string[] = [],
   current?: RawPayload,
 ): string {
@@ -248,8 +249,24 @@ STRICT RULES:
 - Keep id unchanged. In meaning_ids cite only the supplied IDs actually used. Every claim needs an approved basis.
 - Write substantive, well-developed paragraphs (typically 3-5 connected sentences, around 65-135 words when the approved material supports it) instead of compressed two-sentence summaries. Stay within 220 words per paragraph and never invent facts or filler.
 - Return JSON only.`;
+  const finalRules = language === 'es'
+    ? `TAREA:
+Reescribe los significados aprobados en español cercano, claro y cotidiano al estilo NEBO, tuteando al lector.
 
-  return `${rules}
+REGLAS ESTRICTAS:
+- Eres solo editor. allowed_meanings ya contienen toda la interpretación permitida. No añadas significados nuevos.
+- No inventes rasgos de carácter, causas, biografía, pasado, relaciones, miedos, traumas, diagnósticos, profesión, ingresos ni pensamientos de otras personas.
+- Usa lenguaje cotidiano. Nada de jerga terapéutica, coaching ni relleno abstracto.
+- No uses lenguaje de informe ("este tema", "esto se manifiesta", "dinámica", "esfera", "función", "la carta muestra").
+- No des consejos ni instrucciones ("debes", "necesitas", "intenta", "recuerda", "asegúrate de"): describe cómo suelen darse las cosas, no qué hacer.
+- Sin términos astrológicos visibles en el texto principal (sin planetas, signos, casas, aspectos, grados, orbes ni retrogradación).
+- Nunca uses raya larga; usa solo coma, dos puntos, punto o guion corto (-).
+- Conserva intactos los títulos de temas y los id. En meaning_ids cita solo los IDs usados de allowed_meanings.
+- Escribe párrafos sustanciosos (3-5 frases conectadas, unas 65-135 palabras cuando el material lo respalde), máximo 220 palabras por párrafo.
+- Devuelve solo JSON.`
+    : rules;
+
+  return `${finalRules}
 
 INPUT:
 ${JSON.stringify(payload, null, 2)}${errors.length ? `
@@ -418,7 +435,7 @@ export function materializeNatalUnifiedReading(input: {
 async function validateSemanticFidelity(
   reading: NatalUnifiedReading,
   interpretation: NatalInterpretation,
-  language: 'ru' | 'en',
+  language: RequestLanguage,
 ): Promise<string[]> {
   const byId = meaningMap(interpretation);
   const candidates = [
@@ -546,12 +563,12 @@ function mergeRepairs(raw: RawPayload, replacement: RawPayload): RawPayload {
 
 export async function generateNatalUnifiedReading(input: {
   chart: NatalChartDataV2;
-  language?: 'ru' | 'en';
+  language?: RequestLanguage;
   tier: NatalUnifiedReadingTier;
   progress?: NatalWriterProgress;
   onProgress?: (progress: NatalWriterProgress) => Promise<void>;
 }): Promise<NatalUnifiedReading> {
-  const language = input.language === 'en' ? 'en' : 'ru';
+  const language: RequestLanguage = normalizeRequestLanguage(input.language) ?? 'ru';
   const interpretation = buildNatalInterpretation(input.chart, language);
   const plan = buildNatalUnifiedWriterPlan(interpretation, input.tier);
   const progress: NatalWriterProgress = { ...input.progress, repairs: input.progress?.repairs || 0 };

@@ -94,7 +94,7 @@ type Variant = (group: string, dayKey: string) => number;
 type Candidate = { kind: NativeNotificationKind; copy: PushCopy; minute: number; lastVisitDay?: string };
 
 export function planNativeNotifications(input: {
-  accountId: string; language: 'ru' | 'en'; isSetup: boolean; settings: NativeNotificationSettings;
+  accountId: string; language: 'ru' | 'en' | 'es'; isSetup: boolean; settings: NativeNotificationSettings;
   readDate?: string; lastVisitDay?: string; now?: Date; profile?: NativeNotificationProfile; skyEvents?: NativeSkyEvent[];
   moodWeek?: NativeMoodWeek | null; forecasts?: NativeDailyCopy[]; storyRelease?: NativeStoryRelease; variant?: Variant;
 }): NativeNotificationPlan[] {
@@ -180,7 +180,7 @@ function moodWeekTime(week: NativeMoodWeek | null | undefined, dayKey: string): 
 }
 
 export function makeNativeReadyNotification(input: {
-  accountId: string; language: 'ru' | 'en'; route: 'today' | 'natal' | 'answer';
+  accountId: string; language: 'ru' | 'en' | 'es'; route: 'today' | 'natal' | 'answer';
   settings: NativeNotificationSettings; copy?: PushCopy; now?: Date;
 }): NativeNotificationPlan | null {
   const now = input.now || new Date();

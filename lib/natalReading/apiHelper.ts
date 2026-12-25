@@ -22,10 +22,16 @@ import {
   persistNatalReadingHistory,
   type NatalHistoryGeneration,
 } from '../astrologyHistoryPersistence';
+import {
+  normalizeRequestLanguage,
+  resolveRequestLanguage,
+  type RequestLanguage,
+} from '../requestLanguage';
 
 export type ReadingContext = {
   user: any;
   profile: UserProfile;
+  language?: RequestLanguage;
   chartId: number | null;
   chartData: NatalChartData | null;
   chartInputHash?: string | null;
@@ -109,6 +115,7 @@ export async function resolveReadingContext(
   return {
     user,
     profile: toProfile(user, chartProfile, isOwnSelf),
+    language: normalizeRequestLanguage(chartProfile?.language ?? user.language) ?? 'ru',
     chartId: resolvedChart?.id ?? null,
     chartData: (resolvedChart?.chart_data || null) as NatalChartData | null,
     chartInputHash: resolvedChart?.input_hash || null,
@@ -420,6 +427,12 @@ export async function ensureValidContext(
     });
     return null;
   }
+  const requestLanguage = resolveRequestLanguage(
+    req,
+    req.method === 'POST' ? (req.body?.language ?? req.body?.lang ?? req.body?.profile?.language) : undefined,
+    ctx.language ?? ctx.profile.language,
+  );
+  ctx.language = requestLanguage;
   options.onChartResolved?.({
     userId,
     chartId: ctx.chartId,

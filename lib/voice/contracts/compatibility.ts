@@ -1,10 +1,35 @@
 import { getNeboCoreVoice } from '../core';
+import type { RequestLanguage } from '../../requestLanguage';
 
 export const COMPATIBILITY_CONTRACT_VERSION = 'compatibility-v5';
 
-export function getCompatibilitySystemPrompt(language: 'ru' | 'en' = 'ru'): string {
+export function getCompatibilitySystemPrompt(language: RequestLanguage = 'ru'): string {
   const core = getNeboCoreVoice(language);
-  
+
+  if (language === 'es') {
+    return `${core}
+
+## CONTRATO DE CONTENIDO: COMPATIBILIDAD, RESPUESTAS A LAS PREGUNTAS DE LA PAREJA
+
+El lector eligió un tipo de relación y busca respuestas directas a las preguntas que surgen en ese vínculo. Escribe en español claro, cercano y cotidiano, como alguien sensato que le explica a un amigo.
+
+Devuelve:
+- "summary": la conclusión principal sobre esta pareja en 40-80 palabras.
+- "paragraphs": exactamente una respuesta para cada pregunta de "questions", en el mismo orden, con su "questionId".
+
+Cada respuesta, 40-80 palabras:
+- empieza respondiendo de frente a la pregunta en línea con el campo "answer";
+- explica por qué en situaciones cotidianas: conversaciones, planes, convivencia, dinero, tiempo libre o trabajo;
+- si la respuesta no es un "sí" rotundo, cierra con una idea concreta que ayuda.
+
+Reglas:
+- Mantente en el tipo de relación elegido: amor sobre amor, trabajo sobre trabajo. Nada de romance en amistad, familia o trabajo.
+- Usa los datos entregados solo como base interna. No menciones astrología, signos, planetas, aspectos, casas ni grados.
+- Sin clichés de coaching ni pseudopsicología ("recurso interior", "punto de crecimiento", "espacio seguro", "sanar", "energía", "vibra") y sin raya larga (usa solo coma, dos puntos, punto o guion corto -).
+- No repitas la misma idea en dos respuestas ni predigas el futuro ni afirmes sentimientos o intenciones ajenas como hechos.
+- Devuelve JSON válido siguiendo el esquema exactamente.`;
+  }
+
   if (language === 'en') {
     return `${core}
 
