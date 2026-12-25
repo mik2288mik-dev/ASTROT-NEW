@@ -158,8 +158,8 @@ if (mobileArtifact && !['alpha', 'release'].includes(mobileProfile)) {
 if (profileArg && !mobileArtifact) {
   errors.push('--profile may only be used with --mobile-artifact');
 }
-if (mobileArtifact && channel !== 'rustore') {
-  errors.push('RuStore mobile artifact profiles require NEXT_PUBLIC_DISTRIBUTION_CHANNEL=rustore');
+if (mobileArtifact && channel !== 'rustore' && channel !== 'google_play') {
+  errors.push('Mobile artifact profiles require NEXT_PUBLIC_DISTRIBUTION_CHANNEL=rustore or google_play');
 }
 
 if (storeArtifact) {
@@ -229,6 +229,13 @@ if (storeArtifact) {
   }
   for (const name of ['VK_ANDROID_CLIENT_ID', 'VK_ID_ANDROID_CLIENT_SECRET', 'YANDEX_ANDROID_CLIENT_ID']) {
     requireValue(name, process.env[name]);
+  }
+  if (channel === 'google_play' && process.env.NEBO_PLAY_GOOGLE_IDENTITY === '1') {
+    requireValue('GOOGLE_AUTH_WEB_CLIENT_ID', process.env.GOOGLE_AUTH_WEB_CLIENT_ID);
+    const webClientId = String(process.env.GOOGLE_AUTH_WEB_CLIENT_ID || '').trim();
+    if (webClientId && !/^[\w-]+\.apps\.googleusercontent\.com$/.test(webClientId)) {
+      errors.push('GOOGLE_AUTH_WEB_CLIENT_ID must be the Web OAuth Client ID from the Google Play app’s Cloud project');
+    }
   }
 }
 

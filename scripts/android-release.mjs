@@ -288,16 +288,51 @@ if (target === 'google-play-aab' || target === 'google-play-conditional-aab') {
   process.env.NEBO_PLAY_GOOGLE_IDENTITY = conditional ? '1' : '0';
   if (conditional) loadEnvFiles(['GOOGLE_AUTH_WEB_CLIENT_ID']);
   loadEnvFiles(sharedAndroidAuthEnvNames);
+  loadSigningProperties();
+  const gpConfigPath = path.join(root, 'config', 'google-play-release.json');
+  const gpConfig = fs.existsSync(gpConfigPath)
+    ? JSON.parse(fs.readFileSync(gpConfigPath, 'utf8'))
+    : null;
+  if (gpConfig?.app && gpConfig?.release) {
+    const defaults = {
+      NEXT_PUBLIC_APP_NAME: gpConfig.app.displayName,
+      NEXT_PUBLIC_API_URL: gpConfig.app.apiOrigin,
+      NEXT_PUBLIC_DEVELOPER_NAME: gpConfig.app.developerName,
+      NEXT_PUBLIC_SUPPORT_EMAIL: gpConfig.app.supportEmail,
+      NEXT_PUBLIC_PUBLIC_BASE_URL: gpConfig.app.publicOrigin,
+      NEXT_PUBLIC_PRIVACY_POLICY_URL: gpConfig.app.privacyUrl,
+      NEXT_PUBLIC_TERMS_URL: gpConfig.app.termsUrl,
+      NEXT_PUBLIC_ACCOUNT_DELETION_URL: gpConfig.app.accountDeletionUrl,
+      NEXT_PUBLIC_LEGAL_PUBLICATION_DATE: gpConfig.app.publicationDate,
+      APP_VERSION_CODE: String(gpConfig.release.versionCode),
+      APP_VERSION_NAME: String(gpConfig.release.versionName),
+      NEXT_PUBLIC_GOOGLE_PLAY_BILLING_ENABLED: gpConfig.release.googlePlayBillingEnabled === false ? '0' : '1',
+    };
+    for (const [k, v] of Object.entries(defaults)) {
+      if (!String(process.env[k] || '').trim()) process.env[k] = String(v);
+    }
+  }
   process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL = 'google_play';
+  process.env.NEXT_PUBLIC_RUSTORE_PAYMENTS_ENABLED = '0';
   process.env.MOBILE_BUILD = '1';
   process.env.NEXT_PUBLIC_MOBILE_BUILD = '1';
   process.env.STORE_RELEASE = '1';
-  run(process.execPath, ['scripts/validate-store-release.mjs', '--release'], root, false);
+  verifySigningFile();
+  run(process.execPath, ['scripts/validate-store-release.mjs', '--mobile-artifact', '--profile=release'], root, false);
   run('npm', ['run', 'build:mobile']);
   run('npx', ['cap', 'sync', 'android']);
   run(process.platform === 'win32' ? 'gradlew.bat' : './gradlew', ['bundleGooglePlayRelease'], path.join(root, 'android'));
-  const artifact = path.join(root, 'android/app/build/outputs/bundle/googlePlayRelease/app-google-play-release.aab');
-  if (!fs.existsSync(artifact)) fail(`Expected artifact was not created: ${artifact}`);
+  const candidates = [
+    path.join(root, 'android/app/build/outputs/bundle/googlePlayRelease/app-googlePlay-release.aab'),
+    path.join(root, 'android/app/build/outputs/bundle/googlePlayRelease/app-google-play-release.aab'),
+  ];
+  const rawArtifact = candidates.find((p) => fs.existsSync(p));
+  if (!rawArtifact) fail(`Expected artifact was not created: ${candidates.join(' or ')}`);
+  const vName = String(process.env.APP_VERSION_NAME || '1.0.36').replace(/[^0-9A-Za-z.-]+/g, '-');
+  const vCode = String(process.env.APP_VERSION_CODE || '41');
+  const suffix = conditional ? 'country-aware' : 'base';
+  const artifact = path.join(path.dirname(rawArtifact), `NEBO-google-play-${suffix}-${vName}-vc${vCode}.aab`);
+  fs.copyFileSync(rawArtifact, artifact);
   console.log(`Artifact: ${artifact}`);
   console.log(`SHA-256: ${createHash('sha256').update(fs.readFileSync(artifact)).digest('hex')}`);
   process.exit(0);

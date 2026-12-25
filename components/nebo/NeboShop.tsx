@@ -3,7 +3,12 @@ import { Copy, Share2 } from 'lucide-react';
 import { CosmicSheet } from '../lumia-ui/CosmicSheet';
 import type { UserProfile } from '../../types';
 import { hasActivePremium } from '../../lib/accessMatrix';
-import { ONE_TIME_PRODUCTS, hasEsoAccess, hasSeasonAheadAccess, type OneTimeProductId } from '../../lib/oneTimeProducts';
+import { resolveDistributionChannel } from '../../lib/distributionChannel';
+import { getGooglePlayOneTimeEntry } from '../../lib/googlePlayCatalog';
+import { useUiLanguage } from '../../lib/i18n';
+import { ONE_TIME_PRODUCTS, getLocalizedOneTimeProduct, hasEsoAccess, hasSeasonAheadAccess, type OneTimeProductId } from '../../lib/oneTimeProducts';
+import { getInstalledPlayRegionMode } from '../../services/accountAuthService';
+import { loadGooglePlayOneTimeProducts } from '../../services/googlePlayBillingService';
 import {
   buyOneTimeProduct,
   canBuyOneTimeProducts,
@@ -27,8 +32,9 @@ const REDEEM_ERRORS: Record<string, string> = {
 };
 
 const BUY_ERRORS: Record<string, string> = {
-  RECOVERY_IDENTITY_REQUIRED: 'Чтобы покупка не потерялась, сначала привяжи вход через Яндекс, VK или почту в профиле.',
-  RUSTORE_ONLY: 'Покупки работают в приложении NEBO из RuStore.',
+  RECOVERY_IDENTITY_REQUIRED: 'Чтобы покупка не потерялась, сначала привяжи способ входа в профиле.',
+  RUSTORE_ONLY: 'Покупки работают в мобильном приложении NEBO.',
+  YOOKASSA_NOT_CONFIGURED: 'Оплата временно недоступна. Попробуй позже.',
 };
 
 function shareText(code: string, months: number) {
@@ -52,6 +58,10 @@ type NeboShopProps = {
 
 /** «Магазин» as on the canvas: code, Plus, esoterica, gifts, support. Prices come from the RuStore console. */
 export function NeboShop({ profile, plusContent }: NeboShopProps) {
+  const lang = useUiLanguage();
+  const isGooglePlay = resolveDistributionChannel() === 'google_play';
+  const [playIntl, setPlayIntl] = useState(false);
+  const [playPrices, setPlayPrices] = useState<Record<string, string>>({});
   const userId = profile.id ? String(profile.id) : '';
   const [purchases, reload] = usePurchases(userId || undefined);
   const [sheet, setSheet] = useState<null | 'redeem' | 'gift' | 'done'>(null);
@@ -64,6 +74,35 @@ export function NeboShop({ profile, plusContent }: NeboShopProps) {
   const canBuy = canBuyOneTimeProducts();
   const esoActive = hasEsoAccess(purchases);
   const seasonActive = hasSeasonAheadAccess(purchases);
+
+  useEffect(() => {
+    if (!isGooglePlay) return;
+    let alive = true;
+    void getInstalledPlayRegionMode().then(async (region) => {
+      if (!alive) return;
+      const intl = region === 'international';
+      setPlayIntl(intl);
+      if (!intl) return;
+      const products = await loadGooglePlayOneTimeProducts().catch(() => []);
+      if (!alive || !products.length) return;
+      const next: Record<string, string> = {};
+      for (const item of products) {
+        if (item.productId && item.formattedPrice) next[item.productId] = item.formattedPrice;
+      }
+      setPlayPrices(next);
+    }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [isGooglePlay]);
+
+  const formatPrice = (id: OneTimeProductId): string => {
+    if (playIntl) {
+      const live = playPrices[id];
+      if (live) return live;
+      const entry = getGooglePlayOneTimeEntry(id);
+      if (entry?.fallbackPriceUsd) return entry.fallbackPriceUsd;
+    }
+    return `${ONE_TIME_PRODUCTS[id].priceRub} ₽`;
+  };
 
   useEffect(() => {
     if (!userId) return;
@@ -113,7 +152,11 @@ export function NeboShop({ profile, plusContent }: NeboShopProps) {
     }
     if (result.status === 'cancelled') return;
     if (result.status === 'pending') {
-      setNote('Оплата ещё проверяется. Как только RuStore её подтвердит, покупка появится здесь сама.');
+      setNote(playIntl
+        ? 'Google Play подтверждает платёж. Покупка появится здесь автоматически.'
+        : isGooglePlay
+          ? 'Платёж подтверждается. Покупка появится здесь автоматически.'
+          : 'Оплата ещё проверяется. Как только RuStore её подтвердит, покупка появится здесь сама.');
       return;
     }
     setNote(BUY_ERRORS[result.reason] || 'Покупка сейчас недоступна. Попробуй позже.');
@@ -148,8 +191,8 @@ export function NeboShop({ profile, plusContent }: NeboShopProps) {
   );
 
   const product = (id: OneTimeProductId, priceLabel?: string) => {
-    const item = ONE_TIME_PRODUCTS[id];
-    return row(item.image, item.title, item.text, priceLabel || `${item.priceRub} ₽`, () => { void buy(id); }, busy || !canBuy);
+    const item = getLocalizedOneTimeProduct(id, lang);
+    return row(item.image, item.title, item.text, priceLabel || formatPrice(id), () => { void buy(id); }, busy || !canBuy);
   };
 
   return (
@@ -168,7 +211,7 @@ export function NeboShop({ profile, plusContent }: NeboShopProps) {
       {plusOpen && !hasActivePremium(profile) ? <div className="nebo-shop-plus">{plusContent}</div> : null}
 
       {!canBuy ? (
-        <p className="nebo-shop-note">Разовые покупки работают в приложении NEBO из RuStore. Код подарка можно ввести здесь.</p>
+        <p className="nebo-shop-note">{isGooglePlay ? 'Разовые покупки работают в приложении NEBO из Google Play. Код подарка можно ввести здесь.' : 'Разовые покупки работают в приложении NEBO из RuStore. Код подарка можно ввести здесь.'}</p>
       ) : null}
       {note ? <p className="nebo-shop-note is-alert" role="alert">{note}</p> : null}
 
