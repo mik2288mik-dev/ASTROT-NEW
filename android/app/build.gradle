@@ -212,6 +212,7 @@ dependencies {
     rustoreImplementation 'ru.rustore.sdk:pay'
     rustoreImplementation 'ru.rustore.sdk:appupdate'
     rustoreImplementation 'ru.rustore.sdk:review'
+    googlePlayImplementation 'com.android.billingclient:billing:9.2.1'
 }
 
 apply from: 'capacitor.build.gradle'

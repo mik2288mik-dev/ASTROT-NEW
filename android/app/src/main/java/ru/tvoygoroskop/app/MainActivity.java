@@ -42,6 +42,9 @@ public class MainActivity extends BridgeActivity {
         if (isRuStoreBuild()) {
             registerFlavorPlugin("ru.tvoygoroskop.app.rustore.RuStoreReviewPlugin");
         }
+        if ("google_play".equals(BuildConfig.DISTRIBUTION_CHANNEL)) {
+            registerFlavorPlugin("ru.tvoygoroskop.app.googleplay.GooglePlayBillingPlugin");
+        }
         super.onCreate(savedInstanceState);
         requestHighRefreshRate();
         NativeDiagnosticsPlugin.mark(this, "activity_onCreate_after_capacitor");
