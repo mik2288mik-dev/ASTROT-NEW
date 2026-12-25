@@ -173,21 +173,47 @@ export async function readPurchasesSnapshot(userId: string, pool: Pool = getPool
   };
 }
 
-/**
- * Checks a one-time RuStore purchase and gives what it buys, exactly once per invoice.
- * A repeated call for the same invoice (retry after a lost response) returns the same result without granting again.
- */
-export async function validateOneTimePurchase(input: {
+export type OneTimePurchaseProvider = 'rustore' | 'google_play' | 'yookassa';
+
+export class OneTimePurchaseError extends Error {
+  constructor(readonly code: string, message = code) {
+    super(message);
+    this.name = 'OneTimePurchaseError';
+  }
+}
+
+export type VerifiedOneTimePurchaseInput = {
+  provider: OneTimePurchaseProvider;
   userId: string;
-  productId: string;
+  productId: OneTimeProductId;
   invoiceId: string;
-  sandbox: boolean;
-}, pool: Pool = getPool()): Promise<{ snapshot: PurchasesSnapshot; giftCode: string | null; alreadyApplied: boolean }> {
-  if (!isOneTimeProductId(input.productId)) throw new RuStorePaymentError('RUSTORE_PRODUCT_NOT_ALLOWED');
+  purchaseId?: string | null;
+  amountKopecks?: number | null;
+  sandbox?: boolean;
+};
+
+/**
+ * Shared idempotent grant transaction for verified one-time purchases across
+ * RuStore, Google Play, and YooKassa. Guarantees each (provider, invoiceId)
+ * applies once, rejects cross-account ownership conflicts, and generates gift
+ * codes atomically inside the same transaction.
+ */
+export async function applyVerifiedOneTimePurchase(
+  input: VerifiedOneTimePurchaseInput,
+  pool: Pool = getPool(),
+): Promise<{ snapshot: PurchasesSnapshot; giftCode: string | null; alreadyApplied: boolean }> {
+  const product = ONE_TIME_PRODUCTS[input.productId];
+  if (!product) {
+    throw input.provider === 'rustore'
+      ? new RuStorePaymentError('RUSTORE_PRODUCT_NOT_ALLOWED')
+      : new OneTimePurchaseError('PRODUCT_NOT_ALLOWED');
+  }
   const invoiceId = String(input.invoiceId || '').trim();
-  const response = await fetchRuStoreInvoice(invoiceId, input.sandbox);
-  const checked = checkRuStoreInvoice(response.body, { productId: input.productId, userId: input.userId });
-  const product = ONE_TIME_PRODUCTS[checked.productId];
+  if (!invoiceId) {
+    throw input.provider === 'rustore'
+      ? new RuStorePaymentError('RUSTORE_INVOICE_ID_REQUIRED')
+      : new OneTimePurchaseError('PURCHASE_INVOICE_ID_REQUIRED');
+  }
 
   await ensureOneTimePurchasesSchema(pool);
   const client = await pool.connect();
@@ -196,16 +222,29 @@ export async function validateOneTimePurchase(input: {
   try {
     await client.query('BEGIN');
     const inserted = await client.query(
-      `INSERT INTO one_time_purchases (provider, user_id, product_id, invoice_id, purchase_id, amount_kopecks, sandbox)
-       VALUES ('rustore', $1, $2, $3, $4, $5, $6)
+      `INSERT INTO one_time_purchases (user_id, product_id, invoice_id, purchase_id, amount_kopecks, sandbox, provider)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (provider, invoice_id) DO NOTHING
        RETURNING id`,
-      [input.userId, product.id, invoiceId, checked.purchaseId, checked.amountKopecks, input.sandbox],
+      [
+        input.userId,
+        product.id,
+        invoiceId,
+        input.purchaseId ?? null,
+        input.amountKopecks ?? null,
+        input.sandbox === true,
+        input.provider,
+      ],
     );
     if (!inserted.rows[0]) {
-      const owner = await client.query('SELECT user_id FROM one_time_purchases WHERE provider = $1 AND invoice_id = $2', ['rustore', invoiceId]);
+      const owner = await client.query(
+        'SELECT user_id FROM one_time_purchases WHERE provider = $1 AND invoice_id = $2',
+        [input.provider, invoiceId],
+      );
       if (owner.rows[0] && String(owner.rows[0].user_id) !== input.userId) {
-        throw new RuStorePaymentError('RUSTORE_PURCHASE_OWNED_BY_ANOTHER_USER');
+        throw input.provider === 'rustore'
+          ? new RuStorePaymentError('RUSTORE_PURCHASE_OWNED_BY_ANOTHER_USER')
+          : new OneTimePurchaseError('PURCHASE_OWNED_BY_ANOTHER_USER');
       }
       alreadyApplied = true;
       const existingCode = await client.query('SELECT code FROM plus_gift_codes WHERE invoice_id = $1', [invoiceId]);
@@ -264,7 +303,11 @@ export async function validateOneTimePurchase(input: {
           );
           giftCode = created.rows[0]?.code ?? null;
         }
-        if (!giftCode) throw new RuStorePaymentError('GIFT_CODE_GENERATION_FAILED');
+        if (!giftCode) {
+          throw input.provider === 'rustore'
+            ? new RuStorePaymentError('GIFT_CODE_GENERATION_FAILED')
+            : new OneTimePurchaseError('GIFT_CODE_GENERATION_FAILED');
+        }
       }
     }
     await client.query('COMMIT');
@@ -275,6 +318,34 @@ export async function validateOneTimePurchase(input: {
     client.release();
   }
   return { snapshot: await readPurchasesSnapshot(input.userId, pool), giftCode, alreadyApplied };
+}
+
+/**
+ * Checks a one-time RuStore purchase and gives what it buys, exactly once per invoice.
+ * A repeated call for the same invoice (retry after a lost response) returns the same result without granting again.
+ */
+export async function validateOneTimePurchase(input: {
+  userId: string;
+  productId: string;
+  invoiceId: string;
+  sandbox: boolean;
+}, pool: Pool = getPool()): Promise<{ snapshot: PurchasesSnapshot; giftCode: string | null; alreadyApplied: boolean }> {
+  if (!isOneTimeProductId(input.productId)) throw new RuStorePaymentError('RUSTORE_PRODUCT_NOT_ALLOWED');
+  const invoiceId = String(input.invoiceId || '').trim();
+  const response = await fetchRuStoreInvoice(invoiceId, input.sandbox);
+  const checked = checkRuStoreInvoice(response.body, { productId: input.productId, userId: input.userId });
+  return applyVerifiedOneTimePurchase(
+    {
+      provider: 'rustore',
+      userId: input.userId,
+      productId: checked.productId,
+      invoiceId,
+      purchaseId: checked.purchaseId,
+      amountKopecks: checked.amountKopecks,
+      sandbox: input.sandbox,
+    },
+    pool,
+  );
 }
 
 /** Uses one bought spread. Returns false when there is none left. */
