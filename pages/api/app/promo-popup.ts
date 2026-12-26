@@ -14,6 +14,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const value = await getFlag<unknown>(APP_PROMO_POPUP_FLAG, null);
     return res.status(200).json({ popup: readAppPromoPopup(value) });
   } catch {
-    return res.status(401).json({ error: 'APP_AUTH_REQUIRED' });
+    // Unauthenticated cold starts should not emit noisy 401 errors before login.
+    return res.status(200).json({ popup: null });
   }
 }

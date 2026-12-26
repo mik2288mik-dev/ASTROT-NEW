@@ -820,8 +820,36 @@ async function traceApiRequest(path: string, init: RequestInit, execute: () => P
   if (requestId) captureAppTrace('request_started', { request_id: requestId, operation: operation! });
   try {
     const response = await execute();
-    if (requestId && generation === traceGeneration()) captureAppTrace('request_finished', { request_id: requestId, operation: operation!, duration_ms: Date.now() - started,
-      status: response.status, outcome: response.ok ? 'success' : 'http_error' }, origin);
+    if (requestId && generation === traceGeneration()) {
+      const op = operation!;
+      const opPath = op.split('?')[0];
+      const isExpectedUnauth = response.status === 401 && (
+        opPath.startsWith('/api/users/me')
+        || opPath.startsWith('/api/users/profile')
+        || opPath.startsWith('/api/app/promo-popup')
+        || opPath.startsWith('/api/app/entry-announcement')
+        || opPath.startsWith('/api/auth/')
+        || opPath.startsWith('/api/content/forecast/year')
+      );
+      const isCacheMiss = response.status === 404 && (
+        opPath.includes('/forecast/personal')
+        || opPath.includes('/content/natal/reading')
+      );
+      const outcome = response.ok
+        ? 'success'
+        : isExpectedUnauth
+          ? 'expected_unauth'
+          : isCacheMiss
+            ? 'cache_miss'
+            : 'http_error';
+      captureAppTrace('request_finished', {
+        request_id: requestId,
+        operation: op,
+        duration_ms: Date.now() - started,
+        status: response.status,
+        outcome,
+      }, origin);
+    }
     return response;
   } catch (error) {
     if (requestId && generation === traceGeneration()) captureAppTrace('request_finished', { request_id: requestId, operation: operation!, duration_ms: Date.now() - started,

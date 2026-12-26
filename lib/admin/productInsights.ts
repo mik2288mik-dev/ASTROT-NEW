@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 import { getPool } from '../db';
-import { CHECKOUT_EVENTS, PAYWALL_EVENTS, type Period } from '../productMetrics';
+import { CHECKOUT_EVENTS, INTERNAL_USER_EXCLUDE_SQL, PAYWALL_EVENTS, type MetricsFilterOptions, type Period } from '../productMetrics';
 import { STEP_LABELS, ONBOARDING_STEPS } from '../journeyTelemetry';
 import { TRACE_SCREEN_LABELS } from '../appTelemetry';
 import { operationLabel, readableLabel } from './telemetryCopy';
@@ -13,15 +13,26 @@ const n = (value: unknown) => Number(value || 0);
 
 export type FunnelStep = { key: string; label: string; hint: string; count: number; eligible?: number };
 
-/** Independent outcomes of the new-account cohort, observed only before the report closes. */
-export async function collectProductFunnel(period: Period, db: Queryable = getPool()): Promise<FunnelStep[]> {
+/** Independent outcomes of the new-account cohort (unified classic + Canvas telemetry). */
+export async function collectProductFunnel(
+  period: Period,
+  db: Queryable = getPool(),
+  options: MetricsFilterOptions = {},
+): Promise<FunnelStep[]> {
+  const userFilter = options.excludeInternal ? ` AND ${INTERNAL_USER_EXCLUDE_SQL('u')}` : '';
   const result = await db.query(
     `WITH fresh AS (
        SELECT u.id,u.created_at,(u.created_at AT TIME ZONE 'Europe/Moscow')::date AS d0
-       FROM users u WHERE u.created_at >= $1::timestamptz AND u.created_at < $2::timestamptz
+       FROM users u WHERE u.created_at >= $1::timestamptz AND u.created_at < $2::timestamptz${userFilter}
      ), ev AS (
-       SELECT e.user_id,e.event_type,e.occurred_at FROM user_app_events e JOIN fresh f ON f.id=e.user_id
+       SELECT e.user_id,e.event_type,(e.occurred_at AT TIME ZONE 'UTC') AS at FROM user_app_events e JOIN fresh f ON f.id=e.user_id
        WHERE e.occurred_at >= f.created_at AT TIME ZONE 'UTC' AND e.occurred_at < $2::timestamptz AT TIME ZONE 'UTC'
+         AND COALESCE(e.source, '') NOT IN ('rustore_callback', 'entitlement_expiry')
+     ), trace_ev AS (
+       SELECT v.user_id, e.event_type, e.payload_json->>'event_name' AS event_name, e.occurred_at AS at
+       FROM product_trace_events e JOIN product_trace_visits v ON v.id = e.visit_id JOIN fresh f ON f.id = v.user_id
+       WHERE v.metadata->>'distributionChannel' IS DISTINCT FROM 'development'
+         AND e.occurred_at >= f.created_at AND e.occurred_at < $2::timestamptz
      ), charts AS (
        SELECT DISTINCT c.user_id FROM natal_charts c JOIN fresh f ON f.id=c.user_id
        WHERE c.created_at >= f.created_at AT TIME ZONE 'UTC' AND c.created_at < $2::timestamptz AT TIME ZONE 'UTC'
@@ -33,16 +44,30 @@ export async function collectProductFunnel(period: Period, db: Queryable = getPo
        (SELECT COUNT(*) FROM fresh f WHERE EXISTS (SELECT 1 FROM charts c WHERE c.user_id=f.id)
           OR EXISTS (SELECT 1 FROM ev e WHERE e.user_id=f.id AND e.event_type IN ('birth_data_completed','natal_chart_generated')))::int AS birth_data,
        (SELECT COUNT(*) FROM charts)::int AS chart,
-       (SELECT COUNT(DISTINCT user_id) FROM ev WHERE event_type IN ('first_value_viewed','first_result_ready'))::int AS first_value,
+       (SELECT COUNT(DISTINCT uid) FROM (
+          SELECT user_id AS uid FROM ev WHERE event_type IN ('first_value_viewed','first_result_ready')
+          UNION SELECT user_id AS uid FROM charts
+          UNION SELECT user_id AS uid FROM trace_ev WHERE event_type = 'screen_view'
+       ) fv)::int AS first_value,
        (SELECT COUNT(*) FROM fresh f WHERE EXISTS (SELECT 1 FROM account_identities i WHERE i.user_id=f.id
           AND i.created_at >= f.created_at AT TIME ZONE 'UTC' AND i.created_at < $2::timestamptz AT TIME ZONE 'UTC'))::int AS registered,
        (SELECT COUNT(*) FROM following_day_closed)::int AS returned_eligible,
-       (SELECT COUNT(*) FROM following_day_closed f WHERE EXISTS (SELECT 1 FROM ev e WHERE e.user_id=f.id
-          AND ((e.occurred_at AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Moscow')::date = f.d0+1))::int AS returned,
-       (SELECT COUNT(DISTINCT user_id) FROM ev WHERE event_type = ANY($3::text[]))::int AS paywall,
-       (SELECT COUNT(DISTINCT user_id) FROM ev WHERE event_type = ANY($4::text[]))::int AS checkout,
+       (SELECT COUNT(*) FROM following_day_closed f WHERE
+          EXISTS (SELECT 1 FROM ev e WHERE e.user_id=f.id AND (e.at AT TIME ZONE 'Europe/Moscow')::date = f.d0+1)
+          OR EXISTS (SELECT 1 FROM trace_ev t WHERE t.user_id=f.id AND (t.at AT TIME ZONE 'Europe/Moscow')::date = f.d0+1))::int AS returned,
+       (SELECT COUNT(DISTINCT uid) FROM (
+          SELECT user_id AS uid FROM ev WHERE event_type = ANY($3::text[])
+          UNION SELECT user_id AS uid FROM trace_ev WHERE event_type = 'product_event' AND event_name = ANY($3::text[])
+       ) pw)::int AS paywall,
+       (SELECT COUNT(DISTINCT uid) FROM (
+          SELECT user_id AS uid FROM ev WHERE event_type = ANY($4::text[])
+          UNION SELECT user_id AS uid FROM trace_ev WHERE event_type = 'product_event' AND event_name = ANY($4::text[])
+       ) ck)::int AS checkout,
        (SELECT COUNT(DISTINCT o.user_id) FROM nebo_ops_outbox o JOIN fresh f ON f.id=o.user_id
-          WHERE o.event_type='payment_confirmed' AND COALESCE(o.payload_json->>'sandbox','false')<>'true'
+          WHERE o.event_type='payment_confirmed'
+            AND COALESCE(o.payload_json->>'provider', 'rustore') <> 'telegram_stars'
+            AND COALESCE(o.payload_json->>'productId', '') <> ''
+            AND COALESCE(o.payload_json->>'sandbox','false')<>'true'
             AND o.occurred_at >= f.created_at AND o.occurred_at < $2::timestamptz)::int AS paid`,
     [period.start.toISOString(), period.end.toISOString(), PAYWALL_EVENTS, CHECKOUT_EVENTS],
   );
@@ -185,27 +210,43 @@ export async function collectWaits(period: Period, db: Queryable = getPool()): P
   let screens: WaitRow[] = [];
   if (await tableExists(db, 'product_trace_events')) {
     const rows = (await db.query(
-      `SELECT payload_json->>'operation' AS operation, COUNT(*)::int AS count,
-              COUNT(*) FILTER (WHERE payload_json->>'outcome' IS DISTINCT FROM 'success')::int AS failed,
-              percentile_cont(0.5) WITHIN GROUP (ORDER BY (payload_json->>'duration_ms')::bigint) / 1000.0 AS median,
-              percentile_cont(0.9) WITHIN GROUP (ORDER BY (payload_json->>'duration_ms')::bigint) / 1000.0 AS p90
-       FROM product_trace_events
-       WHERE event_type = 'request_finished' AND payload_json ? 'duration_ms' AND payload_json ? 'operation'
-         AND occurred_at >= $1::timestamptz AND occurred_at < $2::timestamptz
+      `SELECT e.payload_json->>'operation' AS operation, COUNT(*)::int AS count,
+              COUNT(*) FILTER (WHERE
+                e.payload_json->>'outcome' NOT IN ('success', 'cancelled', 'aborted', 'expected_unauth', 'cache_miss')
+                AND NOT (COALESCE(NULLIF(e.payload_json->>'status',''),'0')::int = 401 AND split_part(COALESCE(e.payload_json->>'operation',''), '?', 1) ~ '^/api/(users/(me|profile)|app/(promo-popup|entry-announcement)|auth/|content/forecast/year)')
+                AND NOT (COALESCE(NULLIF(e.payload_json->>'status',''),'0')::int = 404 AND split_part(COALESCE(e.payload_json->>'operation',''), '?', 1) ~ '/(forecast/personal|content/natal/reading)')
+              )::int AS failed,
+              percentile_cont(0.5) WITHIN GROUP (ORDER BY (e.payload_json->>'duration_ms')::bigint) / 1000.0 AS median,
+              percentile_cont(0.9) WITHIN GROUP (ORDER BY (e.payload_json->>'duration_ms')::bigint) / 1000.0 AS p90
+       FROM product_trace_events e JOIN product_trace_visits v ON v.id = e.visit_id
+       WHERE e.event_type = 'request_finished' AND e.payload_json ? 'duration_ms' AND e.payload_json ? 'operation'
+         AND v.metadata->>'distributionChannel' IS DISTINCT FROM 'development'
+         AND e.occurred_at >= $1::timestamptz AND e.occurred_at < $2::timestamptz
        GROUP BY 1`, params,
     )).rows;
-    const merged = new Map<string, WaitRow>();
+    const grouped = new Map<string, { count: number; failed: number; weightedMed: number; maxP90: number }>();
     for (const row of rows) {
       const label = operationLabel(String(row.operation));
-      const current = merged.get(label);
-      // Several endpoints share one human name; keep the slowest figures.
-      merged.set(label, {
-        key: label, label, count: (current?.count || 0) + n(row.count), failed: (current?.failed || 0) + n(row.failed),
-        medianSeconds: Math.max(current?.medianSeconds || 0, Math.round(Number(row.median) * 10) / 10),
-        p90Seconds: Math.max(current?.p90Seconds || 0, Math.round(Number(row.p90) * 10) / 10),
+      const c = n(row.count);
+      const cur = grouped.get(label) || { count: 0, failed: 0, weightedMed: 0, maxP90: 0 };
+      grouped.set(label, {
+        count: cur.count + c,
+        failed: cur.failed + n(row.failed),
+        weightedMed: cur.weightedMed + Number(row.median || 0) * c,
+        maxP90: Math.max(cur.maxP90, Number(row.p90 || 0)),
       });
     }
-    screens = [...merged.values()].sort((a, b) => (b.p90Seconds || 0) - (a.p90Seconds || 0)).slice(0, 15);
+    screens = [...grouped.entries()]
+      .map(([label, g]) => ({
+        key: label,
+        label,
+        count: g.count,
+        failed: g.failed,
+        medianSeconds: g.count > 0 ? Math.round((g.weightedMed / g.count) * 10) / 10 : 0,
+        p90Seconds: Math.round(g.maxP90 * 10) / 10,
+      }))
+      .sort((a, b) => (b.p90Seconds || 0) - (a.p90Seconds || 0))
+      .slice(0, 15);
   }
   return { server, ai, screens };
 }

@@ -37,9 +37,13 @@ export async function recordTechnicalError(params: RecordTechnicalErrorParams): 
         fingerprint, endpoint, http_status, error_code, message,
         stack_trace, app_version, platform, occurrences_count, affected_users_count,
         first_seen_at, last_seen_at, sample_request_id, status
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, $9, 'new')
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, $10, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, $9, 'new')
       ON CONFLICT (fingerprint) DO UPDATE SET
         occurrences_count = app_technical_errors.occurrences_count + 1,
+        affected_users_count = CASE
+          WHEN $10 > 0 AND app_technical_errors.affected_users_count = 0 THEN 1
+          ELSE app_technical_errors.affected_users_count
+        END,
         last_seen_at = CURRENT_TIMESTAMP,
         sample_request_id = COALESCE(EXCLUDED.sample_request_id, app_technical_errors.sample_request_id),
         stack_trace = COALESCE(EXCLUDED.stack_trace, app_technical_errors.stack_trace),
@@ -57,6 +61,7 @@ export async function recordTechnicalError(params: RecordTechnicalErrorParams): 
         params.appVersion ? params.appVersion.slice(0, 32) : null,
         params.platform ? params.platform.slice(0, 32) : null,
         params.requestId || null,
+        cleanUserId ? 1 : 0,
       ]
     );
   } catch (err: any) {

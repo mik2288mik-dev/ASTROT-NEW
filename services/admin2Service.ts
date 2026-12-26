@@ -36,18 +36,27 @@ export type AdminMetrics = {
   checkoutFailedAccounts?: number; checkoutCancelledAccounts?: number;
   activation: { cohort: number; activated: number }; supportTickets: number; errors: number; sources: AdminCount[];
   totalUsers: number; premiumActive: number;
+  newWithChart?: number;
+  newNonGuest?: number;
+  appHealth?: { totalRequests: number; failedRequests: number; okRatePct: number | null };
 };
 export type AdminDayPoint = { day: string; active: number; firstLaunches: number; registrations: number; payments: number; revenueRub: number; unpricedPeriods?: number };
 export type AdminRetentionPoint = { day: number; cohort: number; returned: number };
+export type AdminCohortRetentionCell = { eligible: number; returned: number; pct: number | null };
+export type AdminCohortRetentionRow = { weekStart: string; cohortSize: number; days: Record<string, AdminCohortRetentionCell> };
 export type AdminVersionStats = { latest: string | null; versions: AdminCount[]; outdated: number; people: number };
 export type AdminHint = { tone: 'good' | 'warn' | 'bad'; title: string; text: string; section?: 'journey' | 'people' | 'money' | 'quality' };
 export type AdminOverview = {
   range: { key: AdminRangeKey; label: string; start: string; end: string };
+  filters?: { includeTests: boolean; onlyWithChart: boolean };
   previousRange?: {start:string;end:string};
   observed?: import('../lib/admin/observedVisits').ObservedVisits;
   canvasCheckout?: import('../lib/admin/observedVisits').CanvasCheckoutCoverage;
   metrics: AdminMetrics; previous: AdminMetrics; audience: { dau: number; wau: number; mau: number };
-  retention: AdminRetentionPoint[]; series: AdminDayPoint[]; versions: AdminVersionStats; hints: AdminHint[];
+  retention: AdminRetentionPoint[];
+  cohorts?: AdminCohortRetentionRow[];
+  funnel?: Array<{ key: string; label: string; hint: string; count: number; eligible?: number }>;
+  series: AdminDayPoint[]; versions: AdminVersionStats; hints: AdminHint[];
   glossary: Record<string, string>;
 };
 export type AdminWaitRow = { key: string; label: string; count: number; failed: number; medianSeconds: number | null; p90Seconds: number | null };
@@ -443,8 +452,15 @@ export function adminFetch<T = unknown>(
 export const admin2 = {
   feedViews: () => req<{ posts: Array<{postId: string; views: number; title?: string}> }>('/api/admin/feed-views'),
   clearDevAuth: admin2Auth.clearDevAuth,
-  overview: (range: AdminRangeKey, retention: number[]) => req<AdminOverview>(`/api/admin/v2/overview${query({ range, retention: retention.join(',') })}`),
-  journey: (range: AdminRangeKey) => req<AdminJourney>(`/api/admin/v2/journey${query({ range })}`),
+  overview: (range: AdminRangeKey, retention: number[], options?: { includeTests?: boolean; onlyWithChart?: boolean }) =>
+    req<AdminOverview>(`/api/admin/v2/overview${query({
+      range,
+      retention: retention.join(','),
+      includeTests: options?.includeTests ? '1' : undefined,
+      onlyWithChart: options?.onlyWithChart ? '1' : undefined,
+    })}`),
+  journey: (range: AdminRangeKey, options?: { includeTests?: boolean }) =>
+    req<AdminJourney>(`/api/admin/v2/journey${query({ range, includeTests: options?.includeTests ? '1' : undefined })}`),
   quality: () => req<AdminQuality>('/api/admin/v2/quality'),
   people: (params: { q?: string; segment?: AdminPeopleSegment; offset?: number; limit?: number } = {}) => req<AdminPeoplePage>(`/api/admin/v2/users${query(params)}`),
   person: (id: string, params: { days?: number; pii?: boolean } = {}) =>

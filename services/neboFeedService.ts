@@ -106,25 +106,46 @@ export function resolveFeedImageUrl(imageUrl: string | null): string | null {
   return apiUrl(imageUrl);
 }
 
+let cachedFeed: { days: number; posts: NeboFeedPost[]; expiresAt: number } | null = null;
+let inFlightFeed: { days: number; promise: Promise<NeboFeedPost[]> } | null = null;
+
 export async function loadNeboFeed(days = 14): Promise<NeboFeedPost[]> {
-  try {
-    const safeDays = Math.min(30, Math.max(1, Math.floor(days) || 14));
-    const url = safeDays === 14 ? '/api/app/feed' : `/api/app/feed?days=${safeDays}`;
-    const response = await apiFetch(url, {
-      method: 'GET',
-      headers: getTelegramInitDataHeaders(),
-      cache: 'no-store',
-    });
-    if (!response.ok) return [];
-    const payload = (await response.json().catch(() => null)) as {
-      posts?: unknown;
-    } | null;
-    if (!payload || !Array.isArray(payload.posts)) return [];
-    return payload.posts.filter(isValidFeedPost).map((post) => ({
-      ...post,
-      imageUrl: resolveFeedImageUrl(post.imageUrl),
-    }));
-  } catch {
-    return [];
+  const safeDays = Math.min(30, Math.max(1, Math.floor(days) || 14));
+  const now = Date.now();
+  if (cachedFeed && cachedFeed.days === safeDays && cachedFeed.expiresAt > now) {
+    return cachedFeed.posts;
   }
+  if (inFlightFeed && inFlightFeed.days === safeDays) {
+    return inFlightFeed.promise;
+  }
+  let promise: Promise<NeboFeedPost[]> | null = null;
+  promise = (async (): Promise<NeboFeedPost[]> => {
+    try {
+      const url = safeDays === 14 ? '/api/app/feed' : `/api/app/feed?days=${safeDays}`;
+      const response = await apiFetch(url, {
+        method: 'GET',
+        headers: getTelegramInitDataHeaders(),
+        cache: 'no-store',
+      });
+      if (!response.ok) return [];
+      const payload = (await response.json().catch(() => null)) as {
+        posts?: unknown;
+      } | null;
+      if (!payload || !Array.isArray(payload.posts)) return [];
+      const posts = payload.posts.filter(isValidFeedPost).map((post) => ({
+        ...post,
+        imageUrl: resolveFeedImageUrl(post.imageUrl),
+      }));
+      if (posts.length > 0) {
+        cachedFeed = { days: safeDays, posts, expiresAt: Date.now() + 15_000 };
+      }
+      return posts;
+    } catch {
+      return [];
+    } finally {
+      if (promise && inFlightFeed?.promise === promise) inFlightFeed = null;
+    }
+  })();
+  inFlightFeed = { days: safeDays, promise };
+  return promise;
 }

@@ -46,7 +46,11 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       where.push(`model = $${vals.length}`);
     }
     if (userId && typeof userId === 'string' && userId.trim()) {
-      vals.push(userId.trim());
+      const cleanedUserId = userId.trim();
+      if (!/^-?\d{1,20}$/.test(cleanedUserId)) {
+        return res.status(200).json({ requests: [], total: 0, page: 1, pageSize: limit });
+      }
+      vals.push(cleanedUserId);
       where.push(`user_id = $${vals.length}`);
     }
     if (traceId && typeof traceId === 'string' && traceId.trim()) {

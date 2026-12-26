@@ -446,7 +446,7 @@ export const CommsSection: React.FC<CommsSectionProps> = ({ onSelectUser, mode }
 
                       <td className="py-3 px-4">
                         <span className="font-bold text-indigo-600">{sc.clickedCount}</span>
-                        <span className="text-gray-400 ml-1">({sc.ctr}%)</span>
+                        <span className="text-gray-400 ml-1">({Math.round((sc.ctr <= 1 ? sc.ctr * 100 : sc.ctr) * 10) / 10}%)</span>
                       </td>
 
                       <td className="py-3 px-4">
