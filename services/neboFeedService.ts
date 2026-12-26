@@ -118,7 +118,8 @@ export async function loadNeboFeed(days = 14): Promise<NeboFeedPost[]> {
   if (inFlightFeed && inFlightFeed.days === safeDays) {
     return inFlightFeed.promise;
   }
-  const promise = (async (): Promise<NeboFeedPost[]> => {
+  let promise: Promise<NeboFeedPost[]> | null = null;
+  promise = (async (): Promise<NeboFeedPost[]> => {
     try {
       const url = safeDays === 14 ? '/api/app/feed' : `/api/app/feed?days=${safeDays}`;
       const response = await apiFetch(url, {
@@ -142,7 +143,7 @@ export async function loadNeboFeed(days = 14): Promise<NeboFeedPost[]> {
     } catch {
       return [];
     } finally {
-      if (inFlightFeed?.promise === promise) inFlightFeed = null;
+      if (promise && inFlightFeed?.promise === promise) inFlightFeed = null;
     }
   })();
   inFlightFeed = { days: safeDays, promise };

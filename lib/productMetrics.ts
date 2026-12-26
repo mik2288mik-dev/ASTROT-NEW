@@ -538,7 +538,7 @@ export async function collectDailySeriesForPeriod(
   );
   return result.rows.map((row) => {
     const paidRaw = Array.isArray(row.paid) ? row.paid : [];
-    const paid = paidRaw.map((entry: unknown) =>
+    const paid: Array<{ product?: string; amount_rub?: number | null }> = paidRaw.map((entry: unknown) =>
       typeof entry === 'string'
         ? { product: entry, amount_rub: null }
         : (entry as { product?: string; amount_rub?: number | null }) || {},
@@ -549,7 +549,7 @@ export async function collectDailySeriesForPeriod(
       firstLaunches: n(row.first_launches),
       registrations: n(row.registrations),
       payments: paid.length,
-      revenueRub: Math.round(paid.reduce((sum, item) => {
+      revenueRub: Math.round(paid.reduce((sum: number, item) => {
         const known = Number(item.amount_rub || 0);
         return sum + (known > 0 ? known : planPriceRub(String(item.product || '')));
       }, 0)),
