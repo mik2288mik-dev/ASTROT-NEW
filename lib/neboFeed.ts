@@ -649,16 +649,8 @@ export function getRecentAutoFeed(days = DEFAULT_RECENT_DAYS, now: Date = new Da
       const baseId = post.id.split(':')[0];
       if (seenBaseIds.has(baseId)) continue;
       seenBaseIds.add(baseId);
-      if (post.imageUrl && seenImageUrls.has(post.imageUrl)) {
-        feed.push({
-          ...post,
-          imageUrl: null,
-          emoji: post.emoji || getCategoryEmoji(post.category),
-        });
-      } else {
-        if (post.imageUrl) seenImageUrls.add(post.imageUrl);
-        feed.push(post);
-      }
+      if (post.imageUrl) seenImageUrls.add(post.imageUrl);
+      feed.push(post);
     }
   }
 
