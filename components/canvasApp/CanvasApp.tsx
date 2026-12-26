@@ -1544,7 +1544,7 @@ export default function CanvasApp() {
           if (loaded) {
             loaded.real = buildCanvasRealData(loaded.profile, loaded.chart, nextLang);
             today = { ...today, dateLine: canvasDateLine(undefined, nextLang) };
-            clearPersonalForecastSessionCache(String(loaded.profile.id));
+            clearPersonalForecastSessionCache();
             clearNatalUnifiedReadingCache();
             if (nativeNotificationsAvailable()) {
               void setNativeNotificationContext({
