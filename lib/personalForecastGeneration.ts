@@ -180,18 +180,28 @@ function dayRetryFeedback(reason: string | undefined, language: 'ru' | 'en'): st
   }
   if (reason.endsWith(':CHECKLIST_DO_DONT')) {
     return language === 'ru'
-      ? 'Поля do и dont написаны как сухой чек-лист в инфинитиве («Принять...», «Показать...», «Не отвечать...»). Перепиши каждый пункт как живое полное обращение от доброго астролога на «ты», например: «Если тебя сегодня пригласят на встречу, соглашайся смело - вечер получится тёплым» или «Сегодня отличный день, чтобы показать свою симпатию без лишних намёков».'
+      ? 'Поля do и dont написаны как сухой чек-лист в инфинитиве («Принять...», «Показать...», «Не отвечать...»). Перепиши каждый пункт как живое полное обращение от доброго астролога на «ты», например: «Если тебя сегодня пригласят на встречу, соглашайся смело - она пройдёт по-настоящему душевно» или «Сегодня отличный день, чтобы показать свою симпатию без лишних намёков».'
       : 'The do and dont items read like dry checklist infinitives. Rewrite them as warm, complete conversational advice from an astrologer.';
   }
   if (reason.endsWith(':REPEATED_READING')) {
     return language === 'ru'
-      ? 'Предыдущий текст повторил недавний прогноз (похожий заголовок, слово «мягкий/мягкая», первое слово, тему «важного дела» или формулировки). Выбери совершенно другой сюжет дня (живое общение, азарт, удачная покупка, прогулка, свежие впечатления, чувство юмора, неожиданная встреча), начни с нового слова, НЕ начинай с «Сегодня день, в котором...» и НЕ используй слова «мягкий/мягкая/мягко», «важное дело» или «откладывал».'
+      ? 'Предыдущий текст повторил недавний прогноз (похожий заголовок, первое слово, тему «важного дела» или формулировки). Выбери совершенно другой сюжет дня (живое общение, азарт, удачная покупка, прогулка, свежие впечатления, чувство юмора, неожиданная встреча), начни с нового слова, НЕ начинай с «Сегодня день, в котором...» и НЕ используй слова «мягкий/мягко», «прилив», «уют», «выдох», «важное дело» или расписание «утром/после обеда/ближе к вечеру».'
       : 'The previous draft repeated a recent reading. Find another supported observation in the calculation and write a new story and title.';
   }
   if (reason.includes(':TONE:ASTROLOGY_JARGON')) {
     return language === 'ru'
       ? 'Предыдущий текст показал астрологические термины. Напиши приятный прогноз обычными словами, не называя планеты, аспекты, транзиты или натальную карту.'
       : 'The previous reading exposed astrology terminology. Rewrite it in ordinary language without planets, aspects, transits or birth charts.';
+  }
+  if (reason.includes(':TONE:TIME_OF_DAY_TEMPLATE')) {
+    return language === 'ru'
+      ? 'Предыдущий текст разбил день по расписанию («с утра», «утром», «днём», «после обеда», «к середине дня», «ближе к вечеру», «к вечеру», «вечером»). Перепиши как цельный личный гороскоп про весь день целиком - БЕЗ упоминаний утра, обеда, половин дня и вечера!'
+      : 'The previous draft split the reading into time-of-day blocks (morning, afternoon, evening). Rewrite as one cohesive whole-day horoscope without time-of-day splits.';
+  }
+  if (reason.includes(':TONE:SOFT_SYRUP')) {
+    return language === 'ru'
+      ? 'Предыдущий текст получился слишком сиропным и «мягким» (слова «мягкий/мягкая/мягко», «прилив», «уют/уютный», «выдох», «нежный», «плавный», «своя волна» строго запрещены!). Перепиши как настоящий живой и чёткий личный гороскоп с характером - без единого сиропного слова и без расписания по времени суток.'
+      : 'The previous draft sounded overly soft or syrupy. Rewrite as a crisp, vivid, genuine personal horoscope with character.';
   }
   if (reason.includes(':TONE:SUGARY_CLICHE')) {
     return language === 'ru'
@@ -528,7 +538,7 @@ export async function generatePersonalForecastPackage(
     const freshByStem = freshExact.filter((value) => !titleStemsOf(value).some((stem) => recentTitleStemSet.has(stem)));
     const fresh = freshByStem.length ? freshByStem : freshExact;
     // A concrete second title is already in this response. No extra generation.
-    const genericWarmth = /(?:^| )(?:мягк\p{L}*|тепл\p{L}*|уютн\p{L}*|уют\p{L}*|свет(?:а|у|ом|е|л\p{L}*)?|тих(?:ий|ая|ое|ие|ого|ому|им|ом|ой|ую)|спокойн\p{L}*|выдох|мелочей)(?: |$)/u;
+    const genericWarmth = /(?:^| )(?:мягк\p{L}*|прилив\p{L}*|плавн\p{L}*|нежн\p{L}*|волн\p{L}*|тепл\p{L}*|уютн\p{L}*|уют\p{L}*|свет(?:а|у|ом|е|л\p{L}*)?|тих(?:ий|ая|ое|ие|ого|ому|им|ом|ой|ую)|спокойн\p{L}*|выдох\p{L}*|мелочей)(?: |$)/u;
     title = fresh.find((value) => !genericWarmth.test(normalizeTitle(value)))
       ?? fresh[0]
       ?? candidates[0] ?? fallbackTitles.day;
@@ -593,11 +603,15 @@ export async function generatePersonalForecastPackage(
           ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:ASTROLOGY_JARGON'
           : toneCodes.some((code) => code === 'MORBID_OR_ACCOUNTING')
             ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:ACCOUNTING_OR_MORBID'
-            : toneCodes.some((code) => code === 'SUGARY_CLICHE')
-              ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:SUGARY_CLICHE'
-              : toneCodes.some((code) => code === 'COACHING_CLICHE' || code === 'FILLER_WATER')
-                ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:COACHING_OR_FILLER'
-                : 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:NEGATIVE';
+            : toneCodes.some((code) => code === 'TIME_OF_DAY_TEMPLATE')
+              ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:TIME_OF_DAY_TEMPLATE'
+              : toneCodes.some((code) => code === 'SOFT_SYRUP')
+                ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:SOFT_SYRUP'
+                : toneCodes.some((code) => code === 'SUGARY_CLICHE')
+                  ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:SUGARY_CLICHE'
+                  : toneCodes.some((code) => code === 'COACHING_CLICHE' || code === 'FILLER_WATER' || code === 'ROBOTIC_ESSAY')
+                    ? 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:COACHING_OR_FILLER'
+                    : 'PERSONAL_FORECAST_GENERATION_INVALID:TONE:NEGATIVE';
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const rewritten = await Promise.race([

@@ -26,6 +26,7 @@ const DIRECT_PROSE_READING_PROMPTS: Readonly<Record<string, readonly string[]>> 
     'personal-forecast-feed.v59-pleasant-today+week-month+forecast-voice.16',
     'personal-forecast-feed.v66-concise-warm-no-filler+forecast-voice.16',
     'personal-forecast-feed.v75-dated-natal-horoscope-astrologer-tips-v32+forecast-voice.16',
+    'personal-forecast-feed.v76-dated-natal-horoscope-no-soft-cliche-v33+forecast-voice.16',
   ],
 };
 
