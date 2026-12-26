@@ -101,10 +101,12 @@ export function buildActivitySql(excludeInternal = false): string {
   SELECT e.user_id, e.occurred_at AT TIME ZONE 'UTC' AS at FROM user_app_events e
   WHERE e.user_id IS NOT NULL AND e.occurred_at >= $1::timestamptz AT TIME ZONE 'UTC' AND e.occurred_at < $2::timestamptz AT TIME ZONE 'UTC'
     AND COALESCE(e.source, '') <> ALL('{${SYSTEM_EVENT_SOURCES.join(',')}}'::text[])${internalFilterAlias('e')}
-  UNION ALL SELECT v.user_id, e.occurred_at AS at FROM product_trace_events e
-  JOIN product_trace_visits v ON v.id = e.visit_id
+  UNION ALL SELECT v.user_id, v.started_at AS at FROM product_trace_visits v
   WHERE v.user_id IS NOT NULL AND v.metadata->>'distributionChannel' IS DISTINCT FROM 'development'
-    AND e.occurred_at >= $1::timestamptz AND e.occurred_at < $2::timestamptz${internalFilterAlias('v')}
+    AND v.started_at >= $1::timestamptz AND v.started_at < $2::timestamptz${internalFilterAlias('v')}
+  UNION ALL SELECT v.user_id, v.last_at AS at FROM product_trace_visits v
+  WHERE v.user_id IS NOT NULL AND v.metadata->>'distributionChannel' IS DISTINCT FROM 'development'
+    AND v.last_at IS NOT NULL AND v.last_at >= $1::timestamptz AND v.last_at < $2::timestamptz${internalFilterAlias('v')}
   UNION ALL SELECT s.user_id, s.created_at AT TIME ZONE 'UTC' FROM app_sessions s
   WHERE s.created_at >= $1::timestamptz AT TIME ZONE 'UTC' AND s.created_at < $2::timestamptz AT TIME ZONE 'UTC'${internalFilterAlias('s')}
   UNION ALL SELECT s.user_id, s.last_seen_at AT TIME ZONE 'UTC' FROM app_sessions s
@@ -131,7 +133,14 @@ function buildPaymentsSql(excludeInternal = false): string {
   return `pays AS (
   SELECT o.user_id,
          o.payload_json->>'productId' AS product,
-         NULLIF(o.payload_json->>'amountRub', '')::numeric AS amount_rub,
+         CASE
+           WHEN COALESCE(o.payload_json->>'amountRub', '') ~ '^[0-9]+(\.[0-9]+)?$'
+             THEN (o.payload_json->>'amountRub')::numeric
+           WHEN COALESCE(o.payload_json->>'amountMinor', '') ~ '^[0-9]+$'
+             AND UPPER(COALESCE(o.payload_json->>'currency', 'RUB')) = 'RUB'
+             THEN (o.payload_json->>'amountMinor')::numeric / 100.0
+           ELSE NULL
+         END AS amount_rub,
          o.occurred_at,
          EXISTS (SELECT 1 FROM nebo_ops_outbox p WHERE p.user_id = o.user_id AND p.event_type = 'payment_confirmed'
                    AND COALESCE(p.payload_json->>'provider', 'rustore') <> 'telegram_stars'
@@ -320,8 +329,8 @@ export async function collectMetrics(
          COUNT(*)::int AS total_requests,
          COUNT(*) FILTER (WHERE
            e.payload_json->>'outcome' NOT IN ('success', 'cancelled', 'aborted', 'expected_unauth', 'cache_miss')
-           AND NOT (COALESCE(NULLIF(e.payload_json->>'status',''),'0')::int = 401 AND split_part(COALESCE(e.payload_json->>'operation',''), '?', 1) ~ '^/api/(users/(me|profile)|app/(promo-popup|entry-announcement)|auth/|content/forecast/year)')
-           AND NOT (COALESCE(NULLIF(e.payload_json->>'status',''),'0')::int = 404 AND split_part(COALESCE(e.payload_json->>'operation',''), '?', 1) ~ '/(forecast/personal|content/natal/reading)')
+           AND NOT (e.payload_json->>'status' = '401' AND split_part(COALESCE(e.payload_json->>'operation',''), '?', 1) ~ '^/api/(users/(me|profile)|app/(promo-popup|entry-announcement)|auth/|content/forecast/year)')
+           AND NOT (e.payload_json->>'status' = '404' AND split_part(COALESCE(e.payload_json->>'operation',''), '?', 1) ~ '/(forecast/personal|content/natal/reading)')
          )::int AS failed_requests
        FROM product_trace_events e JOIN product_trace_visits v ON v.id = e.visit_id
        WHERE e.event_type = 'request_finished'

@@ -71,7 +71,7 @@ describe('Stage 2 unified analytics SQL queries', () => {
       excludeInternal: true,
     });
     expect(queries).toHaveLength(1);
-    expect(queries[0]).toContain('product_trace_events');
+    expect(queries[0]).toContain('product_trace_visits');
     expect(queries[0]).toContain('natal_charts');
     expect(queries[0]).toContain('is_admin');
     expect(rows).toHaveLength(1);

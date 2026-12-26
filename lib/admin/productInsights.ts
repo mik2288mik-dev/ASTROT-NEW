@@ -122,7 +122,7 @@ export async function collectOnboarding(period: Period, db: Queryable = getPool(
     `WITH views AS (
        SELECT e.user_id, COALESCE(e.payload_json->>'attempt_id', e.user_id::text) AS attempt,
               e.payload_json->>'step' AS step, e.event_type, e.occurred_at,
-              NULLIF(e.payload_json->>'visible_ms', '')::bigint AS visible_ms
+              CASE WHEN COALESCE(e.payload_json->>'visible_ms', '') ~ '^[0-9]+$' THEN (e.payload_json->>'visible_ms')::bigint ELSE NULL END AS visible_ms
        FROM user_app_events e
        WHERE e.event_type IN ('onboarding_step_view', 'onboarding_step_exit', 'onboarding_completed')
          AND e.occurred_at >= $1::timestamptz AT TIME ZONE 'UTC' AND e.occurred_at < $2::timestamptz AT TIME ZONE 'UTC'
@@ -187,7 +187,7 @@ export async function collectWaits(period: Period, db: Queryable = getPool()): P
             percentile_cont(0.5) WITHIN GROUP (ORDER BY (e.payload_json->>'elapsed_ms')::bigint) / 1000.0 AS median,
             percentile_cont(0.9) WITHIN GROUP (ORDER BY (e.payload_json->>'elapsed_ms')::bigint) / 1000.0 AS p90
      FROM user_app_events e
-     WHERE e.event_type = 'onboarding_wait_finished' AND e.payload_json ? 'elapsed_ms'
+     WHERE e.event_type = 'onboarding_wait_finished' AND COALESCE(e.payload_json->>'elapsed_ms', '') ~ '^[0-9]+$'
        AND e.occurred_at >= $1::timestamptz AT TIME ZONE 'UTC' AND e.occurred_at < $2::timestamptz AT TIME ZONE 'UTC'
      GROUP BY 1`, params,
   )).rows;
@@ -213,13 +213,13 @@ export async function collectWaits(period: Period, db: Queryable = getPool()): P
       `SELECT e.payload_json->>'operation' AS operation, COUNT(*)::int AS count,
               COUNT(*) FILTER (WHERE
                 e.payload_json->>'outcome' NOT IN ('success', 'cancelled', 'aborted', 'expected_unauth', 'cache_miss')
-                AND NOT (COALESCE(NULLIF(e.payload_json->>'status',''),'0')::int = 401 AND split_part(COALESCE(e.payload_json->>'operation',''), '?', 1) ~ '^/api/(users/(me|profile)|app/(promo-popup|entry-announcement)|auth/|content/forecast/year)')
-                AND NOT (COALESCE(NULLIF(e.payload_json->>'status',''),'0')::int = 404 AND split_part(COALESCE(e.payload_json->>'operation',''), '?', 1) ~ '/(forecast/personal|content/natal/reading)')
+                AND NOT (e.payload_json->>'status' = '401' AND split_part(COALESCE(e.payload_json->>'operation',''), '?', 1) ~ '^/api/(users/(me|profile)|app/(promo-popup|entry-announcement)|auth/|content/forecast/year)')
+                AND NOT (e.payload_json->>'status' = '404' AND split_part(COALESCE(e.payload_json->>'operation',''), '?', 1) ~ '/(forecast/personal|content/natal/reading)')
               )::int AS failed,
               percentile_cont(0.5) WITHIN GROUP (ORDER BY (e.payload_json->>'duration_ms')::bigint) / 1000.0 AS median,
               percentile_cont(0.9) WITHIN GROUP (ORDER BY (e.payload_json->>'duration_ms')::bigint) / 1000.0 AS p90
        FROM product_trace_events e JOIN product_trace_visits v ON v.id = e.visit_id
-       WHERE e.event_type = 'request_finished' AND e.payload_json ? 'duration_ms' AND e.payload_json ? 'operation'
+       WHERE e.event_type = 'request_finished' AND COALESCE(e.payload_json->>'duration_ms', '') ~ '^[0-9]+$' AND e.payload_json ? 'operation'
          AND v.metadata->>'distributionChannel' IS DISTINCT FROM 'development'
          AND e.occurred_at >= $1::timestamptz AND e.occurred_at < $2::timestamptz
        GROUP BY 1`, params,
@@ -261,7 +261,8 @@ export async function collectReading(period: Period, db: Queryable = getPool()):
     `WITH per_view AS (
        SELECT v.user_id, COALESCE(v.user_id::text, v.id::text) AS who, e.screen, e.payload_json->>'block' AS block,
               e.payload_json->>'view_id' AS view_id,
-              MAX((e.payload_json->>'visible_ms')::bigint) AS visible_ms, MAX(COALESCE((e.payload_json->>'focus_ms')::bigint, 0)) AS focus_ms
+              MAX(CASE WHEN COALESCE(e.payload_json->>'visible_ms', '') ~ '^[0-9]+$' THEN (e.payload_json->>'visible_ms')::bigint ELSE 0 END) AS visible_ms,
+              MAX(CASE WHEN COALESCE(e.payload_json->>'focus_ms', '') ~ '^[0-9]+$' THEN (e.payload_json->>'focus_ms')::bigint ELSE 0 END) AS focus_ms
        FROM product_trace_events e JOIN product_trace_visits v ON v.id = e.visit_id
        WHERE e.event_type = 'content_view' AND e.payload_json ? 'block'
          AND e.payload_json->>'block' NOT LIKE 'Блок %'
@@ -280,7 +281,7 @@ export async function collectReading(period: Period, db: Queryable = getPool()):
     `SELECT e.screen, COUNT(DISTINCT COALESCE(v.user_id::text, v.id::text))::int AS people,
             percentile_cont(0.5) WITHIN GROUP (ORDER BY (e.payload_json->>'visible_ms')::bigint) / 1000.0 AS median
      FROM product_trace_events e JOIN product_trace_visits v ON v.id = e.visit_id
-     WHERE e.event_type = 'screen_exit' AND e.payload_json ? 'visible_ms'
+     WHERE e.event_type = 'screen_exit' AND COALESCE(e.payload_json->>'visible_ms', '') ~ '^[0-9]+$'
        AND e.occurred_at >= $1::timestamptz AND e.occurred_at < $2::timestamptz
      GROUP BY 1 ORDER BY people DESC LIMIT 20`, params,
   )).rows.map((row) => ({

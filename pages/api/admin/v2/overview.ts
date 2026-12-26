@@ -17,6 +17,19 @@ import {
   METRIC_GLOSSARY,
 } from '../../../../lib/productMetrics';
 
+import { recordTechnicalError } from '../../../../lib/errorLogger';
+
+async function runOverviewStep<T>(step: string, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err: any) {
+    if (err && typeof err === 'object') {
+      err.step = step;
+    }
+    throw err;
+  }
+}
+
 /** «Обзор»: the main numbers for a period, the trend, unified funnel, cohort retention, and what to fix first. */
 async function handler(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader('Cache-Control', 'no-store');
@@ -30,17 +43,17 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     const filterOpts = { excludeInternal: !includeTests, onlyWithChart };
     const retentionDays = String(req.query.retention || '1,3,7,14,30').split(',').map(Number).filter((d) => [1, 3, 7, 14, 30].includes(d));
     const [metrics, previous, audience, retention, cohorts, series, versions, waits, observed, canvasCheckout, funnel] = await Promise.all([
-      collectMetrics(range, undefined, filterOpts),
-      collectMetrics(range.previous, undefined, filterOpts),
-      collectAudience(now, undefined, filterOpts),
-      collectRetention(retentionDays.length ? retentionDays : [1, 3, 7, 14, 30], now, undefined, filterOpts),
-      collectCohortRetention(6, now, undefined, filterOpts),
-      collectDailySeriesForPeriod(range, undefined, filterOpts),
-      collectVersions(now),
-      collectWaits(range),
-      collectObservedVisits(range),
-      collectCanvasCheckoutCoverage(range),
-      collectProductFunnel(range, undefined, filterOpts),
+      runOverviewStep('metrics', () => collectMetrics(range, undefined, filterOpts)),
+      runOverviewStep('previous_metrics', () => collectMetrics(range.previous, undefined, filterOpts)),
+      runOverviewStep('audience', () => collectAudience(now, undefined, filterOpts)),
+      runOverviewStep('retention', () => collectRetention(retentionDays.length ? retentionDays : [1, 3, 7, 14, 30], now, undefined, filterOpts)),
+      runOverviewStep('cohorts', () => collectCohortRetention(6, now, undefined, filterOpts)),
+      runOverviewStep('series', () => collectDailySeriesForPeriod(range, undefined, filterOpts)),
+      runOverviewStep('versions', () => collectVersions(now)),
+      runOverviewStep('waits', () => collectWaits(range)),
+      runOverviewStep('observed', () => collectObservedVisits(range)),
+      runOverviewStep('canvas_checkout', () => collectCanvasCheckoutCoverage(range)),
+      runOverviewStep('funnel', () => collectProductFunnel(range, undefined, filterOpts)),
     ]);
     return res.status(200).json({
       range: { key: range.key, label: range.label, start: range.start.toISOString(), end: range.end.toISOString() },
@@ -50,7 +63,16 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       hints: buildHints({ metrics, previous, retention, versions, waits: waits.server, myTrackerEnabled: !!getMyTrackerConfig() }),
       glossary: METRIC_GLOSSARY,
     });
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.name !== 'AdminAuthError') {
+      void recordTechnicalError({
+        endpoint: '/api/admin/v2/overview',
+        httpStatus: 500,
+        errorCode: String(error?.code || error?.step || 'OVERVIEW_ERROR'),
+        message: `[${error?.step || 'overview'}] ${error?.message || String(error)}`,
+        stackTrace: error?.stack || null,
+      });
+    }
     return handleAdminError(res, error);
   }
 }
