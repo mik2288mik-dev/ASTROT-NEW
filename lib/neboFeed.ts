@@ -464,7 +464,11 @@ function isNearbyDate(rawDate: string | null | undefined, targetDayIndex: number
  * If `nowMskMinutes` is provided (minutes since 00:00 MSK), only posts whose `timeMsk`
  * has already passed are returned.
  */
-export function getAutoFeedForDate(dateKey: string, nowMskMinutes?: number): NeboFeedPost[] {
+export function getAutoFeedForDate(
+  dateKey: string,
+  nowMskMinutes?: number,
+  avoidImageUrls?: ReadonlySet<string>,
+): NeboFeedPost[] {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || dateKey < NEBO_FEED_START_DATE) {
     return [];
   }
@@ -477,6 +481,7 @@ export function getAutoFeedForDate(dateKey: string, nowMskMinutes?: number): Neb
   const usedRawPostIds = new Set<string>();
   const usedShortIds = new Set<string>();
   const usedTimes = new Set<string>();
+  const usedImageUrls = new Set<string>(avoidImageUrls ? Array.from(avoidImageUrls) : []);
 
   // 1. Exact date matches from neboFeedPosts.json
   const exactPosts = RAW_POSTS.filter(
@@ -501,16 +506,20 @@ export function getAutoFeedForDate(dateKey: string, nowMskMinutes?: number): Neb
     if (selected.length >= maxExactPosts) break;
     if (usedRawPostIds.has(raw.id)) continue;
     const timeMsk = pickUnusedTimeSlot(usedTimes, raw.publish_time_msk);
-    selected.push(toNeboFeedPostFromRaw(raw, dateKey, timeMsk, true));
+    const post = toNeboFeedPostFromRaw(raw, dateKey, timeMsk, true);
+    selected.push(post);
     usedRawPostIds.add(raw.id);
+    if (post.imageUrl) usedImageUrls.add(post.imageUrl);
   }
 
   for (const short of exactShorts) {
     if (selected.length >= MAX_POSTS_PER_DAY) break;
     if (usedShortIds.has(short.id)) continue;
     const timeMsk = pickUnusedTimeSlot(usedTimes, short.timeMsk || '13:00');
-    selected.push(toNeboFeedPostFromShort(short, dateKey, timeMsk));
+    const post = toNeboFeedPostFromShort(short, dateKey, timeMsk);
+    selected.push(post);
     usedShortIds.add(short.id);
+    if (post.imageUrl) usedImageUrls.add(post.imageUrl);
   }
 
   // 3. Deterministic fallback fill when fewer than 2 posts matched the exact date,
@@ -525,6 +534,8 @@ export function getAutoFeedForDate(dateKey: string, nowMskMinutes?: number): Neb
       const candidate = fallbackPool[(baseIdx + probe) % fallbackPool.length];
       if (usedRawPostIds.has(candidate.id)) continue;
       if (!isSeasonCompatibleFallback(candidate, dateKey)) continue;
+      const candidateImg = resolveImageUrl(candidate.image);
+      if (candidateImg && usedImageUrls.has(candidateImg)) continue;
       // Avoid picking a post that will appear as an exact date match within +-14 days
       if (
         isNearbyDate(candidate.publish_date, dayIndex, 14)
@@ -534,9 +545,11 @@ export function getAutoFeedForDate(dateKey: string, nowMskMinutes?: number): Neb
       }
       return candidate;
     }
-    // Relax nearby-date constraint if pool is very small, but never allow wrong-season posts
+    // Relax nearby-date constraint if pool is very small, but never allow wrong-season posts or duplicate images
     for (let probe = 0; probe < fallbackPool.length; probe++) {
       const candidate = fallbackPool[(baseIdx + probe) % fallbackPool.length];
+      const candidateImg = resolveImageUrl(candidate.image);
+      if (candidateImg && usedImageUrls.has(candidateImg)) continue;
       if (!usedRawPostIds.has(candidate.id) && isSeasonCompatibleFallback(candidate, dateKey)) {
         return candidate;
       }
@@ -552,8 +565,10 @@ export function getAutoFeedForDate(dateKey: string, nowMskMinutes?: number): Neb
       const candidate = pickFallbackPost(0);
       if (candidate) {
         const timeMsk = pickUnusedTimeSlot(usedTimes, '09:00');
-        selected.push(toNeboFeedPostFromRaw(candidate, dateKey, timeMsk, false));
+        const post = toNeboFeedPostFromRaw(candidate, dateKey, timeMsk, false);
+        selected.push(post);
         usedRawPostIds.add(candidate.id);
+        if (post.imageUrl) usedImageUrls.add(post.imageUrl);
       }
     }
 
@@ -563,8 +578,10 @@ export function getAutoFeedForDate(dateKey: string, nowMskMinutes?: number): Neb
       const short = evergreenShorts[shortIdx];
       if (short && !usedShortIds.has(short.id)) {
         const timeMsk = pickUnusedTimeSlot(usedTimes, '13:00');
-        selected.push(toNeboFeedPostFromShort(short, dateKey, timeMsk));
+        const post = toNeboFeedPostFromShort(short, dateKey, timeMsk);
+        selected.push(post);
         usedShortIds.add(short.id);
+        if (post.imageUrl) usedImageUrls.add(post.imageUrl);
       }
     }
 
@@ -575,8 +592,10 @@ export function getAutoFeedForDate(dateKey: string, nowMskMinutes?: number): Neb
       slotOffset += 1;
       if (!candidate) break;
       const timeMsk = pickUnusedTimeSlot(usedTimes, '18:00');
-      selected.push(toNeboFeedPostFromRaw(candidate, dateKey, timeMsk, false));
+      const post = toNeboFeedPostFromRaw(candidate, dateKey, timeMsk, false);
+      selected.push(post);
       usedRawPostIds.add(candidate.id);
+      if (post.imageUrl) usedImageUrls.add(post.imageUrl);
     }
   } else if (selected.length < MAX_POSTS_PER_DAY && !hasShort() && targetCount === 3 && evergreenShorts.length > 0) {
     // When 2 exact posts exist on even days, add 1 lively short emoji post (total 3 max)
@@ -584,8 +603,10 @@ export function getAutoFeedForDate(dateKey: string, nowMskMinutes?: number): Neb
     const short = evergreenShorts[shortIdx];
     if (short && !usedShortIds.has(short.id)) {
       const timeMsk = pickUnusedTimeSlot(usedTimes, '13:00');
-      selected.push(toNeboFeedPostFromShort(short, dateKey, timeMsk));
+      const post = toNeboFeedPostFromShort(short, dateKey, timeMsk);
+      selected.push(post);
       usedShortIds.add(short.id);
+      if (post.imageUrl) usedImageUrls.add(post.imageUrl);
     }
   }
 
@@ -613,6 +634,7 @@ export function getRecentAutoFeed(days = DEFAULT_RECENT_DAYS, now: Date = new Da
 
   const feed: NeboFeedPost[] = [];
   const seenBaseIds = new Set<string>();
+  const seenImageUrls = new Set<string>();
 
   for (let offset = 0; offset < safeDays; offset += 1) {
     const dateKey = formatDayIndexToDateKey(todayDayIndex - offset);
@@ -620,14 +642,23 @@ export function getRecentAutoFeed(days = DEFAULT_RECENT_DAYS, now: Date = new Da
       break;
     }
     const dayPosts = offset === 0
-      ? getAutoFeedForDate(dateKey, nowMskMinutes)
-      : getAutoFeedForDate(dateKey);
+      ? getAutoFeedForDate(dateKey, nowMskMinutes, seenImageUrls)
+      : getAutoFeedForDate(dateKey, undefined, seenImageUrls);
 
     for (const post of dayPosts) {
       const baseId = post.id.split(':')[0];
       if (seenBaseIds.has(baseId)) continue;
       seenBaseIds.add(baseId);
-      feed.push(post);
+      if (post.imageUrl && seenImageUrls.has(post.imageUrl)) {
+        feed.push({
+          ...post,
+          imageUrl: null,
+          emoji: post.emoji || getCategoryEmoji(post.category),
+        });
+      } else {
+        if (post.imageUrl) seenImageUrls.add(post.imageUrl);
+        feed.push(post);
+      }
     }
   }
 
