@@ -271,6 +271,45 @@ describe('NEBO automatic daily feed (lib/neboFeed)', () => {
     const fallback2028 = getRecentAutoFeed(30, new Date('2028-08-30T18:00:00Z'));
     expect(fallback2028.some((p) => p.id.startsWith('astro-viral-'))).toBe(false);
   });
+
+  it('never assigns the same image file to two different posts in the catalog or inside any 30-day rolling feed', () => {
+    const jsonFiles = ['neboFeedPosts.json', 'neboFeedShorts.json', 'neboFeedViral130.json', 'neboFeedAstroViral50.json'];
+    const seenFiles = new Map<string, string>();
+    for (const fileName of jsonFiles) {
+      const fullPath = path.join(process.cwd(), 'data', fileName);
+      if (!fs.existsSync(fullPath)) continue;
+      const items = JSON.parse(fs.readFileSync(fullPath, 'utf8')) as Array<{ id: string; image?: string | { local_path?: string | null } | null }>;
+      for (const item of items) {
+        const rawPath = typeof item.image === 'string' ? item.image : item.image?.local_path || null;
+        if (!rawPath) continue;
+        const base = path.posix.basename(rawPath.replace(/\\/g, '/'));
+        expect(seenFiles.has(base)).toBe(false);
+        seenFiles.set(base, item.id);
+      }
+    }
+
+    // Regression: 2026-12-26 gingerbread post and Fire Goat 2027 post must have distinct verified WebPs
+    const dec26 = getAutoFeedForDate('2026-12-26');
+    const gingerbread = dec26.find((p) => p.id === 'nebo-news-0039');
+    const fireGoat = dec26.find((p) => p.id === 'nebo-cur-011');
+    expect(gingerbread?.imageUrl).toBe('/assets/nebo-feed/nebo-news-0039.webp');
+    expect(fireGoat?.imageUrl).toBe('/assets/nebo-feed/nebo-cur-011.webp');
+    expect(fs.existsSync(publicAssetPath(fireGoat!.imageUrl!))).toBe(true);
+
+    // Zero duplicate imageUrls across any 30-day rolling feed window
+    const checkpoints = [
+      '2026-12-26T20:00:00+03:00',
+      '2027-01-15T20:00:00+03:00',
+      '2027-06-15T20:00:00+03:00',
+      '2027-12-26T20:00:00+03:00',
+      '2028-05-20T20:00:00+03:00',
+    ];
+    for (const iso of checkpoints) {
+      const feed = getRecentAutoFeed(30, new Date(iso));
+      const images = feed.map((p) => p.imageUrl).filter((url): url is string => Boolean(url));
+      expect(new Set(images).size).toBe(images.length);
+    }
+  });
 });
 
 describe('NEBO feed API route (/api/app/feed)', () => {
