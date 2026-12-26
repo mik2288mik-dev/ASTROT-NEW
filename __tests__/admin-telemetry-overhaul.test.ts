@@ -136,13 +136,16 @@ describe('Stage 3 redesigned founder admin invariants', () => {
     expect(chartsSrc).toContain('adm-funnel-v2');
   });
 
-  test('OverviewSection uses founder dashboard layout with filters, 5 KPIs, and cohort matrix', () => {
+  test('OverviewSection uses Analytics Studio v2 with zoom modal, connected funnel, 4 tabs, and collapsible alerts', () => {
     const overviewSrc = fs.readFileSync(path.join(root, 'components/admin/sections/OverviewSection.tsx'), 'utf8');
     expect(overviewSrc).toContain('Без админов и тестов');
     expect(overviewSrc).toContain('Только с картой');
     expect(overviewSrc).toContain('CohortRetentionMatrix');
-    expect(overviewSrc).toContain('adm-dashboard-kpis--5');
-    expect(overviewSrc).toContain('Выручка по дням');
+    expect(overviewSrc).toContain('ChartZoomModal');
+    expect(overviewSrc).toContain('ConnectedFunnel');
+    expect(overviewSrc).toContain('1. Пульс');
+    expect(overviewSrc).toContain('4. Деньги и экономика ИИ');
+    expect(overviewSrc).toContain('adm-alerts-pill');
   });
 
   test('SystemSection drops duplicate announcement tab and _app.tsx loads admin.css after dark theme', () => {

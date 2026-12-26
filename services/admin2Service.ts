@@ -601,6 +601,43 @@ export const admin2 = {
   patchError: (id: number, patch: { status?: string; adminNote?: string }) => req<{ ok: boolean }>('/api/admin/v2/errors', { method: 'PATCH', body: { id, ...patch } }),
   systemHealth: () => req<AdminSystemHealth>('/api/admin/v2/system/health'),
   aiKeys: (fresh = false) => req<AdminAiKeys>('/api/admin/v2/system/ai-keys' + (fresh ? '?fresh=1' : '')),
+  analyticsStudioPulse: (range: AdminRangeKey, opts: { includeTests?: boolean; active?: number } = {}) =>
+    req<AdminStudioPulse>(`/api/admin/v2/analytics-studio${query({
+      mode: 'pulse',
+      range,
+      includeTests: opts.includeTests ? 1 : undefined,
+      active: opts.active || undefined,
+    })}`),
+  analyticsStudioDeep: (range: AdminRangeKey, opts: { includeTests?: boolean; active?: number } = {}) =>
+    req<AdminStudioDeep>(`/api/admin/v2/analytics-studio${query({
+      mode: 'deep',
+      range,
+      includeTests: opts.includeTests ? 1 : undefined,
+      active: opts.active || undefined,
+    })}`),
+};
+
+export type AdminStudioPulse = {
+  mode: 'pulse';
+  range: { key: AdminRangeKey; label: string };
+  series: import('../lib/admin/analyticsStudio').StudioDailyPoint[];
+  prevSeries: import('../lib/admin/analyticsStudio').StudioDailyPoint[];
+  liveVisits: import('../lib/admin/analyticsStudio').LiveVisitRow[];
+  versionComparison: import('../lib/admin/analyticsStudio').VersionComparisonRow[];
+  topFeatures: import('../lib/admin/analyticsStudio').FeatureUsageRow[];
+};
+
+export type AdminStudioDeep = {
+  mode: 'deep';
+  range: { key: AdminRangeKey; label: string };
+  features: import('../lib/admin/analyticsStudio').FeatureUsageRow[];
+  hoursHeatmap: import('../lib/admin/analyticsStudio').HoursHeatmapData;
+  astrologer: import('../lib/admin/analyticsStudio').AstrologerSpotlight;
+  feed: import('../lib/admin/analyticsStudio').FeedSpotlight;
+  aiEconomics: import('../lib/admin/analyticsStudio').AiEconomicsData;
+  premium: import('../lib/admin/analyticsStudio').PremiumBreakdown;
+  paywallPlaces: Array<{ label: string; count: number; note?: string }>;
+  dropoffs: import('../lib/admin/analyticsStudio').FunnelDropoffs;
 };
 
 
