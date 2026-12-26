@@ -174,8 +174,10 @@ export async function collectWaits(period: Period, db: Queryable = getPool()): P
     const jobs = (await db.query(
       `SELECT COUNT(*) FILTER (WHERE status = 'ready')::int AS ready,
               COUNT(*) FILTER (WHERE status = 'failed')::int AS failed,
-              percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM updated_at - created_at)) FILTER (WHERE status = 'ready') AS median,
-              percentile_cont(0.9) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM updated_at - created_at)) FILTER (WHERE status = 'ready') AS p90
+              percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM updated_at - created_at))
+                FILTER (WHERE status = 'ready' AND EXTRACT(EPOCH FROM updated_at - created_at) BETWEEN 1 AND 1800) AS median,
+              percentile_cont(0.9) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM updated_at - created_at))
+                FILTER (WHERE status = 'ready' AND EXTRACT(EPOCH FROM updated_at - created_at) BETWEEN 1 AND 1800) AS p90
        FROM natal_reading_jobs WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz`, params,
     )).rows[0] || {};
     server.push({ key: 'natal_reading', label: 'Подробный разбор натальной карты', count: n(jobs.ready) + n(jobs.failed),
