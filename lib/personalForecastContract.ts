@@ -259,9 +259,9 @@ export const DYNAMIC_FORECAST_TOPIC_KEYS = [
 ] as const satisfies readonly DynamicForecastTopicKey[];
 
 export const PERSONAL_FORECAST_PROMPT_VERSION = withPersonalForecastVoiceVersion(
-  'personal-forecast-feed.v76-dated-natal-horoscope-no-soft-cliche-v33',
+  'personal-forecast-feed.v77-dated-natal-horoscope-no-softness-no-schedule-v34',
 );
-export const PERSONAL_FORECAST_CACHE_VERSION = 'personal-forecast-cache-v40-dated-natal-horoscope-v33';
+export const PERSONAL_FORECAST_CACHE_VERSION = 'personal-forecast-cache-v41-dated-natal-horoscope-v34';
 /** Input/cache identity, not an astrological calculation version. */
 export const PERSONAL_FORECAST_CALCULATION_VERSION = 'personal-forecast-swiss-dated-natal-v17';
 export const PERSONAL_FORECAST_CONTRACT_VERSION = 'personal-forecast-feed-v34-direct-prose';
