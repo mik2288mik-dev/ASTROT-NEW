@@ -5,7 +5,7 @@ import type { UserProfile } from '../../types';
 import { hasActivePremium } from '../../lib/accessMatrix';
 import { resolveDistributionChannel } from '../../lib/distributionChannel';
 import { getGooglePlayOneTimeEntry } from '../../lib/googlePlayCatalog';
-import { getUiLanguage, subscribeUiLanguage } from '../../lib/i18n';
+import { getUiLanguage, subscribeUiLanguage, type UiLanguage } from '../../lib/i18n';
 import { ONE_TIME_PRODUCTS, getLocalizedOneTimeProduct, hasEsoAccess, hasSeasonAheadAccess, type OneTimeProductId } from '../../lib/oneTimeProducts';
 import { getInstalledPlayRegionMode } from '../../services/accountAuthService';
 import { loadGooglePlayOneTimeProducts } from '../../services/googlePlayBillingService';
@@ -58,7 +58,7 @@ type NeboShopProps = {
 
 /** «Магазин» as on the canvas: code, Plus, esoterica, gifts, support. Prices come from the RuStore console. */
 export function NeboShop({ profile, plusContent }: NeboShopProps) {
-  const lang = useSyncExternalStore(subscribeUiLanguage, getUiLanguage, () => 'ru');
+  const lang = useSyncExternalStore<UiLanguage>(subscribeUiLanguage, getUiLanguage, () => 'ru');
   const isGooglePlay = resolveDistributionChannel() === 'google_play';
   const [playIntl, setPlayIntl] = useState(false);
   const [playPrices, setPlayPrices] = useState<Record<string, string>>({});
