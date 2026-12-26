@@ -57,12 +57,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(200).json(generated);
     }
 
-    const auth = await requireAppUser(req, { allowGuest: false });
+    const cacheOnly = req.query.cacheOnly === '1' || req.query.cacheOnly === 'true';
+    let auth;
+    try {
+      auth = await requireAppUser(req, { allowGuest: false });
+    } catch {
+      if (cacheOnly) return res.status(200).json({ cached: false, year });
+      return res.status(401).json({ code: 'AUTH_REQUIRED' });
+    }
     const userId = String(auth.userId);
     const cacheKey = `year_ahead:${year}:${YEAR_AHEAD_PROMPT_VERSION}`;
     const existing = await db.content_interpretations.getByUser(userId, 'premium', 'forecast', 'yearly', cacheKey, false);
     if (existing?.content && Array.isArray((existing.content as YearAheadGeneratedPayload).rows)) {
       return res.status(200).json(existing.content);
+    }
+    if (cacheOnly) {
+      return res.status(200).json({ cached: false, year });
     }
 
     const user = await db.users.get(userId);

@@ -16,7 +16,7 @@ import { CANVAS_CSS, CANVAS_FONTS } from '../../lib/canvasApp/canvasStyles';
 import { createCanvasAccessJourney, createdDuringSignIn, purchaseReturnState } from '../../lib/canvasApp/accessJourney';
 import { buildCanvasChapters, buildCanvasDayCard, buildCanvasDayRune, buildCanvasMood, buildCanvasOracle, buildCanvasPeriod, buildCanvasPeople, buildCanvasYear, buildCanvasPurchases, buildCanvasRealData, buildCanvasToday, canvasDateLine, canvasSignKey, type CanvasRealData } from '../../lib/canvasApp/realData';
 import { calculateExtendedSynastry, getCachedDailySignHoroscope, getCachedWeeklySignHoroscope, getCompatibilityPreview, type CompatibilityPreviewPerson } from '../../services/astrologyService';
-import { apiFetch, apiUrl, clearAppSessionAndLocalData } from '../../services/apiClient';
+import { apiFetch, apiUrl, clearAppSessionAndLocalData, hasNativeAppSession } from '../../services/apiClient';
 import { drawPoster, POSTER_STYLES, savePoster, type PosterStyle } from '../../lib/canvasApp/poster';
 import { isCanonicalNatalChart } from '../../lib/natalCalculationProof';
 import type { NatalChartDataV2 } from '../../lib/natalChartV2Types';
@@ -270,6 +270,7 @@ let accountLoadBroken = false;
 
 async function loadAccount(): Promise<LoadedAccount | null> {
   if (requiresExplicitAuthentication()) return null;
+  if (Capacitor.isNativePlatform() && !(await hasNativeAppSession())) return null;
   try {
     const profile = await getProfile({ maxAttempts: 2 });
     if (!profile) return null;
@@ -1463,37 +1464,50 @@ export default function CanvasApp() {
       let purchases: string[][] = [];
       let year: CanvasRealData['year'];
       let yearError = false;
+      let yearAiLoaded = false;
+      let yearAiRequested = false;
+      const applyYearAiData = (aiData: { year?: number; rows?: string[][]; best?: string[][] } | null) => {
+        if (cancelled || !aiData || !Array.isArray(aiData.rows) || aiData.rows.length < 12) return;
+        yearAiLoaded = true;
+        const prevYear = year;
+        const aiView = {
+          rows: aiData.rows,
+          best: Array.isArray(aiData.best) && aiData.best.length ? aiData.best : (prevYear?.best || []),
+          forCalendarYear: (calYear: number) => {
+            if (calYear === (aiData.year || 2027)) {
+              return {
+                rows: aiData.rows!,
+                best: Array.isArray(aiData.best) && aiData.best.length ? aiData.best! : (prevYear?.best || []),
+              };
+            }
+            return prevYear?.forCalendarYear ? prevYear.forCalendarYear(calYear) : { rows: aiData.rows!, best: aiData.best || [] };
+          },
+        };
+        year = aiView as CanvasRealData['year'];
+        renderNow();
+      };
+      const ensureYearAiGenerated = () => {
+        if (cancelled || yearAiLoaded || yearAiRequested || localPreview || !loaded || loaded.profile.isGuest) return;
+        yearAiRequested = true;
+        void apiFetch('/api/content/forecast/year?year=2027', { method: 'GET' })
+          .then((r) => (r.ok ? r.json() : null))
+          .then(applyYearAiData)
+          .catch(() => { yearAiRequested = false; });
+      };
       const prepareYear = (engine: typeof import('astronomy-engine')) => {
         if (cancelled) return;
         try {
           year = buildCanvasYear(engine, loaded?.profile ?? {}, loaded?.chart ?? snapshot?.chart);
         } catch { yearError = true; }
         renderNow();
-        // Overlay real one-shot AI 12-month reading for 2027 (cached durably on server/local)
+        // On startup only read cached 2027 AI text (fast); full generation runs lazily when opening «Год вперёд».
+        if (!localPreview && (!loaded || loaded.profile.isGuest)) return;
         const yearReq = localPreview
           ? fetch('/api/content/forecast/year?preview=local&year=2027', { credentials: 'include' })
-          : apiFetch('/api/content/forecast/year?year=2027', { method: 'GET' });
+          : apiFetch('/api/content/forecast/year?year=2027&cacheOnly=1', { method: 'GET' });
         void yearReq
           .then((r) => (r.ok ? r.json() : null))
-          .then((aiData: { year?: number; rows?: string[][]; best?: string[][] } | null) => {
-            if (cancelled || !aiData || !Array.isArray(aiData.rows) || aiData.rows.length < 12) return;
-            const prevYear = year;
-            const aiView = {
-              rows: aiData.rows,
-              best: Array.isArray(aiData.best) && aiData.best.length ? aiData.best : (prevYear?.best || []),
-              forCalendarYear: (calYear: number) => {
-                if (calYear === (aiData.year || 2027)) {
-                  return {
-                    rows: aiData.rows!,
-                    best: Array.isArray(aiData.best) && aiData.best.length ? aiData.best! : (prevYear?.best || []),
-                  };
-                }
-                return prevYear?.forCalendarYear ? prevYear.forCalendarYear(calYear) : { rows: aiData.rows!, best: aiData.best || [] };
-              },
-            };
-            year = aiView as CanvasRealData['year'];
-            renderNow();
-          })
+          .then(applyYearAiData)
           .catch(() => undefined);
       };
       let productState: Partial<CanvasRealData> = {};
@@ -1750,7 +1764,10 @@ export default function CanvasApp() {
         <CanvasErrorBoundary>
         <CanvasRoot
           key="app"
-          onTelemetryView={real ? (snap: CanvasTraceSnapshot) => updateTrace(loaded?.profile.id==null ? null : String(loaded.profile.id),snap) : undefined}
+          onTelemetryView={real ? (snap: CanvasTraceSnapshot) => {
+            updateTrace(loaded?.profile.id==null ? null : String(loaded.profile.id),snap);
+            if (snap.screen === 'year') ensureYearAiGenerated();
+          } : undefined}
           ref={attachCanvas}
           resolveApiUrl={apiUrl}
           signIn={real ? ((method: 'yandex' | 'vk' | 'email' | 'auth', app?: CanvasInstance, target?: unknown) =>

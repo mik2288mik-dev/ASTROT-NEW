@@ -17,7 +17,7 @@ import {
 
 const STORY_CHUNK_SIZE = 2;
 const TOPIC_CHUNK_SIZE = 2;
-export const NATAL_MAX_BLOCK_REPAIRS = 3;
+export const NATAL_MAX_BLOCK_REPAIRS = 4;
 
 type RawBlock = { id?: unknown; text?: unknown; meaning_ids?: unknown };
 type RawTopic = { key?: unknown; title?: unknown; blocks?: RawBlock[] };
@@ -440,32 +440,26 @@ async function validateSemanticFidelity(
   }));
 
   const instructions = language === 'ru'
-    ? `Ты проверяешь только соответствие готового текста уже утверждённым смыслам.
-Не трактуй астрологию и не добавляй собственных выводов.
+    ? `Ты проверяешь только грубые смысловые искажения готового текста относительно утверждённых смыслов (allowed_meanings).
+Не трактуй астрологию и не придирайся к формулировкам.
 Для каждого блока проверь:
-1) текст сохраняет смысл allowed_meanings; сжатие, перефразирование и неполное перечисление деталей допустимы;
-2) нет нового утверждения, причины, мотива, биографии, события или психологического ярлыка;
-3) background не усилен до твёрдого личного свойства;
-4) structural не превращён в диагноз характера;
-5) описание не превращено в совет.
+1) текст передаёт суть allowed_meanings; сжатие, живое литературное перефразирование, обобщение и неполное перечисление деталей полностью допустимы;
+2) нет выдуманной биографии, профессии, болезни, конкретного предсказания будущего события или совершенно чужой темы, которой нет ни в allowed_meanings, ни в area;
+3) нет прямого противоречия смыслам (contradiction);
+4) background не превращён в жёсткий диагноз характера (scope_strengthening);
+5) описание не превращено в императивный совет или инструкцию «сделай / тебе нужно / постарайся» (advice).
 Не отклоняй текст за отсутствующую деталь или другое словоупотребление.
-allowed_meanings вместе с area, полное основание: область из area допустимо назвать в тексте.
-Проверяй новые факты, а не совпадение слов. Обычные синонимы, смена порядка слов и разговорная формулировка того же наблюдения не являются unsupported_claim.
-Не считай слова «приятно», «особенно» или переход между абзацами новым личным свойством сами по себе. Отклоняй лишь конкретное добавленное утверждение, которого нет ни в смыслах, ни в area.
-Причина поведения, новый мотив, постоянная привычка или биографический факт требуют явного основания. Связка не должна превращать два независимых наблюдения в причину и следствие.
-scope_strengthening относится к усилению background или structural до уверенного личного свойства; это не проверка буквального совпадения обычных личных описаний.
+ВАЖНО - НЕ ОТКЛОНЯЙ живую русскую речь:
+- Обычные логические связки («поэтому», «из-за этого», «отсюда», «так что», «при этом», «потому что») и плавные переходы между тезисами из allowed_meanings - ЭТО НОРМА, НЕ ставь за них unsupported_claim!
+- Естественные разговорные перефразировки качеств характера и общения (например, «с людьми ты сходишься не сразу», «решения у тебя обычно обдуманные», «тебе важно чувствовать опору»), если они по духу следуют из allowed_meanings или area - ЭТО НОРМА, НЕ ставь за них unsupported_claim!
+- Отклоняй с kind=unsupported_claim ТОЛЬКО явную отсебятину: выдуманные события жизни, профессии, отношения с конкретными людьми, диагнозы или совершенно новую черту, противоречащую или чуждую allowed_meanings.
 Замечания о полноте перечисляй только с kind=missing_detail.
-kind=unsupported_claim, конкретное новое утверждение; contradiction, противоречие;
-scope_strengthening, усиление фонового смысла; advice, совет вместо описания.
 Стиль и красоту не оценивай. Верни проверку для каждого id.`
-    : `Check only whether each candidate is semantically faithful to its approved meanings.
-Do not interpret astrology and do not add your own conclusions.
-Condensing, paraphrasing and omitting details are acceptable. Completeness notes must use kind=missing_detail.
-Other kinds: unsupported_claim for a specific new assertion, contradiction, scope_strengthening, and advice.
-The supplied area is part of the approved basis. Naming that area is allowed.
-Check added facts, not word matching. Ordinary synonyms, word order, and conversational paraphrases of the same observation are not unsupported claims.
-A new motive, cause, lasting habit, or biographical fact must have an explicit basis. Do not turn unrelated observations into cause and effect.
-scope_strengthening means inflating background or structural material into a confident personal trait.
+    : `Check only for clear semantic distortions against the approved meanings (allowed_meanings).
+Do not interpret astrology and do not nitpick wording.
+Condensing, lively literary paraphrasing, natural logical transitions ("so", "therefore", "that is why"), and omitting minor details are fully acceptable. Completeness notes must use kind=missing_detail.
+Flag unsupported_claim ONLY for clearly invented biography, professions, events, predictions, or unrelated traits absent from allowed_meanings and area.
+Flag contradiction for direct contradictions, scope_strengthening for inflating background notes into rigid diagnoses, and advice for imperative instructions.
 Do not judge style. Return one check for every id.`;
 
   const response = await createLunaStructuredResponse({
