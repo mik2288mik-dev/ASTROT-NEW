@@ -42,6 +42,7 @@ import { useAndroidUpdateGate } from '../../services/useAndroidUpdateGate';
 import { useAppTelemetry, useTelemetrySection } from '../../services/useAppTelemetry';
 import { captureAppTrace } from '../../services/appTelemetryClient';
 import { canvasCheckoutEvent, canvasTraceView, type CanvasTraceSnapshot, type CanvasTraceView } from '../../lib/canvasApp/telemetry';
+import { TOP_LEVEL_REDUNDANT_DETAILS } from '../../lib/admin/telemetryCopy';
 import { clearOracleCreditOperation, readOracleCreditOperation, startOracleCreditOperation, type OracleCreditKind } from '../../services/oracleCreditOperation';
 import { reportClientError } from '../../services/clientErrorReport';
 import { buildCalculationProof } from '../../lib/natalCalculationProof';
@@ -302,7 +303,7 @@ async function loadReading({ profile, chart }: LoadedAccount): Promise<NatalUnif
  */
 function CanvasTrace({ account, view }: { account: string | null; view: CanvasTraceView }) {
   useAppTelemetry(account, view.screen, true, false);
-  useTelemetrySection(view.screen,view.detail);
+  useTelemetrySection(view.screen, view.detail, !TOP_LEVEL_REDUNDANT_DETAILS.has(view.detail));
   useEffect(() => {
     if (view.screen === 'paywall') captureAppTrace('product_event', {event_name:'paywall_view',label:'Открыт экран Premium',source:'canvas'}, 'paywall');
   }, [view.screen,view.detail]);

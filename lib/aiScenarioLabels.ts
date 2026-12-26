@@ -1,5 +1,5 @@
 /** Plain names of AI requests (the schema name of each generation) for the admin. */
-const AI_SCENARIO_LABELS: Record<string, string> = {
+export const AI_SCENARIO_LABELS: Record<string, string> = {
   personal_micro_forecast: 'Короткий личный прогноз',
   personal_future_forecast: 'Личный прогноз на будущее',
   personal_forecast_question_answer: 'Ответ на вопрос к прогнозу',

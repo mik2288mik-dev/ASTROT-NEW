@@ -88,36 +88,65 @@ export function moscowMonthStart(date: Date): Date {
   return fromZonedTime(`${formatInTimeZone(date, TZ, 'yyyy-MM')}-01T00:00:00`, TZ);
 }
 
+export const INTERNAL_USER_EXCLUDE_SQL = (alias = 'u') =>
+  `COALESCE(${alias}.is_admin, FALSE) = FALSE AND NOT EXISTS (SELECT 1 FROM admin_users au WHERE au.user_id = ${alias}.id AND au.status = 'active')`;
+
+const EXCLUDE_INTERNAL_BY_ID_SQL = (col = 'user_id') =>
+  `NOT EXISTS (SELECT 1 FROM users _iu WHERE _iu.id = ${col} AND (COALESCE(_iu.is_admin, FALSE) = TRUE OR EXISTS (SELECT 1 FROM admin_users _au WHERE _au.user_id = _iu.id AND _au.status = 'active')))`;
+
+export function buildActivitySql(excludeInternal = false): string {
+  const internalFilter = excludeInternal ? ` AND ${EXCLUDE_INTERNAL_BY_ID_SQL('user_id')}` : '';
+  const internalFilterAlias = (alias: string) => (excludeInternal ? ` AND ${EXCLUDE_INTERNAL_BY_ID_SQL(`${alias}.user_id`)}` : '');
+  return `acts AS (
+  SELECT e.user_id, e.occurred_at AT TIME ZONE 'UTC' AS at FROM user_app_events e
+  WHERE e.user_id IS NOT NULL AND e.occurred_at >= $1::timestamptz AT TIME ZONE 'UTC' AND e.occurred_at < $2::timestamptz AT TIME ZONE 'UTC'
+    AND COALESCE(e.source, '') <> ALL('{${SYSTEM_EVENT_SOURCES.join(',')}}'::text[])${internalFilterAlias('e')}
+  UNION ALL SELECT v.user_id, e.occurred_at AS at FROM product_trace_events e
+  JOIN product_trace_visits v ON v.id = e.visit_id
+  WHERE v.user_id IS NOT NULL AND v.metadata->>'distributionChannel' IS DISTINCT FROM 'development'
+    AND e.occurred_at >= $1::timestamptz AND e.occurred_at < $2::timestamptz${internalFilterAlias('v')}
+  UNION ALL SELECT s.user_id, s.created_at AT TIME ZONE 'UTC' FROM app_sessions s
+  WHERE s.created_at >= $1::timestamptz AT TIME ZONE 'UTC' AND s.created_at < $2::timestamptz AT TIME ZONE 'UTC'${internalFilterAlias('s')}
+  UNION ALL SELECT s.user_id, s.last_seen_at AT TIME ZONE 'UTC' FROM app_sessions s
+  WHERE s.last_seen_at >= $1::timestamptz AT TIME ZONE 'UTC' AND s.last_seen_at < $2::timestamptz AT TIME ZONE 'UTC'${internalFilterAlias('s')}
+  UNION ALL SELECT us.user_id, us.started_at AT TIME ZONE 'UTC' FROM user_sessions us
+  WHERE us.started_at >= $1::timestamptz AT TIME ZONE 'UTC' AND us.started_at < $2::timestamptz AT TIME ZONE 'UTC'${internalFilterAlias('us')}
+  UNION ALL SELECT us.user_id, us.last_seen_at AT TIME ZONE 'UTC' FROM user_sessions us
+  WHERE us.last_seen_at >= $1::timestamptz AT TIME ZONE 'UTC' AND us.last_seen_at < $2::timestamptz AT TIME ZONE 'UTC'${internalFilterAlias('us')}
+  UNION ALL SELECT o.user_id, o.occurred_at FROM nebo_ops_outbox o
+  WHERE o.user_id IS NOT NULL AND o.event_type IN ('login', 'activity')
+    AND o.occurred_at >= $1::timestamptz AND o.occurred_at < $2::timestamptz${internalFilter}
+)`;
+}
+
 /**
  * Rows (user_id, at) for every trace of a person between $1 and $2 (timestamptz).
  * Legacy TIMESTAMP columns store UTC wall time, TIMESTAMPTZ columns absolute instants.
  */
-export const ACTIVITY_SQL = `acts AS (
-  SELECT e.user_id, e.occurred_at AT TIME ZONE 'UTC' AS at FROM user_app_events e
-  WHERE e.user_id IS NOT NULL AND e.occurred_at >= $1::timestamptz AT TIME ZONE 'UTC' AND e.occurred_at < $2::timestamptz AT TIME ZONE 'UTC'
-    AND COALESCE(e.source, '') <> ALL('{${SYSTEM_EVENT_SOURCES.join(',')}}'::text[])
-  UNION ALL SELECT s.user_id, s.created_at AT TIME ZONE 'UTC' FROM app_sessions s
-  WHERE s.created_at >= $1::timestamptz AT TIME ZONE 'UTC' AND s.created_at < $2::timestamptz AT TIME ZONE 'UTC'
-  UNION ALL SELECT s.user_id, s.last_seen_at AT TIME ZONE 'UTC' FROM app_sessions s
-  WHERE s.last_seen_at >= $1::timestamptz AT TIME ZONE 'UTC' AND s.last_seen_at < $2::timestamptz AT TIME ZONE 'UTC'
-  UNION ALL SELECT us.user_id, us.started_at AT TIME ZONE 'UTC' FROM user_sessions us
-  WHERE us.started_at >= $1::timestamptz AT TIME ZONE 'UTC' AND us.started_at < $2::timestamptz AT TIME ZONE 'UTC'
-  UNION ALL SELECT us.user_id, us.last_seen_at AT TIME ZONE 'UTC' FROM user_sessions us
-  WHERE us.last_seen_at >= $1::timestamptz AT TIME ZONE 'UTC' AND us.last_seen_at < $2::timestamptz AT TIME ZONE 'UTC'
-  UNION ALL SELECT o.user_id, o.occurred_at FROM nebo_ops_outbox o
-  WHERE o.user_id IS NOT NULL AND o.event_type IN ('login', 'activity')
-    AND o.occurred_at >= $1::timestamptz AND o.occurred_at < $2::timestamptz
-)`;
+export const ACTIVITY_SQL = buildActivitySql(false);
 
-/** Paid RuStore periods between $1 and $2; a renewal is any paid period after the person's first one. */
-const PAYMENTS_SQL = `pays AS (
-  SELECT o.user_id, o.payload_json->>'productId' AS product, o.occurred_at,
+/** Paid RuStore periods between $1 and $2 (excluding Telegram Stars and sandbox); renewal is any paid RuStore period after the person's first one. */
+function buildPaymentsSql(excludeInternal = false): string {
+  const internalFilter = excludeInternal ? ` AND ${EXCLUDE_INTERNAL_BY_ID_SQL('o.user_id')}` : '';
+  return `pays AS (
+  SELECT o.user_id,
+         o.payload_json->>'productId' AS product,
+         NULLIF(o.payload_json->>'amountRub', '')::numeric AS amount_rub,
+         o.occurred_at,
          EXISTS (SELECT 1 FROM nebo_ops_outbox p WHERE p.user_id = o.user_id AND p.event_type = 'payment_confirmed'
+                   AND COALESCE(p.payload_json->>'provider', 'rustore') <> 'telegram_stars'
+                   AND COALESCE(p.payload_json->>'productId', '') <> ''
                    AND p.occurred_at < o.occurred_at AND COALESCE(p.payload_json->>'sandbox', 'false') <> 'true') AS renewal
   FROM nebo_ops_outbox o
-  WHERE o.event_type = 'payment_confirmed' AND COALESCE(o.payload_json->>'sandbox', 'false') <> 'true'
-    AND o.occurred_at >= $1::timestamptz AND o.occurred_at < $2::timestamptz
+  WHERE o.event_type = 'payment_confirmed'
+    AND COALESCE(o.payload_json->>'provider', 'rustore') <> 'telegram_stars'
+    AND COALESCE(o.payload_json->>'productId', '') <> ''
+    AND COALESCE(o.payload_json->>'sandbox', 'false') <> 'true'
+    AND o.occurred_at >= $1::timestamptz AND o.occurred_at < $2::timestamptz${internalFilter}
 )`;
+}
+
+const PAYMENTS_SQL = buildPaymentsSql(false);
 
 export type Metrics = {
   firstLaunches: number;
@@ -148,6 +177,9 @@ export type Metrics = {
   sources: Count[];
   totalUsers: number;
   premiumActive: number;
+  newWithChart?: number;
+  newNonGuest?: number;
+  appHealth?: { totalRequests: number; failedRequests: number; okRatePct: number | null };
 };
 
 const n = (value: unknown) => Number(value || 0);
@@ -176,31 +208,67 @@ export const PERSON_SOURCE_SQL = SOURCE_SQL;
 export const PERSON_SOURCE_JOINS = `LEFT JOIN mytracker_users mt ON mt.user_id = u.id
   LEFT JOIN user_acquisition_keys ak ON ak.user_id = u.id`;
 
-export async function collectMetrics(period: Period, db: Queryable = getPool()): Promise<Metrics> {
+export type MetricsFilterOptions = { excludeInternal?: boolean; onlyWithChart?: boolean };
+
+export async function collectMetrics(
+  period: Period,
+  db: Queryable = getPool(),
+  options: MetricsFilterOptions = {},
+): Promise<Metrics> {
+  const excludeInternal = options.excludeInternal === true;
+  const userFilter = excludeInternal ? ` AND ${INTERNAL_USER_EXCLUDE_SQL('u')}` : '';
+  const idFilter = (col: string) => (excludeInternal ? ` AND ${EXCLUDE_INTERNAL_BY_ID_SQL(col)}` : '');
+  const activityCte = buildActivitySql(excludeInternal);
+  const paymentsCte = buildPaymentsSql(excludeInternal);
   const params = [period.start.toISOString(), period.end.toISOString()];
-  const [people, money, lists] = await Promise.all([
+  const [people, money, lists, health] = await Promise.all([
     db.query(
-      `WITH ${ACTIVITY_SQL},
-       fresh AS (SELECT u.id, u.created_at, u.platform FROM users u
-                 WHERE u.created_at >= $1::timestamptz AND u.created_at < $2::timestamptz),
-       first_identity AS (SELECT user_id, MIN(created_at) AS at FROM account_identities GROUP BY user_id)
+      `WITH ${activityCte},
+       fresh AS (SELECT u.id, u.created_at, u.platform, u.is_guest FROM users u
+                 WHERE u.created_at >= $1::timestamptz AND u.created_at < $2::timestamptz${userFilter}),
+       first_identity AS (SELECT user_id, MIN(created_at) AS at FROM account_identities GROUP BY user_id),
+       trace_pe AS (
+         SELECT v.user_id, e.payload_json->>'event_name' AS event_name
+         FROM product_trace_events e JOIN product_trace_visits v ON v.id = e.visit_id
+         WHERE e.event_type = 'product_event' AND v.user_id IS NOT NULL
+           AND v.metadata->>'distributionChannel' IS DISTINCT FROM 'development'
+           AND e.occurred_at >= $1::timestamptz AND e.occurred_at < $2::timestamptz${idFilter('v.user_id')}
+       )
        SELECT
          (SELECT COUNT(*) FROM fresh)::int AS first_launches,
          (SELECT COUNT(*) FROM fresh WHERE platform = 'native')::int AS first_launches_app,
+         (SELECT COUNT(*) FROM fresh WHERE COALESCE(is_guest, FALSE) = FALSE)::int AS new_non_guest,
+         (SELECT COUNT(*) FROM fresh f WHERE EXISTS (SELECT 1 FROM natal_charts c WHERE c.user_id = f.id))::int AS new_with_chart,
          (SELECT COUNT(DISTINCT user_id) FROM acts)::int AS active,
          (SELECT COUNT(DISTINCT a.user_id) FROM acts a WHERE NOT EXISTS (SELECT 1 FROM fresh f WHERE f.id = a.user_id))::int AS returning,
          (SELECT COUNT(*) FROM first_identity fi
-            WHERE fi.at >= $1::timestamptz AT TIME ZONE 'UTC' AND fi.at < $2::timestamptz AT TIME ZONE 'UTC')::int AS registrations,
-         (SELECT COUNT(DISTINCT e.user_id) FROM user_app_events e
-            WHERE e.event_type = ANY($3::text[]) AND e.occurred_at >= $1::timestamptz AT TIME ZONE 'UTC'
-              AND e.occurred_at < $2::timestamptz AT TIME ZONE 'UTC')::int AS paywall_viewers,
-         (SELECT COUNT(DISTINCT e.user_id) FROM user_app_events e
-            WHERE e.event_type = ANY($4::text[]) AND e.occurred_at >= $1::timestamptz AT TIME ZONE 'UTC'
-              AND e.occurred_at < $2::timestamptz AT TIME ZONE 'UTC')::int AS checkout_started,
-         (SELECT COUNT(DISTINCT e.user_id) FROM user_app_events e WHERE e.event_type = 'purchase_failed'
-            AND e.occurred_at >= $1::timestamptz AT TIME ZONE 'UTC' AND e.occurred_at < $2::timestamptz AT TIME ZONE 'UTC')::int AS checkout_failed,
-         (SELECT COUNT(DISTINCT e.user_id) FROM user_app_events e WHERE e.event_type = 'purchase_cancelled'
-            AND e.occurred_at >= $1::timestamptz AT TIME ZONE 'UTC' AND e.occurred_at < $2::timestamptz AT TIME ZONE 'UTC')::int AS checkout_cancelled,
+            WHERE fi.at >= $1::timestamptz AT TIME ZONE 'UTC' AND fi.at < $2::timestamptz AT TIME ZONE 'UTC'${idFilter('fi.user_id')})::int AS registrations,
+         (SELECT COUNT(DISTINCT uid) FROM (
+            SELECT e.user_id AS uid FROM user_app_events e
+            WHERE e.event_type = ANY($3::text[]) AND e.user_id IS NOT NULL
+              AND e.occurred_at >= $1::timestamptz AT TIME ZONE 'UTC' AND e.occurred_at < $2::timestamptz AT TIME ZONE 'UTC'${idFilter('e.user_id')}
+            UNION
+            SELECT user_id AS uid FROM trace_pe WHERE event_name = ANY($3::text[])
+         ) pv)::int AS paywall_viewers,
+         (SELECT COUNT(DISTINCT uid) FROM (
+            SELECT e.user_id AS uid FROM user_app_events e
+            WHERE e.event_type = ANY($4::text[]) AND e.user_id IS NOT NULL
+              AND e.occurred_at >= $1::timestamptz AT TIME ZONE 'UTC' AND e.occurred_at < $2::timestamptz AT TIME ZONE 'UTC'${idFilter('e.user_id')}
+            UNION
+            SELECT user_id AS uid FROM trace_pe WHERE event_name = ANY($4::text[])
+         ) cs)::int AS checkout_started,
+         (SELECT COUNT(DISTINCT uid) FROM (
+            SELECT e.user_id AS uid FROM user_app_events e WHERE e.event_type = 'purchase_failed' AND e.user_id IS NOT NULL
+              AND e.occurred_at >= $1::timestamptz AT TIME ZONE 'UTC' AND e.occurred_at < $2::timestamptz AT TIME ZONE 'UTC'${idFilter('e.user_id')}
+            UNION
+            SELECT user_id AS uid FROM trace_pe WHERE event_name = 'purchase_failed'
+         ) cf)::int AS checkout_failed,
+         (SELECT COUNT(DISTINCT uid) FROM (
+            SELECT e.user_id AS uid FROM user_app_events e WHERE e.event_type = 'purchase_cancelled' AND e.user_id IS NOT NULL
+              AND e.occurred_at >= $1::timestamptz AT TIME ZONE 'UTC' AND e.occurred_at < $2::timestamptz AT TIME ZONE 'UTC'${idFilter('e.user_id')}
+            UNION
+            SELECT user_id AS uid FROM trace_pe WHERE event_name = 'purchase_cancelled'
+         ) cc)::int AS checkout_cancelled,
          (SELECT COUNT(*) FROM fresh f WHERE f.created_at <= $2::timestamptz - INTERVAL '24 hours')::int AS activation_cohort,
          (SELECT COUNT(*) FROM fresh f WHERE f.created_at <= $2::timestamptz - INTERVAL '24 hours' AND (
             EXISTS (SELECT 1 FROM natal_charts c WHERE c.user_id = f.id
@@ -211,31 +279,31 @@ export async function collectMetrics(period: Period, db: Queryable = getPool()):
             WHERE t.created_at >= $1::timestamptz AT TIME ZONE 'UTC' AND t.created_at < $2::timestamptz AT TIME ZONE 'UTC')::int AS support_tickets,
          (SELECT COUNT(*) FROM nebo_ops_outbox o WHERE o.event_type IN ('ai_error', 'technical_error')
             AND o.occurred_at >= $1::timestamptz AND o.occurred_at < $2::timestamptz)::int AS errors,
-         (SELECT COUNT(*) FROM users)::int AS total_users,
+         (SELECT COUNT(*) FROM users u WHERE TRUE${userFilter})::int AS total_users,
          (SELECT COUNT(DISTINCT u.id) FROM users u
             LEFT JOIN premium_entitlements pe ON pe.user_id = u.id AND pe.status = 'active'
               AND pe.ends_at > (NOW() AT TIME ZONE 'UTC')
-           WHERE u.premium_until > NOW() OR pe.user_id IS NOT NULL)::int AS premium_active`,
+           WHERE (u.premium_until > NOW() OR pe.user_id IS NOT NULL)${userFilter})::int AS premium_active`,
       [...params, PAYWALL_EVENTS, CHECKOUT_EVENTS, FIRST_VALUE_EVENTS],
     ),
     db.query(
-      `WITH ${PAYMENTS_SQL}
+      `WITH ${paymentsCte}
        SELECT
-         (SELECT COALESCE(jsonb_agg(jsonb_build_object('product', product, 'renewal', renewal, 'count', count)), '[]'::jsonb)
-            FROM (SELECT product, renewal, COUNT(*)::int AS count FROM pays GROUP BY 1, 2) x) AS paid,
+         (SELECT COALESCE(jsonb_agg(jsonb_build_object('product', product, 'renewal', renewal, 'count', count, 'known_rub', known_rub)), '[]'::jsonb)
+            FROM (SELECT product, renewal, COUNT(*)::int AS count, COALESCE(SUM(amount_rub), 0)::numeric AS known_rub FROM pays GROUP BY 1, 2) x) AS paid,
          (SELECT COUNT(DISTINCT user_id) FROM pays)::int AS buyers,
          ${['trial_started', 'subscription_cancelled', 'payment_refunded', 'subscription_expired'].map((type) =>
            `(SELECT COUNT(*) FROM nebo_ops_outbox o WHERE o.event_type = '${type}'
               AND COALESCE(o.payload_json->>'sandbox', 'false') <> 'true'
-              AND o.occurred_at >= $1::timestamptz AND o.occurred_at < $2::timestamptz)::int AS ${type}`).join(',\n         ')},
+              AND o.occurred_at >= $1::timestamptz AND o.occurred_at < $2::timestamptz${idFilter('o.user_id')})::int AS ${type}`).join(',\n         ')},
          (SELECT COUNT(*) FROM star_payments p WHERE COALESCE(p.status, 'completed') <> 'refunded'
-            AND p.created_at >= $1::timestamptz AT TIME ZONE 'UTC' AND p.created_at < $2::timestamptz AT TIME ZONE 'UTC')::int AS stars_payments,
+            AND p.created_at >= $1::timestamptz AT TIME ZONE 'UTC' AND p.created_at < $2::timestamptz AT TIME ZONE 'UTC'${idFilter('p.user_id')})::int AS stars_payments,
          (SELECT COALESCE(SUM(p.stars_amount), 0) FROM star_payments p WHERE COALESCE(p.status, 'completed') <> 'refunded'
-            AND p.created_at >= $1::timestamptz AT TIME ZONE 'UTC' AND p.created_at < $2::timestamptz AT TIME ZONE 'UTC')::int AS stars_amount`,
+            AND p.created_at >= $1::timestamptz AT TIME ZONE 'UTC' AND p.created_at < $2::timestamptz AT TIME ZONE 'UTC'${idFilter('p.user_id')})::int AS stars_amount`,
       params,
     ),
     db.query(
-      `WITH fresh AS (SELECT u.* FROM users u WHERE u.created_at >= $1::timestamptz AND u.created_at < $2::timestamptz),
+      `WITH fresh AS (SELECT u.* FROM users u WHERE u.created_at >= $1::timestamptz AND u.created_at < $2::timestamptz${userFilter}),
        first_identity AS (SELECT DISTINCT ON (user_id) user_id, provider, created_at FROM account_identities ORDER BY user_id, created_at, id)
        SELECT
          (SELECT COALESCE(jsonb_agg(jsonb_build_object('label', label, 'count', count)), '[]'::jsonb) FROM (
@@ -243,20 +311,43 @@ export async function collectMetrics(period: Period, db: Queryable = getPool()):
             FROM fresh u ${PERSON_SOURCE_JOINS} GROUP BY 1) x) AS sources,
          (SELECT COALESCE(jsonb_agg(jsonb_build_object('label', provider, 'count', count)), '[]'::jsonb) FROM (
             SELECT provider, COUNT(*)::int AS count FROM first_identity
-            WHERE created_at >= $1::timestamptz AT TIME ZONE 'UTC' AND created_at < $2::timestamptz AT TIME ZONE 'UTC'
+            WHERE created_at >= $1::timestamptz AT TIME ZONE 'UTC' AND created_at < $2::timestamptz AT TIME ZONE 'UTC'${idFilter('user_id')}
             GROUP BY 1) x) AS providers`,
       params,
     ),
+    db.query(
+      `SELECT
+         COUNT(*)::int AS total_requests,
+         COUNT(*) FILTER (WHERE
+           e.payload_json->>'outcome' NOT IN ('success', 'cancelled', 'aborted', 'expected_unauth', 'cache_miss')
+           AND NOT (COALESCE(NULLIF(e.payload_json->>'status',''),'0')::int = 401 AND split_part(COALESCE(e.payload_json->>'operation',''), '?', 1) ~ '^/api/(users/(me|profile)|app/(promo-popup|entry-announcement)|auth/|content/forecast/year)')
+           AND NOT (COALESCE(NULLIF(e.payload_json->>'status',''),'0')::int = 404 AND split_part(COALESCE(e.payload_json->>'operation',''), '?', 1) ~ '/(forecast/personal|content/natal/reading)')
+         )::int AS failed_requests
+       FROM product_trace_events e JOIN product_trace_visits v ON v.id = e.visit_id
+       WHERE e.event_type = 'request_finished'
+         AND v.metadata->>'distributionChannel' IS DISTINCT FROM 'development'
+         AND e.occurred_at >= $1::timestamptz AND e.occurred_at < $2::timestamptz`,
+      params,
+    ).catch(() => ({ rows: [{ total_requests: 0, failed_requests: 0 }] })),
   ]);
   const p = people.rows[0] || {};
   const m = money.rows[0] || {};
   const l = lists.rows[0] || {};
-  const paid = (Array.isArray(m.paid) ? m.paid : []) as Array<{ product: string; renewal: boolean; count: number }>;
+  const h = health.rows[0] || {};
+  const totalReq = n(h.total_requests);
+  const failedReq = n(h.failed_requests);
+  const paid = (Array.isArray(m.paid) ? m.paid : []) as Array<{ product: string; renewal: boolean; count: number; known_rub?: number }>;
   const byPlan = new Map<string, number>();
   for (const row of paid) byPlan.set(planLabel(row.product), (byPlan.get(planLabel(row.product)) || 0) + n(row.count));
+  const rowRevenue = (row: { product: string; count: number; known_rub?: number }) => {
+    const known = Number(row.known_rub || 0);
+    return known > 0 ? known : planPriceRub(row.product) * n(row.count);
+  };
   return {
     firstLaunches: n(p.first_launches),
     firstLaunchesApp: n(p.first_launches_app),
+    newWithChart: n(p.new_with_chart),
+    newNonGuest: n(p.new_non_guest),
     registrations: n(p.registrations),
     registrationsByProvider: counts(l.providers, PROVIDER_LABELS),
     active: n(p.active),
@@ -264,8 +355,8 @@ export async function collectMetrics(period: Period, db: Queryable = getPool()):
     payments: paid.reduce((sum, row) => sum + n(row.count), 0),
     firstPayments: paid.filter((row) => !row.renewal).reduce((sum, row) => sum + n(row.count), 0),
     renewals: paid.filter((row) => row.renewal).reduce((sum, row) => sum + n(row.count), 0),
-    revenueRub: paid.reduce((sum, row) => sum + planPriceRub(row.product) * n(row.count), 0),
-    unpricedPeriods: paid.filter(row=>!getPremiumPlan(row.product)).reduce((sum,row)=>sum+n(row.count),0),
+    revenueRub: Math.round(paid.reduce((sum, row) => sum + rowRevenue(row), 0)),
+    unpricedPeriods: paid.filter((row) => Number(row.known_rub || 0) <= 0 && !getPremiumPlan(row.product)).reduce((sum, row) => sum + n(row.count), 0),
     paymentsByPlan: [...byPlan].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count),
     trials: n(m.trial_started),
     cancellations: n(m.subscription_cancelled),
@@ -283,16 +374,25 @@ export async function collectMetrics(period: Period, db: Queryable = getPool()):
     sources: counts(l.sources),
     totalUsers: n(p.total_users),
     premiumActive: n(p.premium_active),
+    appHealth: {
+      totalRequests: totalReq,
+      failedRequests: failedReq,
+      okRatePct: totalReq > 0 ? Math.round(((totalReq - failedReq) * 1000) / totalReq) / 10 : null,
+    },
   };
 }
 
 export type Audience = { dau: number; wau: number; mau: number };
 
 /** Distinct people today, in the last 7 and in the last 30 Moscow days (including today). */
-export async function collectAudience(now = new Date(), db: Queryable = getPool()): Promise<Audience> {
+export async function collectAudience(
+  now = new Date(),
+  db: Queryable = getPool(),
+  options: MetricsFilterOptions = {},
+): Promise<Audience> {
   const today = moscowDayStart(now);
   const result = await db.query(
-    `WITH ${ACTIVITY_SQL}
+    `WITH ${buildActivitySql(options.excludeInternal === true)}
      SELECT COUNT(DISTINCT user_id) FILTER (WHERE at >= $3::timestamptz)::int AS dau,
             COUNT(DISTINCT user_id) FILTER (WHERE at >= $4::timestamptz)::int AS wau,
             COUNT(DISTINCT user_id)::int AS mau
@@ -306,17 +406,25 @@ export async function collectAudience(now = new Date(), db: Queryable = getPool(
 export type RetentionPoint = { day: number; cohort: number; returned: number };
 
 /**
- * Classic day-N retention over people who first launched in the last 60 days.
+ * Classic day-N retention over a stable 90-day cohort window (never shifts when toggling chips).
  * A person counts only once their day N has fully passed.
  */
-export async function collectRetention(days: number[], now = new Date(), db: Queryable = getPool()): Promise<RetentionPoint[]> {
+export async function collectRetention(
+  days: number[],
+  now = new Date(),
+  db: Queryable = getPool(),
+  options: MetricsFilterOptions = {},
+): Promise<RetentionPoint[]> {
   const wanted = [...new Set(days.filter((d) => Number.isInteger(d) && d >= 1 && d <= 60))].sort((a, b) => a - b);
   if (!wanted.length) return [];
-  const from = moscowDaysBack(now, 60 + Math.max(...wanted));
+  const from = moscowDaysBack(now, 90);
+  const excludeInternal = options.excludeInternal === true;
+  const userFilter = excludeInternal ? ` AND ${INTERNAL_USER_EXCLUDE_SQL('u')}` : '';
+  const chartFilter = options.onlyWithChart ? ' AND EXISTS (SELECT 1 FROM natal_charts nc WHERE nc.user_id = u.id)' : '';
   const result = await db.query(
-    `WITH ${ACTIVITY_SQL},
+    `WITH ${buildActivitySql(excludeInternal)},
      cohort AS (SELECT u.id, (u.created_at AT TIME ZONE '${TZ}')::date AS d0 FROM users u
-                WHERE u.created_at >= $1::timestamptz AND u.created_at < $2::timestamptz),
+                WHERE u.created_at >= $1::timestamptz AND u.created_at < $2::timestamptz${userFilter}${chartFilter}),
      act_days AS (SELECT DISTINCT user_id, (at AT TIME ZONE '${TZ}')::date AS d FROM acts)
      SELECT k AS day,
             COUNT(*) FILTER (WHERE c.d0 + k < $3::date)::int AS cohort,
@@ -328,6 +436,63 @@ export async function collectRetention(days: number[], now = new Date(), db: Que
   );
   const byDay = new Map(result.rows.map((row) => [Number(row.day), row]));
   return wanted.map((day) => ({ day, cohort: n(byDay.get(day)?.cohort), returned: n(byDay.get(day)?.returned) }));
+}
+
+export type CohortRetentionCell = { eligible: number; returned: number; pct: number | null };
+export type CohortRetentionRow = {
+  weekStart: string;
+  cohortSize: number;
+  days: Record<string, CohortRetentionCell>;
+};
+
+/** Weekly cohort retention heatmap matrix (D1, D3, D7, D14, D30) using unified Canvas + classic activity. */
+export async function collectCohortRetention(
+  weeks = 6,
+  now = new Date(),
+  db: Queryable = getPool(),
+  options: MetricsFilterOptions = {},
+): Promise<CohortRetentionRow[]> {
+  const safeWeeks = Math.max(2, Math.min(12, Math.trunc(weeks) || 6));
+  const checkpoints = [1, 3, 7, 14, 30];
+  const from = moscowDaysBack(now, safeWeeks * 7 + 7);
+  const excludeInternal = options.excludeInternal === true;
+  const userFilter = excludeInternal ? ` AND ${INTERNAL_USER_EXCLUDE_SQL('u')}` : '';
+  const chartFilter = options.onlyWithChart ? ' AND EXISTS (SELECT 1 FROM natal_charts nc WHERE nc.user_id = u.id)' : '';
+  const result = await db.query(
+    `WITH ${buildActivitySql(excludeInternal)},
+     cohort AS (
+       SELECT u.id,
+              (u.created_at AT TIME ZONE '${TZ}')::date AS d0,
+              date_trunc('week', (u.created_at AT TIME ZONE '${TZ}')::timestamp)::date AS wk
+       FROM users u
+       WHERE u.created_at >= $1::timestamptz AND u.created_at < $2::timestamptz${userFilter}${chartFilter}
+     ),
+     act_days AS (SELECT DISTINCT user_id, (at AT TIME ZONE '${TZ}')::date AS d FROM acts)
+     SELECT to_char(c.wk, 'YYYY-MM-DD') AS week_start,
+            COUNT(DISTINCT c.id)::int AS cohort_size,
+            k AS day,
+            COUNT(*) FILTER (WHERE c.d0 + k < $3::date)::int AS eligible,
+            COUNT(*) FILTER (WHERE c.d0 + k < $3::date AND EXISTS (
+              SELECT 1 FROM act_days a WHERE a.user_id = c.id AND a.d = c.d0 + k))::int AS returned
+     FROM cohort c CROSS JOIN unnest($4::int[]) AS k
+     GROUP BY c.wk, k
+     ORDER BY c.wk DESC, k ASC`,
+    [from.toISOString(), now.toISOString(), moscowDay(now), checkpoints],
+  );
+  const byWeek = new Map<string, CohortRetentionRow>();
+  for (const row of result.rows) {
+    const wk = String(row.week_start);
+    const entry = byWeek.get(wk) || { weekStart: wk, cohortSize: n(row.cohort_size), days: {} };
+    const eligible = n(row.eligible);
+    const returned = n(row.returned);
+    entry.days[String(row.day)] = {
+      eligible,
+      returned,
+      pct: eligible > 0 ? Math.round((returned * 1000) / eligible) / 10 : null,
+    };
+    byWeek.set(wk, entry);
+  }
+  return [...byWeek.values()].slice(0, safeWeeks);
 }
 
 export type DayPoint = {
@@ -346,34 +511,49 @@ export async function collectDailySeries(days: number, now = new Date(), db: Que
   return collectDailySeriesForPeriod({ start: moscowDaysBack(now,count-1), end: now },db);
 }
 
-export async function collectDailySeriesForPeriod(period: Period, db: Queryable = getPool()): Promise<DayPoint[]> {
+export async function collectDailySeriesForPeriod(
+  period: Period,
+  db: Queryable = getPool(),
+  options: MetricsFilterOptions = {},
+): Promise<DayPoint[]> {
   const {start:from,end} = period;
   if (+end <= +from) return [];
   const last = new Date(+end-1);
+  const excludeInternal = options.excludeInternal === true;
+  const userFilter = excludeInternal ? ` AND ${INTERNAL_USER_EXCLUDE_SQL('u')}` : '';
+  const idFilter = (col: string) => (excludeInternal ? ` AND ${EXCLUDE_INTERNAL_BY_ID_SQL(col)}` : '');
   const result = await db.query(
-    `WITH ${ACTIVITY_SQL}, ${PAYMENTS_SQL},
+    `WITH ${buildActivitySql(excludeInternal)}, ${buildPaymentsSql(excludeInternal)},
      days AS (SELECT d::date AS day FROM generate_series($3::date, $4::date, INTERVAL '1 day') d),
      first_identity AS (SELECT user_id, MIN(created_at) AS at FROM account_identities GROUP BY user_id)
      SELECT to_char(days.day, 'YYYY-MM-DD') AS day,
             (SELECT COUNT(DISTINCT user_id) FROM acts WHERE (at AT TIME ZONE '${TZ}')::date = days.day)::int AS active,
             (SELECT COUNT(*) FROM users u WHERE u.created_at >= $1::timestamptz AND u.created_at < $2::timestamptz
-               AND (u.created_at AT TIME ZONE '${TZ}')::date = days.day)::int AS first_launches,
+               AND (u.created_at AT TIME ZONE '${TZ}')::date = days.day${userFilter})::int AS first_launches,
             (SELECT COUNT(*) FROM first_identity fi WHERE fi.at >= $1::timestamptz AT TIME ZONE 'UTC' AND fi.at < $2::timestamptz AT TIME ZONE 'UTC'
-               AND ((fi.at AT TIME ZONE 'UTC') AT TIME ZONE '${TZ}')::date = days.day)::int AS registrations,
-            (SELECT COALESCE(jsonb_agg(product), '[]'::jsonb) FROM pays WHERE (occurred_at AT TIME ZONE '${TZ}')::date = days.day) AS paid
+               AND ((fi.at AT TIME ZONE 'UTC') AT TIME ZONE '${TZ}')::date = days.day${idFilter('fi.user_id')})::int AS registrations,
+            (SELECT COALESCE(jsonb_agg(jsonb_build_object('product', product, 'amount_rub', amount_rub)), '[]'::jsonb) FROM pays WHERE (occurred_at AT TIME ZONE '${TZ}')::date = days.day) AS paid
      FROM days ORDER BY days.day`,
     [from.toISOString(), end.toISOString(), moscowDay(from), moscowDay(last)],
   );
   return result.rows.map((row) => {
-    const paid = (Array.isArray(row.paid) ? row.paid : []) as string[];
+    const paidRaw = Array.isArray(row.paid) ? row.paid : [];
+    const paid = paidRaw.map((entry: unknown) =>
+      typeof entry === 'string'
+        ? { product: entry, amount_rub: null }
+        : (entry as { product?: string; amount_rub?: number | null }) || {},
+    );
     return {
       day: String(row.day),
       active: n(row.active),
       firstLaunches: n(row.first_launches),
       registrations: n(row.registrations),
       payments: paid.length,
-      revenueRub: paid.reduce((sum, product) => sum + planPriceRub(String(product)), 0),
-      unpricedPeriods: paid.filter(product=>!getPremiumPlan(String(product))).length,
+      revenueRub: Math.round(paid.reduce((sum, item) => {
+        const known = Number(item.amount_rub || 0);
+        return sum + (known > 0 ? known : planPriceRub(String(item.product || '')));
+      }, 0)),
+      unpricedPeriods: paid.filter((item) => Number(item.amount_rub || 0) <= 0 && !getPremiumPlan(String(item.product || ''))).length,
     };
   });
 }
@@ -389,15 +569,27 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-/** App versions of people who used the installed app in the last 30 days (their latest version). */
+/** App versions of people who used the installed app in the last 30 days (unified classic + Canvas Android). */
 export async function collectVersions(now = new Date(), db: Queryable = getPool()): Promise<VersionStats> {
   const result = await db.query(
-    `SELECT version, COUNT(*)::int AS count FROM (
-       SELECT DISTINCT ON (e.user_id) e.user_id, e.payload_json->>'app_version' AS version
+    `WITH raw_versions AS (
+       SELECT e.user_id, e.payload_json->>'app_version' AS version, (e.occurred_at AT TIME ZONE 'UTC') AS at
        FROM user_app_events e
-       WHERE e.payload_json->>'runtime' = 'native' AND e.payload_json ? 'app_version'
+       WHERE e.user_id IS NOT NULL AND e.payload_json->>'runtime' = 'native'
+         AND COALESCE(e.payload_json->>'app_version', '') <> ''
          AND e.occurred_at >= $1::timestamptz AT TIME ZONE 'UTC'
-       ORDER BY e.user_id, e.occurred_at DESC
+       UNION ALL
+       SELECT v.user_id, v.metadata->>'appVersion' AS version, COALESCE(v.last_at, v.started_at) AS at
+       FROM product_trace_visits v
+       WHERE v.user_id IS NOT NULL AND v.metadata->>'runtime' = 'native'
+         AND v.metadata->>'distributionChannel' IS DISTINCT FROM 'development'
+         AND COALESCE(v.metadata->>'appVersion', '') <> ''
+         AND COALESCE(v.last_at, v.started_at) >= $1::timestamptz
+     )
+     SELECT version, COUNT(*)::int AS count FROM (
+       SELECT DISTINCT ON (user_id) user_id, version
+       FROM raw_versions
+       ORDER BY user_id, at DESC
      ) latest GROUP BY version`,
     [moscowDaysBack(now, 29).toISOString()],
   );

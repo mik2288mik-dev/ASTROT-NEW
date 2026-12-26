@@ -9,6 +9,7 @@ import {
   AdminContentPingResult,
 } from '../../../services/admin2Service';
 import { StatusBadge } from '../common/StatusBadge';
+import { AI_SCENARIO_LABELS } from '../../../lib/aiScenarioLabels';
 
 export const AiSection: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'requests' | 'defects' | 'prompts' | 'ping'>('requests');
@@ -268,10 +269,9 @@ export const AiSection: React.FC = () => {
                 className="w-full px-3 py-2 text-sm border border-gray-200 rounded-xl bg-white"
               >
                 <option value="">Все сценарии</option>
-                <option value="forecast_personal">Личный прогноз (forecast_personal)</option>
-                <option value="forecast_questions">Вопрос к прогнозу (forecast_questions)</option>
-                <option value="natal_synthesis">Натальный разбор (natal_synthesis)</option>
-                <option value="ai_health_ping">Тест-пинг (ai_health_ping)</option>
+                {Object.entries(AI_SCENARIO_LABELS).map(([key, label]) => (
+                  <option key={key} value={key}>{label}</option>
+                ))}
               </select>
             </div>
 
