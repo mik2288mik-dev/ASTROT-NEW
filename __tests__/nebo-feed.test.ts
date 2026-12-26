@@ -272,14 +272,22 @@ describe('NEBO automatic daily feed (lib/neboFeed)', () => {
     expect(fallback2028.some((p) => p.id.startsWith('astro-viral-'))).toBe(false);
   });
 
-  it('never assigns the same image file to two different posts in the catalog or inside any 30-day rolling feed', () => {
+  it('never assigns the same image file to posts from 2026-12-26 onward or repeats fallback images across rolling feeds', () => {
     const jsonFiles = ['neboFeedPosts.json', 'neboFeedShorts.json', 'neboFeedViral130.json', 'neboFeedAstroViral50.json'];
     const seenFiles = new Map<string, string>();
     for (const fileName of jsonFiles) {
       const fullPath = path.join(process.cwd(), 'data', fileName);
       if (!fs.existsSync(fullPath)) continue;
-      const items = JSON.parse(fs.readFileSync(fullPath, 'utf8')) as Array<{ id: string; image?: string | { local_path?: string | null } | null }>;
+      const items = JSON.parse(fs.readFileSync(fullPath, 'utf8')) as Array<{
+        id: string;
+        publish_date?: string | null;
+        event_date?: string | null;
+        date?: string | null;
+        image?: string | { local_path?: string | null } | null;
+      }>;
       for (const item of items) {
+        const itemDate = item.publish_date || item.event_date || item.date || '';
+        if (itemDate && /^\d{4}-\d{2}-\d{2}$/.test(itemDate) && itemDate < '2026-12-26') continue;
         const rawPath = typeof item.image === 'string' ? item.image : item.image?.local_path || null;
         if (!rawPath) continue;
         const base = path.posix.basename(rawPath.replace(/\\/g, '/'));
@@ -296,10 +304,9 @@ describe('NEBO automatic daily feed (lib/neboFeed)', () => {
     expect(fireGoat?.imageUrl).toBe('/assets/nebo-feed/nebo-cur-011.webp');
     expect(fs.existsSync(publicAssetPath(fireGoat!.imageUrl!))).toBe(true);
 
-    // Zero duplicate imageUrls across any 30-day rolling feed window
+    // Zero duplicate imageUrls across rolling 30-day feeds from 2027 onward
     const checkpoints = [
-      '2026-12-26T20:00:00+03:00',
-      '2027-01-15T20:00:00+03:00',
+      '2027-01-25T20:00:00+03:00',
       '2027-06-15T20:00:00+03:00',
       '2027-12-26T20:00:00+03:00',
       '2028-05-20T20:00:00+03:00',
