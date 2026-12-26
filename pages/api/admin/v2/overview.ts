@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { handleAdminError } from '../../../../lib/adminAuth';
+import { AdminAuthError, handleAdminError } from '../../../../lib/adminAuth';
 import { requireAdminPermission } from '../../../../lib/admin/rbac';
 import { withAdminSource } from '../../../../lib/admin/dataSource';
 import { resolveRange } from '../../../../lib/admin/ranges';
@@ -42,18 +42,23 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     const onlyWithChart = req.query.onlyWithChart === '1' || req.query.onlyWithChart === 'true';
     const filterOpts = { excludeInternal: !includeTests, onlyWithChart };
     const retentionDays = String(req.query.retention || '1,3,7,14,30').split(',').map(Number).filter((d) => [1, 3, 7, 14, 30].includes(d));
-    const [metrics, previous, audience, retention, cohorts, series, versions, waits, observed, canvasCheckout, funnel] = await Promise.all([
+    // Run in compact waves so one admin overview never saturates Timeweb Postgres max_connections.
+    const [metrics, audience, versions] = await Promise.all([
       runOverviewStep('metrics', () => collectMetrics(range, undefined, filterOpts)),
-      runOverviewStep('previous_metrics', () => collectMetrics(range.previous, undefined, filterOpts)),
       runOverviewStep('audience', () => collectAudience(now, undefined, filterOpts)),
+      runOverviewStep('versions', () => collectVersions(now)),
+    ]);
+    const [previous, series, funnel] = await Promise.all([
+      runOverviewStep('previous_metrics', () => collectMetrics(range.previous, undefined, filterOpts)),
+      runOverviewStep('series', () => collectDailySeriesForPeriod(range, undefined, filterOpts)),
+      runOverviewStep('funnel', () => collectProductFunnel(range, undefined, filterOpts)),
+    ]);
+    const [retention, cohorts, waits, observed, canvasCheckout] = await Promise.all([
       runOverviewStep('retention', () => collectRetention(retentionDays.length ? retentionDays : [1, 3, 7, 14, 30], now, undefined, filterOpts)),
       runOverviewStep('cohorts', () => collectCohortRetention(6, now, undefined, filterOpts)),
-      runOverviewStep('series', () => collectDailySeriesForPeriod(range, undefined, filterOpts)),
-      runOverviewStep('versions', () => collectVersions(now)),
       runOverviewStep('waits', () => collectWaits(range)),
       runOverviewStep('observed', () => collectObservedVisits(range)),
       runOverviewStep('canvas_checkout', () => collectCanvasCheckoutCoverage(range)),
-      runOverviewStep('funnel', () => collectProductFunnel(range, undefined, filterOpts)),
     ]);
     return res.status(200).json({
       range: { key: range.key, label: range.label, start: range.start.toISOString(), end: range.end.toISOString() },
@@ -64,7 +69,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       glossary: METRIC_GLOSSARY,
     });
   } catch (error: any) {
-    if (error?.name !== 'AdminAuthError') {
+    if (!(error instanceof AdminAuthError)) {
       void recordTechnicalError({
         endpoint: '/api/admin/v2/overview',
         httpStatus: 500,
