@@ -38,15 +38,21 @@ describe('Home banners and international offer banner localization', () => {
     }
   });
 
-  it('keeps template.json free of hardcoded ruble symbols and wired to dynamic international offer overlay', () => {
+  it('keeps template.json free of hardcoded ruble symbols and ships all 3 international offer poster assets', () => {
     const tplPath = path.join(process.cwd(), 'lib/canvasApp/template.json');
     const raw = fs.readFileSync(tplPath, 'utf8');
     expect(raw).not.toContain('₽');
-    expect(raw).toContain('/canvas-assets/nebo-offer-intl-bg.webp');
-    expect(raw).toContain('{{ premiumOffer.price }}');
-    expect(raw).toContain('{{ premiumOffer.sub }}');
+    expect(raw).toContain('{{ premiumOffer.posterSrc }}');
     expect(raw).toContain('{{ storeCopy.fromMore }}');
     expect(raw).toContain('{{ storeCopy.onlyThisPair }}');
     expect(raw).toContain('{{ storeCopy.buyYear }}');
+    for (const file of [
+      'public/canvas-assets/nebo-offer-1rub.webp',
+      'public/canvas-assets/nebo-offer-intl-en.webp',
+      'public/canvas-assets/nebo-offer-intl-es.webp',
+      'public/canvas-assets/nebo-offer-intl-ru.webp',
+    ]) {
+      expect(fs.existsSync(path.join(process.cwd(), file))).toBe(true);
+    }
   });
 });
