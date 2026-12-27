@@ -63,15 +63,38 @@ export function detectDeviceUiLanguage(
 /** Russian users do not download the translations: they load only when another language is on. */
 async function ensureDictionaries() {
   if (dictionaries) return;
-  const [module, canvas, canvasDeep] = await Promise.all([
+  const [module, canvas, canvasDeep, canvasTests, canvasRestHoro, canvasComponents, canvasAstro1, canvasAstro2] = await Promise.all([
     import('./strings'),
     import('./canvasStrings'),
     import('./canvasStringsDeep'),
+    import('./canvasStringsTests'),
+    import('./canvasStringsRestAndHoro'),
+    import('./canvasStringsComponents'),
+    import('./canvasStringsAstroData1'),
+    import('./canvasStringsAstroData2'),
   ]);
   dictionaries = {
     esFromEn: module.ES_FROM_EN,
-    enFromRu: { ...module.EN_FROM_RU, ...canvasDeep.CANVAS_DEEP_EN_FROM_RU, ...canvas.CANVAS_EN_FROM_RU },
-    esFromRu: { ...module.ES_FROM_RU, ...canvasDeep.CANVAS_DEEP_ES_FROM_RU, ...canvas.CANVAS_ES_FROM_RU },
+    enFromRu: {
+      ...module.EN_FROM_RU,
+      ...canvasDeep.CANVAS_DEEP_EN_FROM_RU,
+      ...canvas.CANVAS_EN_FROM_RU,
+      ...canvasTests.CANVAS_TESTS_EN_FROM_RU,
+      ...canvasRestHoro.CANVAS_REST_HORO_EN_FROM_RU,
+      ...canvasComponents.CANVAS_COMPONENTS_EN_FROM_RU,
+      ...canvasAstro1.CANVAS_ASTRO1_EN_FROM_RU,
+      ...canvasAstro2.CANVAS_ASTRO2_EN_FROM_RU,
+    },
+    esFromRu: {
+      ...module.ES_FROM_RU,
+      ...canvasDeep.CANVAS_DEEP_ES_FROM_RU,
+      ...canvas.CANVAS_ES_FROM_RU,
+      ...canvasTests.CANVAS_TESTS_ES_FROM_RU,
+      ...canvasRestHoro.CANVAS_REST_HORO_ES_FROM_RU,
+      ...canvasComponents.CANVAS_COMPONENTS_ES_FROM_RU,
+      ...canvasAstro1.CANVAS_ASTRO1_ES_FROM_RU,
+      ...canvasAstro2.CANVAS_ASTRO2_ES_FROM_RU,
+    },
   };
 }
 

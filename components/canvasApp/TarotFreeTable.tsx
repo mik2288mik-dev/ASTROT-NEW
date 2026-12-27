@@ -1722,7 +1722,11 @@ export default function TarotFreeTable({
                   <button
                     key={entry.index}
                     type="button"
-                    aria-label={`Вытянуть или перетащить карту ${globalIdx + 1} из ${remainingEntries.length}`}
+                    aria-label={L(
+                      `Вытянуть или перетащить карту ${globalIdx + 1} из ${remainingEntries.length}`,
+                      `Draw or drag card ${globalIdx + 1} of ${remainingEntries.length}`,
+                      `Sacar o arrastrar la carta ${globalIdx + 1} de ${remainingEntries.length}`,
+                    )}
                     onPointerEnter={() => setFanHoveredIdx(globalIdx)}
                     onPointerLeave={() => setFanHoveredIdx((cur) => (cur === globalIdx ? null : cur))}
                     onPointerDown={(e) => {
