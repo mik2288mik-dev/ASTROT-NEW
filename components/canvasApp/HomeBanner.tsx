@@ -20,6 +20,7 @@ export function HomeBanner(props: Props) {
         onClick={activate}
         onDismiss={dismiss}
         isFree={!props.premium}
+        locale={props.locale}
       />
     </div>
   );

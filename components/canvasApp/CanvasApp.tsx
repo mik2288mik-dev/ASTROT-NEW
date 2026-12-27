@@ -269,7 +269,7 @@ function fitToScreen(mount: HTMLElement): void {
 }
 
 const PLAN_BY_LABEL: ReadonlyArray<[RegExp, PremiumPlanId]> = [
-  [/1\s*₽/, 'premium_month'],
+  [/1\s*₽|0\.99|intro|oferta/i, 'premium_month'],
   [/месяц|1\s*month|1\s*mes/i, 'premium_month'],
   [/3\s*месяц|3\s*month|3\s*mes/i, 'premium_quarter'],
   [/год|year|año/i, 'premium_year'],
@@ -1407,7 +1407,7 @@ export default function CanvasApp() {
         </CanvasErrorBoundary>,
       );
       renderBrowseNow();
-      if (!profile?.isPremium && !playInternationalAuth) {
+      if (!profile?.isPremium) {
         try {
           const offerStillActive = window.localStorage.getItem('nebo_premium_1rub_redeemed_v1') !== '1';
           const shownThisLaunch = window.sessionStorage.getItem('nebo_premium_offer_session_v1') === '1';
@@ -2127,7 +2127,7 @@ export default function CanvasApp() {
           if (!cancelled) { yearError = true; renderNow(); }
         });
       }
-      if (loaded && !loaded.profile.isPremium && !playInternationalAuth) {
+      if (loaded && !loaded.profile.isPremium) {
         try {
           const offerStillActive = window.localStorage.getItem('nebo_premium_1rub_redeemed_v1') !== '1';
           const shownThisLaunch = window.sessionStorage.getItem('nebo_premium_offer_session_v1') === '1';

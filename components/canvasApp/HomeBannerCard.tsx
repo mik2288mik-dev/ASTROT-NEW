@@ -6,7 +6,7 @@ import { withoutLongDash } from '../../lib/voice/punctuation';
 
 const accents = { sky: '#cde5ff', violet: '#e5daff', mint: '#bdffe5', peach: '#ffe2b0', rose: '#ffd7e4' };
 
-const BANNER_TICKERS: Record<string, readonly string[]> = {
+const BANNER_TICKERS_RU: Record<string, readonly string[]> = {
   year2027: [
     '12 месяцев · любовь · деньги · даты',
     'Когда действовать, а когда подождать',
@@ -44,19 +44,99 @@ const BANNER_TICKERS: Record<string, readonly string[]> = {
   ],
 };
 
+const BANNER_TICKERS_EN: Record<string, readonly string[]> = {
+  year2027: [
+    '12 months · love · money · key dates',
+    'When to act and when to pause',
+    'Major turning points from your chart',
+  ],
+  astrologer: [
+    'Knows your chart · draws Tarot in chat',
+    'Clear, human answers right away',
+    'Unpack any day, conflict, or choice',
+  ],
+  compatibility: [
+    'Love · friends · family · work',
+    'Where you click and where sparks fly',
+    'Compare any two birth charts clearly',
+  ],
+  natal: [
+    'Character · money · love · calling',
+    'All 12 chapters in plain language',
+    'Why you feel and act the way you do',
+  ],
+  month: [
+    'Green and red dates across your month',
+    'Clear guidance for every single day',
+    'Know in advance when timing is best',
+  ],
+  poster: [
+    '4 styles · wallpaper or framed print',
+    'Exact sky map at your birth minute',
+    'High-resolution artwork in seconds',
+  ],
+  tarot: [
+    'Yes or No · Love · Choice · 3 cards',
+    'Provably fair 78-card Waite-Smith deck',
+    'Personal meaning for every card drawn',
+  ],
+};
+
+const BANNER_TICKERS_ES: Record<string, readonly string[]> = {
+  year2027: [
+    '12 meses · amor · dinero · fechas clave',
+    'Cuándo actuar y cuándo esperar',
+    'Giros principales según tu carta',
+  ],
+  astrologer: [
+    'Recuerda tu carta · tira Tarot en el chat',
+    'Respuestas claras y humanas al instante',
+    'Analiza cualquier día, duda o decisión',
+  ],
+  compatibility: [
+    'Pareja · amigos · familia · trabajo',
+    'Dónde fluyen y dónde surgen chispas',
+    'Compara dos cartas sin suposiciones',
+  ],
+  natal: [
+    'Carácter · dinero · amor · vocación',
+    'Los 12 capítulos en lenguaje claro',
+    'Por qué sientes y actúas así',
+  ],
+  month: [
+    'Días verdes y rojos de todo tu mes',
+    'Explicación clara de cada jornada',
+    'Sabe de antemano cuándo dar el paso',
+  ],
+  poster: [
+    '4 estilos · fondo o lámina para marco',
+    'Mapa exacto del cielo al nacer',
+    'Listo en alta calidad en segundos',
+  ],
+  tarot: [
+    'Sí o No · Amor · Elección · 3 cartas',
+    'Baraja Waite-Smith (78 cartas) verificable',
+    'Lectura clara de cada carta',
+  ],
+};
+
 export function HomeBannerCard({
   card,
   onClick,
   onDismiss,
   isFree,
+  locale = 'ru',
 }: {
   card: HomeCard;
   onClick?: () => void;
   onDismiss?: () => void;
   isFree?: boolean;
+  locale?: 'ru' | 'en' | 'es';
 }) {
   const target = card.action.kind === 'internal' ? card.action.target : '';
-  const ticker = BANNER_TICKERS[target] || null;
+  const tickerMap = locale === 'es' ? BANNER_TICKERS_ES : locale === 'en' ? BANNER_TICKERS_EN : BANNER_TICKERS_RU;
+  const ticker = tickerMap[target] || null;
+  const dismissLabel = locale === 'es' ? 'Ocultar banner' : locale === 'en' ? 'Hide banner' : 'Скрыть баннер';
   const isPromo = Boolean(ticker);
   const [tick, setTick] = useState(0);
   const isBundledLocal = Boolean(card.imageUrl?.startsWith('/assets/home-banners/'));
@@ -210,8 +290,8 @@ export function HomeBannerCard({
             e.stopPropagation();
             onDismiss();
           }}
-          aria-label="Скрыть баннер"
-          title="Скрыть баннер"
+          aria-label={dismissLabel}
+          title={dismissLabel}
           style={{
             position: 'absolute',
             top: 9,
