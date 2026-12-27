@@ -20,7 +20,7 @@ declarations, and reviewer test credentials) immediately before submitting.
 | Field | RU (`ru-RU`) | EN (`en-US`) | ES (`es-ES` / `es-419`) |
 |---|---|---|---|
 | **Title** (<=30) | `NEBO гороскоп натальная карта` (29/30) | `NEBO: Birth Chart & Horoscope` (29/30) | `NEBO: Carta Natal y Horóscopo` (29/30) |
-| **Short description** (<=80) | `Личный гороскоп, натальная карта, Таро, руны, совместимость и Астролог NEBO.` (76/80) | `Personal horoscope, birth chart, 78-card Tarot, Runes, Moon & AI Astrologer.` (76/80) | `Horóscopo personal, carta natal, Tarot de 78 cartas, runas, Luna y Astrólogo.` (77/80) |
+| **Short description** (<=80) | `Гороскоп по знакам зодиака, натальная карта, Таро, руны, совместимость и NEBO.` (78/80) | `Daily zodiac horoscope, birth chart, 78-card Tarot, Runes, Moon & AI Astrologer` (79/80) | `Horóscopo diario por signos, carta natal, Tarot 78 cartas, runas y Astrólogo IA` (79/80) |
 | **Category** | Lifestyle (`Образ жизни`) | Lifestyle | Lifestyle (`Estilo de vida`) |
 | **Content rating** | 12+ / Teen (complete IARC questionnaire) | 12+ / Teen (complete IARC questionnaire) | 12+ / Teen (complete IARC questionnaire) |
 | **Monetization** | Free with in-app purchases & subscriptions | Free with in-app purchases & subscriptions | Free with in-app purchases & subscriptions |
@@ -36,20 +36,20 @@ declarations, and reviewer test credentials) immediately before submitting.
 NEBO гороскоп натальная карта
 ```
 
-### Short description (76 / 80)
+### Short description (78 / 80)
 
 ```text
-Личный гороскоп, натальная карта, Таро, руны, совместимость и Астролог NEBO.
+Гороскоп по знакам зодиака, натальная карта, Таро, руны, совместимость и NEBO.
 ```
 
-### Full description (3,201 / 4,000)
+### Full description (3,372 / 4,000)
 
 ```text
-NEBO объединяет личный гороскоп, натальную карту с подробной расшифровкой, совместимость по дате рождения, Таро, руны, лунный календарь, Матрицу судьбы и ИИ-астролога в одном спокойном и понятном приложении. Укажи дату, время и место рождения, чтобы рассчитать карту рождения и открыть персональные разборы.
+NEBO объединяет гороскоп по знакам зодиака на каждый день, личный прогноз, натальную карту с подробной расшифровкой, совместимость по дате рождения, Таро, руны, лунный календарь, Матрицу судьбы и ИИ-астролога в одном спокойном и понятном приложении. Читай гороскоп для своего знака зодиака сразу или укажи дату, время и место рождения, чтобы рассчитать натальную карту и открыть персональные разборы.
 
-ЛИЧНЫЕ ПРОГНОЗЫ И ГОРОСКОПЫ
+ГОРОСКОП ПО ЗНАКАМ ЗОДИАКА И ЛИЧНЫЕ ПРОГНОЗЫ
 
-В разделе «Сегодня» собраны персональные прогнозы на сегодня, неделю, месяц и год по твоей натальной карте. Отдельно доступен ежедневный гороскоп для всех 12 знаков зодиака, который можно читать даже без заполнения личной карты.
+Ежедневный гороскоп по знакам зодиака доступен для всех 12 знаков: Овен, Телец, Близнецы, Рак, Лев, Дева, Весы, Скорпион, Стрелец, Козерог, Водолей и Рыбы. Его можно читать на сегодня, завтра и неделю даже без заполнения личной карты. В разделе «Сегодня» также собраны персональные прогнозы на сегодня, неделю, месяц и год по твоей натальной карте.
 
 НАТАЛЬНАЯ КАРТА
 
@@ -106,20 +106,20 @@ NEBO объединяет личный гороскоп, натальную ка
 NEBO: Birth Chart & Horoscope
 ```
 
-### Short description (76 / 80)
+### Short description (79 / 80)
 
 ```text
-Personal horoscope, birth chart, 78-card Tarot, Runes, Moon & AI Astrologer.
+Daily zodiac horoscope, birth chart, 78-card Tarot, Runes, Moon & AI Astrologer
 ```
 
-### Full description (3,074 / 4,000)
+### Full description (3,254 / 4,000)
 
 ```text
-NEBO brings your personal horoscope, birth chart, compatibility, 78-card Tarot, Runes, Moon calendar, Destiny Matrix, AI Astrologer, and daily astro feed together in one clear, modern app. Enter your birth date, time, and place to calculate your natal chart and explore readings built around your profile.
+NEBO brings your daily zodiac horoscope, personal forecast, birth chart, compatibility, 78-card Tarot, Runes, Moon calendar, Destiny Matrix, AI Astrologer, and daily astro feed together in one clear, modern app. Read the daily horoscope for your zodiac sign right away, or enter your birth date, time, and place to calculate your natal chart and explore readings built around your profile.
 
-PERSONAL FORECASTS AND ZODIAC HOROSCOPES
+ZODIAC HOROSCOPES AND PERSONAL FORECASTS
 
-Open Today for personal forecasts written for today, the week, the month, and the year ahead based on your saved natal chart. You can also read daily horoscopes for all 12 zodiac signs without entering personal birth data.
+Read fresh daily and weekly zodiac horoscopes for all 12 signs: Aries, Taurus, Gemini, Cancer, Leo, Virgo, Libra, Scorpio, Sagittarius, Capricorn, Aquarius, and Pisces, with no personal birth data required. Open Today for personal forecasts written for today, the week, the month, and the year ahead based on your saved natal chart.
 
 NATAL BIRTH CHART
 
@@ -176,20 +176,20 @@ Introducing NEBO on Google Play: personal forecasts, birth chart, compatibility,
 NEBO: Carta Natal y Horóscopo
 ```
 
-### Short description (77 / 80)
+### Short description (79 / 80)
 
 ```text
-Horóscopo personal, carta natal, Tarot de 78 cartas, runas, Luna y Astrólogo.
+Horóscopo diario por signos, carta natal, Tarot 78 cartas, runas y Astrólogo IA
 ```
 
-### Full description (3,295 / 4,000)
+### Full description (3,472 / 4,000)
 
 ```text
-NEBO reúne tu horóscopo personal, carta natal detallada, compatibilidad, Tarot de 78 cartas, runas, calendario lunar, Matriz del Destino, Astrólogo con IA y el feed diario de astronomía en una aplicación clara y moderna. Ingresa tu fecha, hora y lugar de nacimiento para calcular tu carta y descubrir lecturas hechas a tu medida.
+NEBO reúne el horóscopo diario por signos del zodiaco, tu pronóstico personal, carta natal detallada, compatibilidad, Tarot de 78 cartas, runas, calendario lunar, Matriz del Destino, Astrólogo con IA y el feed diario de astronomía en una aplicación clara y moderna. Consulta el horóscopo de tu signo al instante o ingresa tu fecha, hora y lugar de nacimiento para calcular tu carta y descubrir lecturas hechas a tu medida.
 
-PRONÓSTICOS PERSONALES Y HORÓSCOPO DIARIO
+HORÓSCOPO POR SIGNOS Y PRONÓSTICOS PERSONALES
 
-Abre Hoy para leer pronósticos personales del día, la semana, el mes y el año según tu carta natal guardada. También puedes consultar el horóscopo diario de los 12 signos del zodiaco sin crear un perfil completo.
+Lee el horóscopo diario y semanal para los 12 signos del zodiaco: Aries, Tauro, Géminis, Cáncer, Leo, Virgo, Libra, Escorpio, Sagitario, Capricornio, Acuario y Piscis, sin necesidad de crear un perfil completo. Abre Hoy para leer pronósticos personales del día, la semana, el mes y el año según tu carta natal guardada.
 
 CARTA NATAL COMPLETA
 
