@@ -7,11 +7,18 @@ Production API: `https://api.tvoi-goroskop.ru` (Timeweb)
 
 ## 1. Local Android Build Machine (`.env.local`)
 
-Add this single variable to `.env.local` before building the final country-conditional AAB:
+Add this single variable to `.env.local` before building the final country-conditional AAB (already configured in `wt-nebo-google-play/.env.local`):
 
 ```env
-GOOGLE_AUTH_WEB_CLIENT_ID=<YOUR_WEB_CLIENT_ID>.apps.googleusercontent.com
+GOOGLE_AUTH_WEB_CLIENT_ID=506656244958-420fgit72mc2af5mo644qpqmnqknejb8.apps.googleusercontent.com
 ```
+
+Google Cloud project `NEBO natal` (`nebo-natal`) credentials configured:
+- Web OAuth Client (`NEBO Web Auth`): `506656244958-420fgit72mc2af5mo644qpqmnqknejb8.apps.googleusercontent.com`
+- Android OAuth Client (`NEBO Android Upload Key`, package `ru.tvoygoroskop.app`, SHA-1 `2F:2E:CE:AD:87:59:1F:A2:A4:66:21:B2:79:25:D9:A6:75:BB:2C:76`): `506656244958-k4tjf85e50d43755eemtpb273h4qimsv.apps.googleusercontent.com`
+- Service Account (`NEBO Play Billing`): `nebo-play-billing@nebo-natal.iam.gserviceaccount.com`
+- Enabled APIs: `Google Play Android Developer API`, `Cloud Pub/Sub API`
+- Pending before Play Store public install: add a second Android OAuth Client for `ru.tvoygoroskop.app` with the Google Play App Signing classical SHA-1 (from Play Console -> App Integrity -> App signing key certificate).
 
 Local Upload Keystore (`nebo-release`) fingerprints (already configured in `android/signing.properties`):
 - SHA-1: `2F:2E:CE:AD:87:59:1F:A2:A4:66:21:B2:79:25:D9:A6:75:BB:2C:76`
@@ -43,7 +50,7 @@ Set these variables on Timeweb when deploying `feat/nebo-google-play`:
 
 ```env
 GOOGLE_PLAY_NATIVE_AUTH_ENABLED=1
-GOOGLE_AUTH_WEB_CLIENT_ID=<SAME_WEB_CLIENT_ID>.apps.googleusercontent.com
+GOOGLE_AUTH_WEB_CLIENT_ID=506656244958-420fgit72mc2af5mo644qpqmnqknejb8.apps.googleusercontent.com
 ```
 
 ### 2B. Google Play Billing 9.2.1 Verification + RTDN (required before Play review)
@@ -56,9 +63,10 @@ GOOGLE_PLAY_RTDN_TOKEN=<RANDOM_32+_CHAR_SECRET>
 
 Notes:
 - Alternative to `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`: set `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL` + `GOOGLE_PLAY_SERVICE_ACCOUNT_PRIVATE_KEY`.
-- Service Account permissions:
-  1. In Google Cloud Console: enable **Google Play Android Developer API**.
-  2. In Google Play Console -> Users and permissions -> invite the service account email with **View financial data, orders, and cancellation survey responses** and **Manage orders and subscriptions** on `ru.tvoygoroskop.app`.
+- Service Account permissions (`nebo-play-billing@nebo-natal.iam.gserviceaccount.com`):
+  1. In Google Cloud Console (`nebo-natal`): **Google Play Android Developer API** is already enabled.
+  2. In Google Play Console -> Users and permissions -> owner invites `nebo-play-billing@nebo-natal.iam.gserviceaccount.com` with **View financial data, orders, and cancellation survey responses** and **Manage orders and subscriptions** on `ru.tvoygoroskop.app`.
+  3. Generate JSON key for `nebo-play-billing@nebo-natal.iam.gserviceaccount.com` and put it into `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` on Timeweb.
 - Real-time Developer Notifications (RTDN):
   1. In Google Cloud Pub/Sub: create a topic (grant `google-play-developer-notifications@system.gserviceaccount.com` role **Pub/Sub Publisher**).
   2. Create a Push subscription pointing to:
