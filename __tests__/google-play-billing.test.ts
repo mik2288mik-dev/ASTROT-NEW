@@ -296,8 +296,8 @@ describe('Google Play Billing catalog & server verification', () => {
       expect(GOOGLE_PLAY_ONE_TIME_PRODUCTS[id].fallbackPriceUsd).toBeGreaterThan(0);
       expect(GOOGLE_PLAY_ONE_TIME_PRODUCTS[id].fallbackPriceEur).toBeGreaterThan(0);
     }
-    expect(formatGooglePlayFallbackPrice(GOOGLE_PLAY_SUBSCRIPTION_PLANS.premium_month, 'USD')).toBe('$4.99');
-    expect(formatGooglePlayFallbackPrice(GOOGLE_PLAY_SUBSCRIPTION_PLANS.premium_month, 'EUR')).toBe('4.99 EUR');
+    expect(formatGooglePlayFallbackPrice(GOOGLE_PLAY_SUBSCRIPTION_PLANS.premium_month, 'USD')).toBe('$3.99');
+    expect(formatGooglePlayFallbackPrice(GOOGLE_PLAY_SUBSCRIPTION_PLANS.premium_month, 'EUR')).toBe('3.99 EUR');
   });
 
   it('signs a valid RS256 service account JWT for Android Publisher OAuth2', () => {

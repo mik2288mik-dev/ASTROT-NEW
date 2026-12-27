@@ -18,9 +18,9 @@ Enable Real-time developer notifications (RTDN) pointing to `/api/payments/googl
 
 | # | Product ID | Base Plan ID | Billing Period | Intro Offer | Rec. USD | Rec. EUR | Ref. RUB |
 |---:|---|---|---|---|---:|---:|---:|
-| 1 | `premium_month` | `monthly-auto` | 1 month | `intro-first-month`: $2.99 / EUR 2.99 first month, then standard price | $4.99 | EUR 4.99 | 249 RUB |
-| 2 | `premium_quarter` | `quarterly-auto` | 3 months | None (33% savings vs monthly) | $9.99 | EUR 9.99 | 599 RUB |
-| 3 | `premium_year` | `yearly-auto` | 1 year | None (45% savings vs monthly) | $32.99 | EUR 32.99 | 1,690 RUB |
+| 1 | `premium_month` | `monthly-base` | 1 month | `monthly-intro`: $0.99 / EUR 0.99 first month, then standard price | $3.99 | EUR 3.99 | 249 RUB |
+| 2 | `premium_quarter` | `quarterly-base` | 3 months | None (25% savings vs monthly) | $8.99 | EUR 8.99 | 599 RUB |
+| 3 | `premium_year` | `yearly-base` | 1 year | None (48% savings vs monthly) | $24.99 | EUR 24.99 | 1,690 RUB |
 
 ### Subscription Localized Titles & Descriptions
 
@@ -38,11 +38,11 @@ Enable Real-time developer notifications (RTDN) pointing to `/api/payments/googl
 
 ### Introductory Offer Setup (`premium_month`)
 
-- **Offer ID:** `intro-first-month`
-- **Base Plan:** `monthly-auto`
+- **Offer ID:** `monthly-intro`
+- **Base Plan:** `monthly-base`
 - **Eligibility:** New subscribers only (never subscribed to `premium_month`, `premium_quarter`, or `premium_year`)
-- **Phase 1 (Introductory):** 1 billing cycle (1 month) at **$2.99 USD** / **EUR 2.99** (approx. 40% off first month)
-- **Phase 2 (Standard):** Auto-renews monthly at **$4.99 USD** / **EUR 4.99** until canceled
+- **Phase 1 (Introductory):** 1 billing cycle (1 month) at **$0.99 USD** / **EUR 0.99** (launch intro offer)
+- **Phase 2 (Standard):** Auto-renews monthly at **$3.99 USD** / **EUR 3.99** until canceled
 - **Grace Period:** 3 days recommended; Account Hold: 30 days recommended
 
 ---
@@ -59,26 +59,26 @@ Notes on Billing Type:
 
 | # | Product ID | Billing Type | Grant | Rec. USD | Rec. EUR | Ref. RUB |
 |---:|---|---|---|---:|---:|---:|
-| 4 | `natal_full` | One-time non-consumable | Permanent unlock: all natal chart chapters | $2.99 | EUR 2.99 | 99 RUB |
-| 5 | `year_ahead` | One-time non-consumable | Permanent unlock: 12-month personal forecast | $5.99 | EUR 5.99 | 299 RUB |
-| 6 | `season_ahead` | One-time consumable | 90-day personal seasonal forecast access | $2.99 | EUR 2.99 | 99 RUB |
-| 7 | `questions_10` | One-time consumable | +10 AI Astrologer question credits (never expire) | $3.99 | EUR 3.99 | 149 RUB |
-| 8 | `questions_3` | One-time consumable | +3 AI Astrologer question credits (never expire) | $1.99 | EUR 1.99 | 49 RUB |
-| 9 | `astro_unlimited_7d` | One-time consumable | 7-day Astrologer chat pass (up to 60 msgs/day) | $4.99 | EUR 4.99 | 199 RUB |
-| 10 | `astro_unlimited_30d` | One-time consumable | 30-day Astrologer chat pass (up to 60 msgs/day) | $9.99 | EUR 9.99 | 490 RUB |
-| 11 | `person_reading` | One-time consumable | +1 permanent two-chart compatibility reading | $1.99 | EUR 1.99 | 49 RUB |
-| 12 | `poster_sky` | One-time consumable | +1 printable natal sky poster & wallpaper export | $1.99 | EUR 1.99 | 49 RUB |
-| 13 | `eso_year` | One-time non-consumable | 365-day unlimited Tarot, Runes & Name Numerology | $19.99 | EUR 19.99 | 999 RUB |
-| 14 | `eso_month` | One-time consumable | 30-day unlimited Tarot, Runes & Name Numerology | $1.99 | EUR 1.99 | 49 RUB |
-| 15 | `spread_one` | One-time consumable | +1 Tarot or Runes spread credit (never expires) | $1.99 | EUR 1.99 | 99 RUB |
-| 16 | `spread_3` | One-time consumable | +3 Tarot or Runes spread credits (never expire) | $2.99 | EUR 2.99 | 49 RUB |
-| 17 | `tips_149` | One-time consumable | Voluntary team support (coffee tip, small) | $1.99 | EUR 1.99 | 49 RUB |
-| 18 | `tips_199` | One-time consumable | Voluntary team support (1 cup of coffee) | $3.99 | EUR 3.99 | 199 RUB |
-| 19 | `tips_597` | One-time consumable | Voluntary team support (3 cups of coffee) | $9.99 | EUR 9.99 | 597 RUB |
-| 20 | `tips_995` | One-time consumable | Voluntary team support (5 cups of coffee) | $17.99 | EUR 17.99 | 995 RUB |
-| 21 | `gift_plus_1m` | One-time consumable | Generates shareable 1-month Premium gift code | $4.99 | EUR 4.99 | 249 RUB |
-| 22 | `gift_plus_3m` | One-time consumable | Generates shareable 3-month Premium gift code | $9.99 | EUR 9.99 | 599 RUB |
-| 23 | `gift_plus_12m` | One-time consumable | Generates shareable 12-month Premium gift code | $32.99 | EUR 32.99 | 1,690 RUB |
+| 4 | `natal_full` | One-time non-consumable | Permanent unlock: all natal chart chapters | $1.99 | EUR 1.99 | 99 RUB |
+| 5 | `year_ahead` | One-time non-consumable | Permanent unlock: 12-month personal forecast | $3.99 | EUR 3.99 | 299 RUB |
+| 6 | `season_ahead` | One-time consumable | 90-day personal seasonal forecast access | $1.99 | EUR 1.99 | 99 RUB |
+| 7 | `questions_10` | One-time consumable | +10 AI Astrologer question credits (never expire) | $2.99 | EUR 2.99 | 149 RUB |
+| 8 | `questions_3` | One-time consumable | +3 AI Astrologer question credits (never expire) | $0.99 | EUR 0.99 | 49 RUB |
+| 9 | `astro_unlimited_7d` | One-time consumable | 7-day Astrologer chat pass (up to 60 msgs/day) | $2.99 | EUR 2.99 | 199 RUB |
+| 10 | `astro_unlimited_30d` | One-time consumable | 30-day Astrologer chat pass (up to 60 msgs/day) | $6.99 | EUR 6.99 | 490 RUB |
+| 11 | `person_reading` | One-time consumable | +1 permanent two-chart compatibility reading | $0.99 | EUR 0.99 | 49 RUB |
+| 12 | `poster_sky` | One-time consumable | +1 printable natal sky poster & wallpaper export | $0.99 | EUR 0.99 | 49 RUB |
+| 13 | `eso_year` | One-time non-consumable | 365-day unlimited Tarot, Runes & Name Numerology | $12.99 | EUR 12.99 | 999 RUB |
+| 14 | `eso_month` | One-time consumable | 30-day unlimited Tarot, Runes & Name Numerology | $0.99 | EUR 0.99 | 49 RUB |
+| 15 | `spread_one` | One-time consumable | +1 Tarot or Runes spread credit (never expires) | $0.99 | EUR 0.99 | 99 RUB |
+| 16 | `spread_3` | One-time consumable | +3 Tarot or Runes spread credits (never expire) | $0.99 | EUR 0.99 | 49 RUB |
+| 17 | `tips_149` | One-time consumable | Voluntary team support (coffee tip, small) | $0.99 | EUR 0.99 | 49 RUB |
+| 18 | `tips_199` | One-time consumable | Voluntary team support (1 cup of coffee) | $2.99 | EUR 2.99 | 199 RUB |
+| 19 | `tips_597` | One-time consumable | Voluntary team support (3 cups of coffee) | $7.99 | EUR 7.99 | 597 RUB |
+| 20 | `tips_995` | One-time consumable | Voluntary team support (5 cups of coffee) | $12.99 | EUR 12.99 | 995 RUB |
+| 21 | `gift_plus_1m` | One-time consumable | Generates shareable 1-month Premium gift code | $3.99 | EUR 3.99 | 249 RUB |
+| 22 | `gift_plus_3m` | One-time consumable | Generates shareable 3-month Premium gift code | $8.99 | EUR 8.99 | 599 RUB |
+| 23 | `gift_plus_12m` | One-time consumable | Generates shareable 12-month Premium gift code | $24.99 | EUR 24.99 | 1,690 RUB |
 
 ---
 
