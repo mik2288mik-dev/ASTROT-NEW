@@ -18,6 +18,11 @@ import { buildTranslate } from '../lib/i18n/domTranslator';
 import { EN_FROM_RU, ES_FROM_EN, ES_FROM_RU } from '../lib/i18n/strings';
 import { CANVAS_EN_FROM_RU, CANVAS_ES_FROM_RU } from '../lib/i18n/canvasStrings';
 import { CANVAS_DEEP_EN_FROM_RU, CANVAS_DEEP_ES_FROM_RU } from '../lib/i18n/canvasStringsDeep';
+import { CANVAS_TESTS_EN_FROM_RU, CANVAS_TESTS_ES_FROM_RU } from '../lib/i18n/canvasStringsTests';
+import { CANVAS_REST_HORO_EN_FROM_RU, CANVAS_REST_HORO_ES_FROM_RU } from '../lib/i18n/canvasStringsRestAndHoro';
+import { CANVAS_COMPONENTS_EN_FROM_RU, CANVAS_COMPONENTS_ES_FROM_RU } from '../lib/i18n/canvasStringsComponents';
+import { CANVAS_ASTRO1_EN_FROM_RU, CANVAS_ASTRO1_ES_FROM_RU } from '../lib/i18n/canvasStringsAstroData1';
+import { CANVAS_ASTRO2_EN_FROM_RU, CANVAS_ASTRO2_ES_FROM_RU } from '../lib/i18n/canvasStringsAstroData2';
 import {
   ONE_TIME_PRODUCTS,
   getLocalizedOneTimeProduct,
@@ -220,8 +225,27 @@ describe('realData localization helpers', () => {
 });
 
 describe('CanvasApp EN and ES dictionary coverage and hygiene', () => {
-  const enTable = { ...EN_FROM_RU, ...CANVAS_DEEP_EN_FROM_RU, ...CANVAS_EN_FROM_RU };
-  const esTable = { ...ES_FROM_EN, ...ES_FROM_RU, ...CANVAS_DEEP_ES_FROM_RU, ...CANVAS_ES_FROM_RU };
+  const enTable = {
+    ...EN_FROM_RU,
+    ...CANVAS_DEEP_EN_FROM_RU,
+    ...CANVAS_EN_FROM_RU,
+    ...CANVAS_TESTS_EN_FROM_RU,
+    ...CANVAS_REST_HORO_EN_FROM_RU,
+    ...CANVAS_COMPONENTS_EN_FROM_RU,
+    ...CANVAS_ASTRO1_EN_FROM_RU,
+    ...CANVAS_ASTRO2_EN_FROM_RU,
+  };
+  const esTable = {
+    ...ES_FROM_EN,
+    ...ES_FROM_RU,
+    ...CANVAS_DEEP_ES_FROM_RU,
+    ...CANVAS_ES_FROM_RU,
+    ...CANVAS_TESTS_ES_FROM_RU,
+    ...CANVAS_REST_HORO_ES_FROM_RU,
+    ...CANVAS_COMPONENTS_ES_FROM_RU,
+    ...CANVAS_ASTRO1_ES_FROM_RU,
+    ...CANVAS_ASTRO2_ES_FROM_RU,
+  };
   const translateEn = buildTranslate(enTable);
   const translateEs = buildTranslate(esTable);
 
@@ -231,6 +255,16 @@ describe('CanvasApp EN and ES dictionary coverage and hygiene', () => {
       ...Object.entries(CANVAS_ES_FROM_RU),
       ...Object.entries(CANVAS_DEEP_EN_FROM_RU),
       ...Object.entries(CANVAS_DEEP_ES_FROM_RU),
+      ...Object.entries(CANVAS_TESTS_EN_FROM_RU),
+      ...Object.entries(CANVAS_TESTS_ES_FROM_RU),
+      ...Object.entries(CANVAS_REST_HORO_EN_FROM_RU),
+      ...Object.entries(CANVAS_REST_HORO_ES_FROM_RU),
+      ...Object.entries(CANVAS_COMPONENTS_EN_FROM_RU),
+      ...Object.entries(CANVAS_COMPONENTS_ES_FROM_RU),
+      ...Object.entries(CANVAS_ASTRO1_EN_FROM_RU),
+      ...Object.entries(CANVAS_ASTRO1_ES_FROM_RU),
+      ...Object.entries(CANVAS_ASTRO2_EN_FROM_RU),
+      ...Object.entries(CANVAS_ASTRO2_ES_FROM_RU),
     ]) {
       expect({ key, hasEmDash: value.includes(EM_DASH) }).toEqual({ key, hasEmDash: false });
       expect({ key, hasCyrillic: CYRILLIC_RE.test(value) }).toEqual({ key, hasCyrillic: false });

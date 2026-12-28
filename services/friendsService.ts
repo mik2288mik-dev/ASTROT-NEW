@@ -1,4 +1,5 @@
 import { apiFetch } from './apiClient';
+import { getUiLanguage } from '../lib/i18n';
 
 export type Friend = {
   id: string;
@@ -13,16 +14,41 @@ export type FriendMessage = { id: number; mine: boolean; body: string; kind: 'te
 
 export type FriendsState = { code: string; friends: Friend[] };
 
-const FRIEND_ERRORS: Record<string, string> = {
-  CODE_NOT_FOUND: 'Такого кода нет. Проверь буквы и цифры.',
-  SELF_CODE: 'Это твой собственный код. Нужен код друга.',
-  NOT_FRIENDS: 'Этот человек больше не в твоём списке.',
-  TOO_MANY_MESSAGES: 'Слишком много сообщений подряд. Подожди минуту.',
-  EMPTY_MESSAGE: 'Напиши что-нибудь.',
+const FRIEND_ERRORS: Record<string, { ru: string; en: string; es: string }> = {
+  CODE_NOT_FOUND: {
+    ru: 'Такого кода нет. Проверь буквы и цифры.',
+    en: 'That code was not found. Check the letters and numbers.',
+    es: 'No existe ese código. Revisa las letras y los números.',
+  },
+  SELF_CODE: {
+    ru: 'Это твой собственный код. Нужен код друга.',
+    en: 'That is your own code. Enter a friend’s code instead.',
+    es: 'Ese es tu propio código. Introduce el código de un amigo.',
+  },
+  NOT_FRIENDS: {
+    ru: 'Этот человек больше не в твоём списке.',
+    en: 'This person is no longer on your list.',
+    es: 'Esta persona ya no está en tu lista.',
+  },
+  TOO_MANY_MESSAGES: {
+    ru: 'Слишком много сообщений подряд. Подожди минуту.',
+    en: 'Too many messages in a row. Please wait a minute.',
+    es: 'Demasiados mensajes seguidos. Espera un minuto.',
+  },
+  EMPTY_MESSAGE: {
+    ru: 'Напиши что-нибудь.',
+    en: 'Write something first.',
+    es: 'Escribe algo primero.',
+  },
 };
 
 export function friendErrorText(code: string): string {
-  return FRIEND_ERRORS[code] || 'Не получилось. Проверь интернет и попробуй ещё раз.';
+  const lang = getUiLanguage();
+  const entry = FRIEND_ERRORS[code];
+  if (entry) return entry[lang] || entry.ru;
+  if (lang === 'en') return 'Could not complete that. Check your internet connection and try again.';
+  if (lang === 'es') return 'No se pudo completar. Revisa tu conexión a internet e inténtalo de nuevo.';
+  return 'Не получилось. Проверь интернет и попробуй ещё раз.';
 }
 
 async function call(path: string, init: RequestInit): Promise<any> {

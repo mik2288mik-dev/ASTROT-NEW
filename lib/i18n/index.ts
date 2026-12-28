@@ -219,7 +219,7 @@ export function trf(english: string, ...values: Array<string | number | null | u
 
 /** Russian source text → the current language (exact + wildcard patterns). */
 export function t(russian: string): string {
-  if (current === 'ru' || !dictionaries) return russian;
+  if (!russian || typeof russian !== 'string' || current === 'ru' || !dictionaries) return russian ?? '';
   if (current === 'es') {
     const exact = dictionaries.esFromRu[russian];
     if (exact !== undefined) return exact;

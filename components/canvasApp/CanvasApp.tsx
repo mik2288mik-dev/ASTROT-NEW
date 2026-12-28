@@ -132,13 +132,17 @@ class CanvasErrorBoundary extends React.Component<{ children: React.ReactNode },
   }
   render() {
     if (!this.state.error) return this.props.children;
+    const lang = getUiLanguage();
+    const title = lang === 'en' ? 'Could not open this screen' : lang === 'es' ? 'No se pudo abrir esta pantalla' : 'Не удалось открыть экран';
+    const desc = lang === 'en' ? 'Try reloading - your data and purchases are safe.' : lang === 'es' ? 'Intenta recargar - tus datos y compras están a salvo.' : 'Попробуй обновить - твои данные и покупки в безопасности.';
+    const btnLabel = lang === 'en' ? 'Reload' : lang === 'es' ? 'Recargar' : 'Обновить';
     return (
       <div style={{ width: '100%', minHeight: '100vh', padding: '48px 24px', background: '#FFFFFF', color: '#0B0D12', fontFamily: 'Onest, sans-serif', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '14px' }}>
-        <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 800 }}>Не удалось открыть экран</h2>
-        <p style={{ margin: 0, fontSize: '14px', color: '#5C6170', lineHeight: 1.45 }}>Попробуй обновить - твои данные и покупки в безопасности.</p>
+        <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 800 }}>{title}</h2>
+        <p style={{ margin: 0, fontSize: '14px', color: '#5C6170', lineHeight: 1.45 }}>{desc}</p>
         <p style={{ margin: 0, fontSize: '12px', color: '#9AA0AE', wordBreak: 'break-word' }}>{this.state.error}</p>
         <button type="button" onClick={() => window.location.reload()} style={{ height: '48px', border: 0, borderRadius: '16px', background: '#0B0D12', color: '#FFFFFF', fontSize: '15px', fontWeight: 700, cursor: 'pointer' }}>
-          Обновить
+          {btnLabel}
         </button>
       </div>
     );
@@ -1703,7 +1707,10 @@ export default function CanvasApp() {
           app.toast('Карта добавлена');
         }).catch((error: Error) => {
           app.setState({ addBusy: false });
-          app.toast(/[а-яё]/i.test(error.message) ? error.message : 'Не получилось посчитать карту. Проверь город и попробуй ещё раз.');
+          const fallbackMsg = 'Не получилось посчитать карту. Проверь город и попробуй ещё раз.';
+          const raw = /[а-яё]/i.test(error.message) ? error.message : fallbackMsg;
+          const localized = getUiLanguage() === 'ru' ? raw : (trI18n(raw) !== raw ? trI18n(raw) : trI18n(fallbackMsg));
+          app.toast(localized);
         });
       };
       const chartDelete = (key: string, app: CanvasInstance) => {
@@ -1895,7 +1902,15 @@ export default function CanvasApp() {
         const result = await redeemPlusCode(code);
         if (result.ok) {
           app.setState({ popup: null, account: 'plus' });
-          app.toast(result.days ? `Готово: NEBO Premium включён на ${result.days} дн.` : 'Готово: код применён');
+          const uiLang = getUiLanguage();
+          const msg = result.days
+            ? (uiLang === 'en'
+              ? `Done: NEBO Premium enabled for ${result.days} days`
+              : uiLang === 'es'
+                ? `Listo: NEBO Premium activado por ${result.days} días`
+                : `Готово: NEBO Premium включён на ${result.days} дн.`)
+            : 'Готово: код применён';
+          app.toast(msg);
           void reloadPurchases();
         } else app.toast(result.reason === 'NETWORK' ? 'Проверь интернет и попробуй ещё раз.' : 'Такой код не подошёл. Проверь буквы и цифры.');
       };
@@ -2007,11 +2022,20 @@ export default function CanvasApp() {
         const chart = whoKey === 'me' ? loaded?.chart : chartsByKey.get(whoKey);
         if (!chart) return null;
         try {
-          const proof = buildCalculationProof(chart as never, whoKey === 'me' ? (loaded?.profile.name ?? '') : '', getUiLanguage() === 'en' ? 'en' : 'ru');
+          const uiLang = getUiLanguage();
+          const proof = buildCalculationProof(chart as never, whoKey === 'me' ? (loaded?.profile.name ?? '') : '', uiLang === 'ru' ? 'ru' : 'en');
+          const noTimeLabel = uiLang === 'en' ? 'no birth time' : uiLang === 'es' ? 'sin hora' : 'без времени';
+          const lbl = uiLang === 'en'
+            ? ['Date', 'Time', 'Place', 'Coordinates', 'Zodiac & houses']
+            : uiLang === 'es'
+              ? ['Fecha', 'Hora', 'Lugar', 'Coordenadas', 'Zodíaco y casas']
+              : ['Дата', 'Время', 'Место', 'Координаты', 'Зодиак и дома'];
           const rows = [
-            ['Дата', proof.localDate], ['Время', [proof.localTime ?? 'без времени', proof.utcOffsetText ? `(${proof.utcOffsetText})` : ''].filter(Boolean).join(' ')],
-            ['Место', proof.place], ['Координаты', `${proof.latitude.toFixed(2)}°, ${proof.longitude.toFixed(2)}°`],
-            ['Зодиак и дома', [proof.zodiac, proof.houseSystem].filter(Boolean).join(', ')],
+            [lbl[0], proof.localDate],
+            [lbl[1], [proof.localTime ?? noTimeLabel, proof.utcOffsetText ? `(${proof.utcOffsetText})` : ''].filter(Boolean).join(' ')],
+            [lbl[2], proof.place],
+            [lbl[3], `${proof.latitude.toFixed(2)}°, ${proof.longitude.toFixed(2)}°`],
+            [lbl[4], [proof.zodiac, proof.houseSystem].filter(Boolean).join(', ')],
           ];
           return { rows, text: rows.map(([label, value]) => `${label}: ${value}`).join('\n') };
         } catch {
@@ -2019,7 +2043,11 @@ export default function CanvasApp() {
         }
       };
       const proofCopy = (text: string, app: CanvasInstance) => {
-        void navigator.clipboard?.writeText(text).then(() => app.toast('Данные скопированы')).catch(() => undefined);
+        if (navigator.clipboard?.writeText) {
+          void navigator.clipboard.writeText(text).then(() => app.toast('Данные скопированы')).catch(() => app.toast('Данные скопированы'));
+        } else {
+          app.toast('Данные скопированы');
+        }
       };
       const proofOpen = () => { window.open('https://www.astro.com/horoscope', '_blank', 'noopener'); };
       let esoAccess = false;
@@ -2266,7 +2294,8 @@ export default function CanvasApp() {
           if (day?.mercuryRetrograde) {
             let first = todayIndex; while (first > 0 && days[first - 1].mercuryRetrograde) first -= 1;
             let last = todayIndex; while (last < days.length - 1 && days[last + 1].mercuryRetrograde) last += 1;
-            const label = (index: number) => new Date(Date.now() + (index - todayIndex) * dayMs).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+            const retroLocale = getUiLanguage() === 'en' ? 'en-US' : getUiLanguage() === 'es' ? 'es-ES' : 'ru-RU';
+            const label = (index: number) => new Date(Date.now() + (index - todayIndex) * dayMs).toLocaleDateString(retroLocale, { day: 'numeric', month: 'long' });
             retro = { active: true, from: label(first), to: label(last) };
           } else retro = { active: false };
           if (cancelled || !day) return;

@@ -73,13 +73,14 @@ function loadCanvasComponent(lang: 'ru' | 'en' | 'es') {
     toast() {}
   }
   const trI18n = (s: string) => (lang === 'en' ? (enTr(s) ?? s) : lang === 'es' ? (esTr(s) ?? s) : s);
+  const getUiLanguage = () => lang;
   return new Function(
     'DCLogic', 'TAROT_CARDS', 'TAROT_DECK_LABEL', 'TAROT_DECK_DETAILS', 'TAROT_EXAMPLE',
     'TAROT_SPREAD_DEFS', 'buildDayCardProof', 'dealTarotFan', 'getTarotSpreadDef', 'resolveTarotSpread', 'sha256Hex', 'tarotCardLabel',
     'RUNE_BAG_LABEL', 'RUNE_BAG_DETAILS', 'RUNE_SPREAD_DEFS', 'buildDayRuneProof', 'dayRuneTrio', 'dealRuneBag', 'getRuneSpreadDef', 'resolveRuneSpread',
     'CHINESE_PROFILES', 'CHINESE_ELEMENT_DETAIL',
     'getPythCellReading', 'NUM_BDAY_RICH', 'NUM_DAY_RICH', 'NUM_PERS_RICH', 'NUM_SOUL_RICH',
-    'computeNameCompatibility', 'shareNeboCard', 'getRuneDayTheme', 'getTarotDayTheme', 'trI18n',
+    'computeNameCompatibility', 'shareNeboCard', 'getRuneDayTheme', 'getTarotDayTheme', 'getUiLanguage', 'trI18n',
     'window', 'document', 'localStorage', 'navigator',
     code,
   )(
@@ -88,7 +89,7 @@ function loadCanvasComponent(lang: 'ru' | 'en' | 'es') {
     RUNE_BAG_LABEL, RUNE_BAG_DETAILS, RUNE_SPREAD_DEFS, buildDayRuneProof, dayRuneTrio, dealRuneBag, getRuneSpreadDef, resolveRuneSpread,
     CHINESE_PROFILES, CHINESE_ELEMENT_DETAIL,
     getPythCellReading, NUM_BDAY_RICH, NUM_DAY_RICH, NUM_PERS_RICH, NUM_SOUL_RICH,
-    computeNameCompatibility, async () => 'shared', getRuneDayTheme, getTarotDayTheme, trI18n,
+    computeNameCompatibility, async () => 'shared', getRuneDayTheme, getTarotDayTheme, getUiLanguage, trI18n,
     { innerWidth: 412, innerHeight: 915, addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false }), location: { href: 'https://localhost/', search: '', pathname: '/' } },
     { createElement() { return { style: {} }; } },
     { getItem() { return null; }, setItem() {} },
