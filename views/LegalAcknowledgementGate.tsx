@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Loading } from '../components/ui/Loading';
 import { STORE_RELEASE_CONFIG } from '../lib/storeReleaseConfig';
 import { apiFetch } from '../services/apiClient';
+import { getInstalledPlayRegionMode } from '../services/accountAuthService';
 import { getMobileBuildIdentity } from '../services/mobileBuildIdentity';
 
 const REQUIRED_DOCUMENTS = ['terms', 'personal_data', 'entertainment_notice'] as const;
@@ -23,7 +24,7 @@ export interface LegalAcknowledgementSummary {
 }
 
 interface LegalAcknowledgementGateProps {
-  language: 'ru' | 'en';
+  language: 'ru' | 'en' | 'es';
   initialSummary?: LegalAcknowledgementSummary | null;
   onAccepted: (summary: LegalAcknowledgementSummary) => void;
 }
@@ -101,7 +102,7 @@ export function LegalAcknowledgementGate({
     setError('');
     setLoading(true);
     readLegalAcknowledgements()
-      .then((nextSummary) => {
+      .then(async (nextSummary) => {
         if (cancelled) return;
         setSummary(nextSummary);
         setTermsAccepted(isAccepted(nextSummary, 'terms'));
@@ -110,7 +111,42 @@ export function LegalAcknowledgementGate({
           onAccepted(nextSummary);
           return;
         }
-        setLoading(false);
+        // International Google Play accounts are not subject to Russian 152-FZ separate checkbox ceremony:
+        // users already accepted Terms & Privacy on the sign-in screen, so record acknowledgements cleanly.
+        const playRegion = await getInstalledPlayRegionMode().catch(() => 'ru' as const);
+        if (!cancelled && playRegion === 'international') {
+          try {
+            const identity = await getMobileBuildIdentity();
+            const metadata = {
+              source: 'onboarding_legal',
+              language: language === 'ru' ? 'ru' : 'en',
+              ...(identity.appVersion ? { appVersionName: identity.appVersion } : {}),
+              ...(identity.versionCode ? { appVersionCode: identity.versionCode } : {}),
+              ...(identity.distributionChannel
+                ? { distributionChannel: identity.distributionChannel }
+                : {}),
+            };
+            for (const documentType of REQUIRED_DOCUMENTS) {
+              if (isAccepted(nextSummary, documentType)) continue;
+              const resp = await apiFetch('/api/users/legal-acknowledgements', {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                body: JSON.stringify({ documentType, action: 'accepted', ...metadata }),
+              });
+              if (!resp.ok) throw new Error('AUTO_ACK_FAILED');
+            }
+            const refreshed = await readLegalAcknowledgements();
+            if (!cancelled && hasAcceptedEveryDocument(refreshed)) {
+              setSummary(refreshed);
+              onAccepted(refreshed);
+              return;
+            }
+          } catch {
+            // Fall through to interactive form if offline or request fails.
+          }
+        }
+        if (!cancelled) setLoading(false);
       })
       .catch((requestError: unknown) => {
         if (!cancelled) {
@@ -148,7 +184,7 @@ export function LegalAcknowledgementGate({
       const identity = await getMobileBuildIdentity();
       const metadata = {
         source: 'onboarding_legal',
-        language,
+        language: language === 'ru' ? 'ru' : 'en',
         ...(identity.appVersion ? { appVersionName: identity.appVersion } : {}),
         ...(identity.versionCode ? { appVersionCode: identity.versionCode } : {}),
         ...(identity.distributionChannel

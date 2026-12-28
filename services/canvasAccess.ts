@@ -6,6 +6,7 @@ import { getOrCalculateChart } from './chartService';
 import { getProfile, saveProfile, startGuestAccount } from './storageService';
 import { clearNatalUnifiedReadingCache } from './natalUnifiedReadingService';
 import { writeLocalNatalChart } from '../lib/localNatalChartCache';
+import { t } from '../lib/i18n';
 
 /**
  * What the first form of the new interface needs from the server: consents,
@@ -33,13 +34,16 @@ export async function searchBirthCities(query: string, signal?: AbortSignal): Pr
 }
 
 export async function acceptRequiredDocuments(language: string): Promise<void> {
+  // Server and Postgres CHECK constraint accept 'ru' | 'en'; normalize 'es' (or other non-RU locales) to 'en'
+  // so Spanish onboarding never fails with HTTP 400 on either live or newly deployed backends.
+  const serverLanguage: 'ru' | 'en' = language === 'ru' ? 'ru' : 'en';
   const read = await apiFetch('/api/users/legal-acknowledgements', { method: 'GET', credentials: 'include', cache: 'no-store', headers: { Accept: 'application/json' } });
   const summary = await read.json().catch(() => null) as { documents?: Array<{ documentType: string; accepted: boolean }> } | null;
-  if (!read.ok || !Array.isArray(summary?.documents)) throw new Error('Не удалось сохранить согласие. Проверь интернет и попробуй ещё раз.');
+  if (!read.ok || !Array.isArray(summary?.documents)) throw new Error(t('Не удалось сохранить согласие. Проверь интернет и попробуй ещё раз.'));
   const identity = await getMobileBuildIdentity();
   const metadata = {
     source: 'onboarding_legal',
-    language,
+    language: serverLanguage,
     ...(identity.appVersion ? { appVersionName: identity.appVersion } : {}),
     ...(identity.versionCode ? { appVersionCode: identity.versionCode } : {}),
     ...(identity.distributionChannel ? { distributionChannel: identity.distributionChannel } : {}),
@@ -54,7 +58,7 @@ export async function acceptRequiredDocuments(language: string): Promise<void> {
     });
     if (!response.ok) {
       const payload = await response.json().catch(() => null) as { message?: string } | null;
-      throw new Error(payload?.message || 'Не удалось сохранить согласие. Попробуй ещё раз.');
+      throw new Error(payload?.message || t('Не удалось сохранить согласие. Попробуй ещё раз.'));
     }
   }
 }
@@ -134,8 +138,8 @@ export async function completeEntry(profile: UserProfile, draft: EntryDraft): Pr
 export function readableEntryError(error: unknown): string {
   const message = error instanceof Error ? error.message : '';
   const lower = message.toLowerCase();
-  if (lower.includes('location') || lower.includes('coordinates') || lower.includes('not found') || lower.includes('geocod')) return 'Не получилось найти этот город. Выбери его из списка под полем.';
-  if (lower.includes('network') || lower.includes('fetch') || lower.includes('timeout')) return 'Нет связи с сервером. Проверь интернет и попробуй ещё раз.';
-  if (/[а-яё]/iu.test(message)) return message;
-  return 'Не получилось посчитать карту. Попробуй ещё раз.';
+  if (lower.includes('location') || lower.includes('coordinates') || lower.includes('not found') || lower.includes('geocod')) return t('Не получилось найти этот город. Выбери его из списка под полем.');
+  if (lower.includes('network') || lower.includes('fetch') || lower.includes('timeout')) return t('Нет связи с сервером. Проверь интернет и попробуй ещё раз.');
+  if (/[а-яё]/iu.test(message)) return t(message);
+  return t('Не получилось посчитать карту. Попробуй ещё раз.');
 }

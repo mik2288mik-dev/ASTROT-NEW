@@ -1782,6 +1782,11 @@ const PAIRS: ReadonlyArray<readonly [ru: string, en: string, es: string]> = [
     'años. Cuando la ley aplicable exija el consentimiento de un representante legal, el menor solo podrá usar el servicio tras obtener dicho consentimiento.',
   ],
   [
+    'лет. Если применимое право требует согласия законного представителя, несовершеннолетний может использовать сервис только после такого согласия. Возрастной рейтинг Google Play должен совпадать с этой редакцией условий и фактическим контентом приложения.',
+    'years. Where applicable law requires consent from a legal guardian, a minor may use the service only after obtaining such consent. The Google Play age rating must align with this version of the terms and the actual content of the app.',
+    'años. Cuando la ley aplicable exija el consentimiento de un representante legal, el menor solo podrá usar el servicio tras obtener dicho consentimiento. La clasificación por edades de Google Play debe coincidir con esta versión de las condiciones y el contenido real de la app.',
+  ],
+  [
     'лет. Если применимое право требует согласия законного представителя, несовершеннолетний может использовать сервис только после такого согласия. {0}',
     'years. Where applicable law requires consent from a legal guardian, a minor may use the service only after obtaining such consent. {0}',
     'años. Cuando la ley aplicable exija el consentimiento de un representante legal, el menor solo podrá usar el servicio tras obtener dicho consentimiento. {0}',
@@ -1983,6 +1988,16 @@ const PAIRS: ReadonlyArray<readonly [ru: string, en: string, es: string]> = [
     'По достижении цели или отзыве согласия данные уничтожаются либо обезличиваются, если закон не требует или не разрешает отдельное хранение.',
     'Once the purpose is fulfilled or consent is withdrawn, data is deleted or anonymized unless law requires or permits separate retention.',
     'Al cumplirse la finalidad o retirarse el consentimiento, los datos se eliminan o anonimizan, salvo que la ley exija o permita conservarlos por separado.',
+  ],
+  [
+    'По достижении цели или отзыве согласия данные уничтожаются либо обезличиваются, если закон не требует или не разрешает отдельное хранение. Google Play хранит собственные платёжные записи по своим правилам независимо от NEBO.',
+    'Once the purpose is fulfilled or consent is withdrawn, data is deleted or anonymized unless law requires or permits separate retention. Google Play keeps its own billing records under its policies independently of NEBO.',
+    'Al cumplirse la finalidad o retirarse el consentimiento, los datos se eliminan o anonimizan, salvo que la ley exija o permita conservarlos por separado. Google Play conserva sus propios registros de pago según sus reglas, con independencia de NEBO.',
+  ],
+  [
+    'По достижении цели или отзыве согласия данные уничтожаются либо обезличиваются, если закон не требует или не разрешает отдельное хранение. Платёжный провайдер хранит собственные платёжные записи по своим правилам независимо от NEBO.',
+    'Once the purpose is fulfilled or consent is withdrawn, data is deleted or anonymized unless law requires or permits separate retention. The payment provider keeps its own billing records under its policies independently of NEBO.',
+    'Al cumplirse la finalidad o retirarse el consentimiento, los datos se eliminan o anonimizan, salvo que la ley exija o permita conservarlos por separado. El proveedor de pagos conserva sus propios registros según sus reglas, con independencia de NEBO.',
   ],
   [
     'По достижении цели или отзыве согласия данные уничтожаются либо обезличиваются, если закон не требует или не разрешает отдельное хранение. {0}',
@@ -2249,6 +2264,45 @@ const PAIRS: ReadonlyArray<readonly [ru: string, en: string, es: string]> = [
   ['Полнолуние: классический разгрузочный день', 'Full Moon: a classic light-eating day', 'Luna llena: día clásico de comida ligera'],
   ['Новолуние: с переездом лучше подождать', 'New Moon: better wait on moving', 'Luna nueva: mejor aplazar la mudanza'],
   ['Полнолуние: с переездом лучше подождать', 'Full Moon: better wait on moving', 'Luna llena: mejor aplazar la mudanza'],
+
+  // =========================================================================
+  // 10. AUTH, EMAIL SIGN-UP, ONBOARDING, VALIDATION & LEGAL DOCS
+  // =========================================================================
+  ['Введи почту и пароль от аккаунта NEBO.', 'Enter the email and password for your NEBO account.', 'Introduce el correo y la contraseña de tu cuenta NEBO.'],
+  ['Новый аккаунт', 'Create account', 'Nueva cuenta'],
+  ['Придумай пароль. На почту придёт код, чтобы подтвердить её.', 'Choose a password. We will email you a 6-digit code to verify your address.', 'Crea una contraseña. Te enviaremos un código de 6 dígitos para confirmar tu correo.'],
+  ['Забыл пароль', 'Forgot password', 'Recuperar contraseña'],
+  ['Напиши почту, и мы пришлём код для нового пароля.', 'Enter your email and we will send a code to set a new password.', 'Escribe tu correo y te enviaremos un código para crear una nueva contraseña.'],
+  ['Прислать код', 'Send code', 'Enviar código'],
+  ['Код уже на почте. Введи его и придумай новый пароль.', 'Your code is in your inbox. Enter it and choose a new password.', 'El código ya está en tu correo. Introdúcelo y crea una nueva contraseña.'],
+  ['Сохранить и войти', 'Save and sign in', 'Guardar y entrar'],
+  ['Нет аккаунта? Создать', 'No account yet? Create one', '¿Sin cuenta? Crear una'],
+  ['Уже есть аккаунт? Войти', 'Already have an account? Sign in', '¿Ya tienes cuenta? Entrar'],
+  ['Вернуться ко входу', 'Back to sign in', 'Volver al inicio de sesión'],
+  ['Секунду…', 'Just a moment…', 'Un momento…'],
+  ['name@mail.ru', 'name@example.com', 'name@example.com'],
+  ['Не получилось найти этот город. Выбери его из списка под полем.', 'Could not find that city. Pick one from the list below.', 'No encontramos esa ciudad. Elige una de la lista de abajo.'],
+  ['Нет связи с сервером. Проверь интернет и попробуй ещё раз.', 'Cannot reach the server. Check your internet connection and try again.', 'Sin conexión con el servidor. Revisa tu internet e inténtalo de nuevo.'],
+  ['Не получилось посчитать карту. Попробуй ещё раз.', 'Could not calculate your chart. Please try again.', 'No se pudo calcular tu carta. Inténtalo de nuevo.'],
+  ['Не удалось сохранить согласие. Проверь интернет и попробуй ещё раз.', 'Could not save confirmation. Check your internet connection and try again.', 'No se pudo guardar la confirmación. Revisa tu internet e inténtalo de nuevo.'],
+  ['Не удалось сохранить согласие. Попробуй ещё раз.', 'Could not save confirmation. Please try again.', 'No se pudo guardar la confirmación. Inténtalo de nuevo.'],
+  ['Вход уже открыт. Сначала закончи его.', 'Sign-in is already open. Finish it first.', 'El acceso ya está abierto. Termínalo primero.'],
+  ['Осталось заполнить: {0}', 'Please fill in: {0}', 'Falta completar: {0}'],
+  ['Проверь дату рождения', 'Check your birth date', 'Revisa tu fecha de nacimiento'],
+  ['Напиши, как тебя зовут', 'Enter your name', 'Escribe tu nombre'],
+  ['Укажи время в формате ЧЧ:ММ или отметь «Не знаю время»', 'Enter birth time as HH:MM or check "I don’t know my birth time"', 'Indica la hora como HH:MM o marca «No sé la hora de nacimiento»'],
+  ['Укажи город рождения', 'Enter your birth city', 'Indica tu ciudad de nacimiento'],
+  ['Отметь согласие, без него мы не можем посчитать карту', 'Confirm consent so we can calculate your chart', 'Marca el consentimiento para calcular tu carta'],
+  ['Проверь почту: похоже, в ней ошибка', 'Check your email: it looks invalid', 'Revisa tu correo: parece tener un error'],
+  ['Напиши пароль', 'Enter your password', 'Escribe tu contraseña'],
+  ['Пароль должен быть не короче 8 символов', 'Password must be at least 8 characters', 'La contraseña debe tener al menos 8 caracteres'],
+  ['Пароли не совпадают', 'Passwords do not match', 'Las contraseñas no coinciden'],
+  ['В коде из письма шесть цифр', 'The email code has 6 digits', 'El código del correo tiene 6 dígitos'],
+  ['Код отправили на почту', 'We sent the code to your email', 'Enviamos el código a tu correo'],
+  ['Сначала добавь данные рождения, чтобы получить этот разбор или постер.', 'Add your birth details first to unlock this reading or poster.', 'Añade primero tus datos de nacimiento para obtener esta lectura o póster.'],
+  ['Данные хранятся безопасно и не передаются третьим лицам. Удалить аккаунт и все данные можно в профиле.', 'Your data is stored securely and never sold or shared with third parties. You can delete your account and data anytime in Settings.', 'Tus datos se guardan de forma segura y nunca se venden ni comparten con terceros. Puedes eliminar tu cuenta y tus datos en Ajustes.'],
+  ['Профиль, затем «Покупки» и «Управлять подпиской в Google Play». Доступ останется до конца оплаченного срока.', 'Open Settings, then Purchases and Manage subscription in Google Play. Access remains active until the end of the paid period.', 'Abre Ajustes, luego Compras y Gestionar suscripción en Google Play. El acceso sigue activo hasta el final del periodo pagado.'],
+  ['Статус подписки и дата окончания всегда видны в Профиле в разделе «Покупки».', 'Your subscription status and end date are always shown under Settings -> Purchases.', 'El estado de tu suscripción y la fecha de fin aparecen siempre en Ajustes -> Compras.'],
 ];
 
 export const CANVAS_REST_HORO_EN_FROM_RU: Record<string, string> = Object.fromEntries(

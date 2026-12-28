@@ -81,7 +81,7 @@ import {
 } from '../../services/nativeNotifications';
 import { explainMapSelection } from '../NatalReading/mapExplanation';
 import { SIGN_NOMINATIVE_RU } from '../../lib/natalMoments';
-import { attachTranslatorRoot, getUiLanguage, initUiLanguage, setUiLanguage, subscribeUiLanguage } from '../../lib/i18n';
+import { attachTranslatorRoot, getUiLanguage, initUiLanguage, setUiLanguage, subscribeUiLanguage, t as trI18n } from '../../lib/i18n';
 import { getAuthSessionMode, hasTelegramMiniAppContext, requiresExplicitAuthentication, resetAuthSessionMode, setAuthSessionMode } from '../../services/authSessionIntent';
 import { authenticateWithProvider, canUseGooglePlaySignIn, getAccountAuthCapabilities, getInstalledPlayRegionMode, clearNativeProviderCredentialState, completePasswordReset, loginWithEmailPassword, registerEmailPassword, requestPasswordReset, verifyEmailPasswordRegistration } from '../../services/accountAuthService';
 import type { NativeIdentityProvider } from '../../services/nativeIdentityAuthBridge';
@@ -794,7 +794,7 @@ export default function CanvasApp() {
       renderAccessRef?.(
         null,
         'auth',
-        mode === 'delete' ? 'Аккаунт удалён' : 'Ты вышел из аккаунта',
+        mode === 'delete' ? trI18n('Аккаунт удалён') : trI18n('Ты вышел из аккаунта'),
       );
     };
     const handoff = (flow: string) => {
@@ -1130,17 +1130,17 @@ export default function CanvasApp() {
           const email = (draft.email ?? '').trim();
           const password = draft.password ?? '';
           const confirm = draft.confirm ?? '';
-          if (mode !== 'reset' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email)) { app.toast('Проверь почту: похоже, в ней ошибка'); return; }
-          if (mode !== 'forgot' && !password) { app.toast('Напиши пароль'); return; }
-          if ((mode === 'register' || mode === 'reset') && !meetsMinimumPasswordLength(password)) { app.toast('Пароль должен быть не короче 8 символов'); return; }
-          if ((mode === 'register' || mode === 'reset') && password !== confirm) { app.toast('Пароли не совпадают'); return; }
-          if (mode === 'reset' && !/^\d{6}$/u.test((draft.code ?? '').trim())) { app.toast('В коде из письма шесть цифр'); return; }
+          if (mode !== 'reset' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email)) { app.toast(trI18n('Проверь почту: похоже, в ней ошибка')); return; }
+          if (mode !== 'forgot' && !password) { app.toast(trI18n('Напиши пароль')); return; }
+          if ((mode === 'register' || mode === 'reset') && !meetsMinimumPasswordLength(password)) { app.toast(trI18n('Пароль должен быть не короче 8 символов')); return; }
+          if ((mode === 'register' || mode === 'reset') && password !== confirm) { app.toast(trI18n('Пароли не совпадают')); return; }
+          if (mode === 'reset' && !/^\d{6}$/u.test((draft.code ?? '').trim())) { app.toast(trI18n('В коде из письма шесть цифр')); return; }
           app.setState({ authBusy: true });
           const done = (patch: Record<string, unknown>) => app.setState({ authBusy: false, ...patch });
           if (mode === 'login') { void loginWithEmailPassword(email, password).then(cameIn).catch((error) => fail(app, error)); return; }
           if (mode === 'register') {
             void registerEmailPassword({ email, password, passwordConfirmation: confirm })
-              .then((result) => { challengeId = result.challengeId; done({ screen: 'code', codeTyped: '', codeState: 'idle' }); app.toast('Код отправили на почту'); })
+              .then((result) => { challengeId = result.challengeId; done({ screen: 'code', codeTyped: '', codeState: 'idle' }); app.toast(trI18n('Код отправили на почту')); })
               .catch((error) => fail(app, error));
             return;
           }
@@ -1172,25 +1172,28 @@ export default function CanvasApp() {
           const normTime = /^\d:[0-5]\d$/u.test(rawTime) ? `0${rawTime}` : rawTime;
           const badTime = !form.noTime && !/^([01]\d|2[0-3]):[0-5]\d$/u.test(normTime);
           const cleanCity = form.city.trim();
+          const lang = getUiLanguage();
+          const loc = (ru: string, en: string, es: string) => (lang === 'en' ? en : lang === 'es' ? es : ru);
+          const requireExplicitConsent = !playInternationalAuth;
           const fields: Record<string, boolean> = {};
           const missing: string[] = [];
-          if (badDate) { fields.date = true; missing.push('дату рождения'); }
-          if (!cleanName) { fields.name = true; missing.push('имя'); }
-          if (badTime) { fields.time = true; missing.push('время рождения (или отметь «Не знаю время»)'); }
-          if (!cleanCity) { fields.city = true; missing.push('город рождения'); }
-          if (!form.consent) { fields.consent = true; missing.push('согласие на обработку данных'); }
+          if (badDate) { fields.date = true; missing.push(loc('дату рождения', 'birth date', 'fecha de nacimiento')); }
+          if (!cleanName) { fields.name = true; missing.push(loc('имя', 'name', 'nombre')); }
+          if (badTime) { fields.time = true; missing.push(loc('время рождения (или отметь «Не знаю время»)', 'birth time (or check "I don\'t know my birth time")', 'hora de nacimiento (o marca «No sé la hora»)')); }
+          if (!cleanCity) { fields.city = true; missing.push(loc('город рождения', 'birth city', 'ciudad de nacimiento')); }
+          if (requireExplicitConsent && !form.consent) { fields.consent = true; missing.push(loc('согласие на обработку данных', 'data processing consent', 'consentimiento de datos')); }
           if (missing.length > 0) {
             const msg = missing.length === 1
               ? (fields.date
-                ? 'Проверь дату рождения'
+                ? loc('Проверь дату рождения', 'Check your birth date', 'Revisa tu fecha de nacimiento')
                 : fields.name
-                  ? 'Напиши, как тебя зовут'
+                  ? loc('Напиши, как тебя зовут', 'Enter your name', 'Escribe tu nombre')
                   : fields.time
-                    ? 'Укажи время в формате ЧЧ:ММ или отметь «Не знаю время»'
+                    ? loc('Укажи время в формате ЧЧ:ММ или отметь «Не знаю время»', 'Enter birth time as HH:MM or check "I don\'t know my birth time"', 'Indica la hora como HH:MM o marca «No sé la hora de nacimiento»')
                     : fields.city
-                      ? 'Укажи город рождения'
-                      : 'Отметь согласие, без него мы не можем посчитать карту')
-              : `Осталось заполнить: ${missing.join(', ')}`;
+                      ? loc('Укажи город рождения', 'Enter your birth city', 'Indica tu ciudad de nacimiento')
+                      : loc('Отметь согласие, без него мы не можем посчитать карту', 'Confirm consent so we can calculate your chart', 'Marca el consentimiento para calcular tu carta'))
+              : `${loc('Осталось заполнить: ', 'Please fill in: ', 'Falta completar: ')}${missing.join(', ')}`;
             const prevTick = Number((app.state as { entryErrTick?: number }).entryErrTick ?? 0);
             app.setState({ entryErr: msg, entryErrFields: fields, entryErrTick: prevTick + 1 });
             app.toast(msg);
