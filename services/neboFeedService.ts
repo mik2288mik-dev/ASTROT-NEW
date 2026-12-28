@@ -1,4 +1,6 @@
 import type { NeboFeedPost, NeboFeedCtaScreen } from '../lib/neboFeed';
+import { buildClientLocalizedNeboFeed } from '../lib/neboFeedClientFallback';
+import { getUiLanguage, type UiLanguage } from '../lib/i18n';
 import { apiFetch, apiUrl } from './apiClient';
 import { getTelegramInitDataHeaders } from './sessionService';
 
@@ -106,25 +108,59 @@ export function resolveFeedImageUrl(imageUrl: string | null): string | null {
   return apiUrl(imageUrl);
 }
 
-export async function loadNeboFeed(days = 14): Promise<NeboFeedPost[]> {
+const CYRILLIC_RE = /[А-Яа-яЁё]/;
+
+function hasMostlyCyrillicPosts(posts: readonly NeboFeedPost[]): boolean {
+  if (posts.length === 0) return true;
+  let cyr = 0;
+  const sample = posts.slice(0, 6);
+  for (const post of sample) {
+    if (CYRILLIC_RE.test(post.title) || CYRILLIC_RE.test(post.body)) cyr += 1;
+  }
+  return cyr > 0;
+}
+
+export async function loadNeboFeed(days = 14, langOverride?: UiLanguage): Promise<NeboFeedPost[]> {
+  const safeDays = Math.min(30, Math.max(1, Math.floor(days) || 14));
+  const lang: UiLanguage = langOverride ?? getUiLanguage();
+  const buildLocalFallback = async (): Promise<NeboFeedPost[]> => {
+    if (lang === 'ru') return [];
+    try {
+      const localPosts = await buildClientLocalizedNeboFeed(lang, safeDays);
+      return localPosts.map((post) => ({
+        ...post,
+        imageUrl: resolveFeedImageUrl(post.imageUrl),
+      }));
+    } catch {
+      return [];
+    }
+  };
   try {
-    const safeDays = Math.min(30, Math.max(1, Math.floor(days) || 14));
-    const url = safeDays === 14 ? '/api/app/feed' : `/api/app/feed?days=${safeDays}`;
+    const query = new URLSearchParams();
+    if (safeDays !== 14) query.set('days', String(safeDays));
+    if (lang !== 'ru') query.set('lang', lang);
+    const qs = query.toString();
+    const url = qs ? `/api/app/feed?${qs}` : '/api/app/feed';
     const response = await apiFetch(url, {
       method: 'GET',
       headers: getTelegramInitDataHeaders(),
       cache: 'no-store',
     });
-    if (!response.ok) return [];
+    if (!response.ok) return await buildLocalFallback();
     const payload = (await response.json().catch(() => null)) as {
       posts?: unknown;
     } | null;
-    if (!payload || !Array.isArray(payload.posts)) return [];
-    return payload.posts.filter(isValidFeedPost).map((post) => ({
+    if (!payload || !Array.isArray(payload.posts)) return await buildLocalFallback();
+    const valid = payload.posts.filter(isValidFeedPost).map((post) => ({
       ...post,
       imageUrl: resolveFeedImageUrl(post.imageUrl),
     }));
+    if (lang !== 'ru' && hasMostlyCyrillicPosts(valid)) {
+      const fallback = await buildLocalFallback();
+      if (fallback.length > 0) return fallback;
+    }
+    return valid;
   } catch {
-    return [];
+    return await buildLocalFallback();
   }
 }

@@ -104,6 +104,8 @@ function notify() {
 }
 
 let translator: ReturnType<typeof startDomTranslator> | null = null;
+let cachedTranslateLang: UiLanguage | null = null;
+let cachedTranslateFn: Translate | null = null;
 /** Parts of the page the translator cannot see from the body, such as a shadow root. */
 const extraRoots = new Map<ParentNode, ReturnType<typeof startDomTranslator> | null>();
 
@@ -123,9 +125,13 @@ export function attachTranslatorRoot(root: ParentNode) {
 
 function translatorFor(language: UiLanguage): Translate {
   if (!dictionaries) return () => null;
-  if (language === 'en') return buildTranslate(dictionaries.enFromRu);
-  // In Spanish, English text from tables that have no Spanish yet is translated too.
-  return buildTranslate({ ...dictionaries.esFromEn, ...dictionaries.esFromRu });
+  if (cachedTranslateLang === language && cachedTranslateFn) return cachedTranslateFn;
+  const fn = language === 'en'
+    ? buildTranslate(dictionaries.enFromRu)
+    : buildTranslate({ ...dictionaries.esFromEn, ...dictionaries.esFromRu });
+  cachedTranslateLang = language;
+  cachedTranslateFn = fn;
+  return fn;
 }
 
 /** Keeps the page in step with the language. Russian switches it off and puts the original text back. */
@@ -211,9 +217,17 @@ export function trf(english: string, ...values: Array<string | number | null | u
   return tr(english).replace(/\{(\d+)\}/g, (_, index) => String(values[Number(index)] ?? ''));
 }
 
-/** Russian source text → the current language. */
+/** Russian source text → the current language (exact + wildcard patterns). */
 export function t(russian: string): string {
-  if (current === 'ru') return russian;
-  if (current === 'es') return dictionaries?.esFromRu[russian] ?? dictionaries?.enFromRu[russian] ?? russian;
-  return dictionaries?.enFromRu[russian] ?? russian;
+  if (current === 'ru' || !dictionaries) return russian;
+  if (current === 'es') {
+    const exact = dictionaries.esFromRu[russian];
+    if (exact !== undefined) return exact;
+    const pat = translatorFor('es')(russian);
+    if (pat !== null) return pat;
+    return dictionaries.enFromRu[russian] ?? russian;
+  }
+  const exact = dictionaries.enFromRu[russian];
+  if (exact !== undefined) return exact;
+  return translatorFor('en')(russian) ?? russian;
 }

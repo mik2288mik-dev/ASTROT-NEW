@@ -81,7 +81,7 @@ import {
 } from '../../services/nativeNotifications';
 import { explainMapSelection } from '../NatalReading/mapExplanation';
 import { SIGN_NOMINATIVE_RU } from '../../lib/natalMoments';
-import { attachTranslatorRoot, getUiLanguage, initUiLanguage, setUiLanguage } from '../../lib/i18n';
+import { attachTranslatorRoot, getUiLanguage, initUiLanguage, setUiLanguage, subscribeUiLanguage } from '../../lib/i18n';
 import { getAuthSessionMode, hasTelegramMiniAppContext, requiresExplicitAuthentication, resetAuthSessionMode, setAuthSessionMode } from '../../services/authSessionIntent';
 import { authenticateWithProvider, canUseGooglePlaySignIn, getAccountAuthCapabilities, getInstalledPlayRegionMode, clearNativeProviderCredentialState, completePasswordReset, loginWithEmailPassword, registerEmailPassword, requestPasswordReset, verifyEmailPasswordRegistration } from '../../services/accountAuthService';
 import type { NativeIdentityProvider } from '../../services/nativeIdentityAuthBridge';
@@ -133,7 +133,7 @@ class CanvasErrorBoundary extends React.Component<{ children: React.ReactNode },
   render() {
     if (!this.state.error) return this.props.children;
     return (
-      <div style={{ width: '390px', minHeight: '100vh', padding: '48px 24px', background: '#FFFFFF', color: '#0B0D12', fontFamily: 'Onest, sans-serif', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '14px' }}>
+      <div style={{ width: '100%', minHeight: '100vh', padding: '48px 24px', background: '#FFFFFF', color: '#0B0D12', fontFamily: 'Onest, sans-serif', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '14px' }}>
         <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 800 }}>Не удалось открыть экран</h2>
         <p style={{ margin: 0, fontSize: '14px', color: '#5C6170', lineHeight: 1.45 }}>Попробуй обновить - твои данные и покупки в безопасности.</p>
         <p style={{ margin: 0, fontSize: '12px', color: '#9AA0AE', wordBreak: 'break-word' }}>{this.state.error}</p>
@@ -152,8 +152,10 @@ const APP_CSS = `
 .nbs,.nb-astro-log,.nebo-chat-log{contain:layout style;}
 .h28-post{content-visibility:auto;contain-intrinsic-size:auto 380px;}
 .nb-astro-foot{transform:translateZ(0);}
-.nbs[data-screen="profile"] ~ [data-social-bar] .nebo-top-title{left:50%;right:auto;transform:translateX(-50%);top:calc(var(--nb-top-safe) + 6px);min-height:40px;padding:0 18px;white-space:nowrap;line-height:1;border:1px solid rgba(255,255,255,.92);border-radius:999px;background:rgba(255,255,255,.82);box-shadow:0 4px 16px rgba(15,20,42,.12),inset 0 1px 0 rgba(255,255,255,.95);backdrop-filter:blur(16px) saturate(155%);-webkit-backdrop-filter:blur(16px) saturate(155%);}
-.nbs[data-screen="profile"][data-dark="true"] ~ [data-social-bar] .nebo-top-title{background:rgba(34,36,46,.86);border-color:rgba(255,255,255,.18);box-shadow:0 5px 16px rgba(0,0,0,.32);}
+.nbs[data-screen="profile"] ~ [data-social-bar] .nebo-top-title{left:50%!important;right:auto!important;transform:translateX(-50%)!important;top:calc(var(--nb-top-safe) + 6px)!important;min-height:40px;padding:0 20px;white-space:nowrap;line-height:1;pointer-events:none;border:1px solid rgba(255,255,255,.92);border-radius:999px;background:rgba(255,255,255,.88);box-shadow:0 4px 16px rgba(15,20,42,.12),inset 0 1px 0 rgba(255,255,255,.95);backdrop-filter:blur(16px) saturate(155%);-webkit-backdrop-filter:blur(16px) saturate(155%);}
+.nbs[data-screen="profile"][data-dark="true"] ~ [data-social-bar] .nebo-top-title{background:rgba(34,36,46,.88);border-color:rgba(255,255,255,.18);box-shadow:0 5px 16px rgba(0,0,0,.32);}
+.nbs[data-screen="moon"] ~ [data-social-bar],.nbs[data-screen="gardenBook"] ~ [data-social-bar]{background:linear-gradient(180deg,rgba(255,255,255,.99) 0%,rgba(255,255,255,.94) 78%,rgba(255,255,255,0) 100%)!important;backdrop-filter:blur(10px)!important;-webkit-backdrop-filter:blur(10px)!important;}
+.nbs[data-screen="moon"][data-dark="true"] ~ [data-social-bar],.nbs[data-screen="gardenBook"][data-dark="true"] ~ [data-social-bar]{background:linear-gradient(180deg,rgba(10,11,16,.99) 0%,rgba(10,11,16,.94) 78%,rgba(10,11,16,0) 100%)!important;backdrop-filter:blur(10px)!important;-webkit-backdrop-filter:blur(10px)!important;}
 /* Astrologer NEBO chat: WhatsApp-style full-height thread with bottom-pinned composer. */
 .nbs[data-screen="askAnswer"]{overflow:hidden!important;}
 .nbs[data-screen="askAnswer"]>.nebo-app-view{height:100%;padding-bottom:0!important;display:flex;flex-direction:column;box-sizing:border-box;}
@@ -261,11 +263,21 @@ function syncHostTheme(element: HTMLElement | null, theme?: string | null): void
   }
 }
 
-/** The design is drawn at 390px: every phone gets it scaled to its width, the height follows the screen. */
+/** The design is drawn at 390px: every phone fills 100% edge-to-edge with zero side gutters; wide screens stay centered. */
 function fitToScreen(mount: HTMLElement): void {
-  const scale = Math.min(window.innerWidth / DESIGN_WIDTH, MAX_SCALE);
+  const vw = Math.max(320, document.documentElement.clientWidth || window.innerWidth || DESIGN_WIDTH);
+  const vh = Math.max(480, document.documentElement.clientHeight || window.innerHeight || 844);
+  const isPhone = vw < 600;
+  const scale = isPhone ? (vw / DESIGN_WIDTH) : Math.min(vw / DESIGN_WIDTH, MAX_SCALE);
+  // Over-cover by +1px on phones so Chromium subpixel zoom rounding never exposes white side bars on dark screens.
+  const rootW = isPhone ? `${Math.ceil(vw / scale) + 1}px` : `${DESIGN_WIDTH}px`;
+  const rootH = `${Math.ceil(vh / scale) + 1}px`;
   mount.style.setProperty('zoom', String(scale));
-  mount.style.setProperty('--nb-h', `${window.innerHeight / scale}px`);
+  mount.style.setProperty('width', rootW);
+  mount.style.setProperty('min-width', rootW);
+  mount.style.setProperty('height', rootH);
+  mount.style.setProperty('--nb-w', rootW);
+  mount.style.setProperty('--nb-h', rootH);
 }
 
 const PLAN_BY_LABEL: ReadonlyArray<[RegExp, PremiumPlanId]> = [
@@ -512,13 +524,14 @@ export default function CanvasApp() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
+    initUiLanguage();
     let cancelled = false;
     const params = new URLSearchParams(window.location.search);
     if (params.get('feed') === '1' || params.get('feedPreview') === '1') {
       setFeedOpen(true);
     }
     setFeedLoading(true);
-    void loadNeboFeed()
+    void loadNeboFeed(14, getUiLanguage())
       .then((posts) => {
         if (cancelled) return;
         setFeedPosts(posts);
@@ -535,6 +548,7 @@ export default function CanvasApp() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
+    initUiLanguage();
     let cancelled = false;
     const params = new URLSearchParams(window.location.search);
     if (params.get('promoPreview') === '1') {
@@ -566,10 +580,15 @@ export default function CanvasApp() {
     shadow.innerHTML = '';
     syncHostTheme(element, readPref('theme'));
     const style = document.createElement('style');
-    style.textContent = `:host{all:initial;display:flex;justify-content:center;position:fixed;inset:0;overflow:hidden;overscroll-behavior:none;background:#FFFFFF;font-family:Onest,'Segoe UI',sans-serif;}:host([data-theme="dark"]){background:#0A0B10;}@media(min-width:560px){:host{background:#0B0E1A;}}\n${CANVAS_CSS}\n${APP_CSS}`;
+    style.textContent = `:host{all:initial;display:flex;justify-content:center;position:fixed;inset:0;overflow:hidden;overscroll-behavior:none;background:#FFFFFF;font-family:Onest,'Segoe UI',sans-serif;}:host([data-theme="dark"]){background:#0A0B10;}@media(max-width:599px){:host{display:block!important;}}@media(min-width:600px){:host{background:#0B0E1A;}}\n${CANVAS_CSS}\n${APP_CSS}`;
     shadow.appendChild(style);
     initUiLanguage();
     attachTranslatorRoot(shadow);
+    const unsubUiLang = subscribeUiLanguage(() => {
+      if (cancelled) return;
+      const app = instanceRef.current as (CanvasInstance & { forceUpdate?: () => void }) | null;
+      app?.forceUpdate?.();
+    });
     const mount = document.createElement('div');
     mountRef.current = mount;
     mount.style.background = 'inherit';
@@ -600,6 +619,8 @@ export default function CanvasApp() {
     fitToScreen(mount);
     const onResize = () => fitToScreen(mount);
     window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    window.visualViewport?.addEventListener('resize', onResize);
 
     const params = new URLSearchParams(window.location.search);
     // Preview URLs and dev runs must never produce live observations.
@@ -615,7 +636,15 @@ export default function CanvasApp() {
     updateTrace(null,{screen:'splash'});
     // The canvas splash holds the screen while the account loads.
     root = createRoot(mount);
-    root.render(<CanvasRoot key="loading" start="splash" hold />);
+    root.render(
+      <CanvasRoot
+        key="loading"
+        start="splash"
+        hold
+        theme={readPref('theme')}
+        lang={readPref('lang') ?? getUiLanguage()}
+      />,
+    );
     const instance = instanceRef;
     let handlePendingTap: (() => void) | undefined;
     let currentProfile: UserProfile | null = null;
@@ -1003,15 +1032,30 @@ export default function CanvasApp() {
         else window.localStorage.removeItem(BROWSE_NO_CHART_KEY);
       } catch { /* storage is optional */ }
     };
+    const formatMoonSummaryForLang = (day: { phase: number; sign: number }, lang: string) => {
+      const illumPct = Math.round(((1 - Math.cos((day.phase * Math.PI) / 180)) / 2) * 100);
+      const signsEn = ['in Aries', 'in Taurus', 'in Gemini', 'in Cancer', 'in Leo', 'in Virgo', 'in Libra', 'in Scorpio', 'in Sagittarius', 'in Capricorn', 'in Aquarius', 'in Pisces'];
+      const signsEs = ['en Aries', 'en Tauro', 'en Géminis', 'en Cáncer', 'en Leo', 'en Virgo', 'en Libra', 'en Escorpio', 'en Sagitario', 'en Capricornio', 'en Acuario', 'en Piscis'];
+      const phaseEn = (ph: number) => (ph < 8 || ph > 352 ? 'New Moon' : ph < 85 ? 'Waxing Crescent' : ph < 95 ? 'First Quarter' : ph < 172 ? 'Waxing Moon' : ph < 188 ? 'Full Moon' : ph < 265 ? 'Waning Moon' : ph < 275 ? 'Last Quarter' : 'Waning Crescent');
+      const phaseEs = (ph: number) => (ph < 8 || ph > 352 ? 'Luna nueva' : ph < 85 ? 'Creciente cóncava' : ph < 95 ? 'Cuarto creciente' : ph < 172 ? 'Luna creciente' : ph < 188 ? 'Luna llena' : ph < 265 ? 'Luna menguante' : ph < 275 ? 'Cuarto menguante' : 'Menguante cóncava');
+      if (lang === 'en') {
+        const signLine = `Moon ${signsEn[day.sign] ?? ''}`.trim();
+        return { moonPhase: phaseEn(day.phase), moonSign: signLine, moonIllum: `${illumPct}% lit`, condition: signLine };
+      }
+      if (lang === 'es') {
+        const signLine = `Luna ${signsEs[day.sign] ?? ''}`.trim();
+        return { moonPhase: phaseEs(day.phase), moonSign: signLine, moonIllum: `${illumPct}% iluminada`, condition: signLine };
+      }
+      const signLine = `Луна ${SIGNS_IN[day.sign]}`;
+      return { moonPhase: phaseName(day.phase), moonSign: signLine, moonIllum: `Освещена на ${illumPct}%`, condition: signLine };
+    };
     const buildLiveMoonDays = (engine: typeof import('astronomy-engine')) => {
       const mskNow = new Date(Date.now() + 3 * 3600000);
       const y = mskNow.getUTCFullYear();
       const m = mskNow.getUTCMonth();
       const firstOfMonth = new Date(Date.UTC(y, m, 1));
-      const span =
-        new Date(Date.UTC(y, m + 1, 0)).getUTCDate() +
-        new Date(Date.UTC(y, m + 2, 0)).getUTCDate() +
-        new Date(Date.UTC(y, m + 3, 0)).getUTCDate();
+      const endOfYearWindow = new Date(Date.UTC(y, m + 12, 1));
+      const span = Math.round((endOfYearWindow.getTime() - firstOfMonth.getTime()) / 86400000);
       const rows = buildLunarDays(engine, firstOfMonth, span);
       const moonDays = rows.map((item) => [
         item.day, item.month, item.sign, item.phase, Math.round(((1 - Math.cos((item.phase * Math.PI) / 180)) / 2) * 100),
@@ -1019,13 +1063,8 @@ export default function CanvasApp() {
         Math.floor((item.phase / 360) * 29.53) + 1, -1, '', '', item.weekday, item.venusRetrograde ? 1 : 0, Number(item.dayKey.slice(0, 4)),
       ]);
       const todayRow = rows.find((item) => item.day === mskNow.getUTCDate() && item.month === m + 1) ?? rows[0];
-      const moonSummary = todayRow ? {
-        moonPhase: phaseName(todayRow.phase),
-        moonSign: `Луна ${SIGNS_IN[todayRow.sign]}`,
-        moonIllum: `Освещена на ${Math.round(((1 - Math.cos((todayRow.phase * Math.PI) / 180)) / 2) * 100)}%`,
-        condition: `Луна ${SIGNS_IN[todayRow.sign]}`,
-      } : undefined;
-      return { moonDays, moonSummary };
+      const moonSummary = todayRow ? formatMoonSummaryForLang(todayRow, getUiLanguage()) : undefined;
+      return { moonDays, moonSummary, todayRow };
     };
     let renderBrowseNoChart: (profile: UserProfile | null, purchase?: Record<string, unknown> | null) => void = () => undefined;
     let guestProfilePromise: Promise<UserProfile | null> | null = null;
@@ -1400,7 +1439,7 @@ export default function CanvasApp() {
                 writePref('lang', prefs.lang);
                 setUiLanguage(prefs.lang as Parameters<typeof setUiLanguage>[0]);
                 browseSignTexts.clear();
-                void loadNeboFeed().then((posts) => { if (!cancelled) { browseFeed = posts; renderBrowseNow(); } }).catch(() => undefined);
+                void loadNeboFeed(14, prefs.lang as Parameters<typeof setUiLanguage>[0]).then((posts) => { if (!cancelled) { browseFeed = posts; setFeedPosts(posts); renderBrowseNow(); } }).catch(() => undefined);
               }
             }}
           />
@@ -1421,7 +1460,7 @@ export default function CanvasApp() {
           }
         } catch {}
       }
-      void loadNeboFeed().then((posts) => {
+      void loadNeboFeed(14, getUiLanguage()).then((posts) => {
         if (cancelled) return;
         browseFeed = posts;
         renderBrowseNow();
@@ -1558,9 +1597,11 @@ export default function CanvasApp() {
               });
             }
           }
-          void loadNeboFeed().then((posts) => {
-            if (!cancelled) { feed = posts; renderNow(); }
+          void loadNeboFeed(14, nextLang).then((posts) => {
+            if (!cancelled) { feed = posts; setFeedPosts(posts); renderNow(); }
           }).catch(() => undefined);
+          if (todayMoonDay) moon = formatMoonSummaryForLang(todayMoonDay, nextLang);
+          triggerRefreshToday?.();
           renderNow();
         }
         if (typeof prefs.winter === 'boolean') {
@@ -2109,6 +2150,8 @@ export default function CanvasApp() {
       let reading: NatalUnifiedReading | null = null;
       let today: Record<string, unknown> = { dateLine: canvasDateLine(undefined, getUiLanguage()), loading: true };
       let requestedDay = '';
+      let triggerRefreshToday: (() => void) | null = null;
+      let todayMoonDay: { phase: number; sign: number } | null = null;
       let moon: Record<string, string> | undefined;
       let mood: CanvasRealData['mood'];
       let retro: CanvasRealData['retro'];
@@ -2142,19 +2185,22 @@ export default function CanvasApp() {
           }
         } catch {}
       }
-      void loadNeboFeed().then((posts) => {
+      void loadNeboFeed(14, getUiLanguage()).then((posts) => {
         if (cancelled) return;
         feed = posts;
+        setFeedPosts(posts);
         if (posts[0]?.id) markFeedSeen(posts[0].id);
         renderNow();
       }).catch(() => undefined);
       if (loaded) {
-        const refreshToday = () => {
+        const refreshToday = (force = false) => {
           if (!loaded.profile.isSetup) return;
+          const activeLang = getUiLanguage();
           const periodKey = getPersonalForecastPeriodKey('day');
-          if (requestedDay === periodKey) return;
-          requestedDay = periodKey;
-          today = { dateLine: canvasDateLine(), loading: true };
+          const requestKey = `${periodKey}:${activeLang}`;
+          if (!force && requestedDay === requestKey) return;
+          requestedDay = requestKey;
+          today = { dateLine: canvasDateLine(undefined, activeLang), loading: true };
           renderNow();
           let attempt = 0;
           const explain = (error: unknown): string => {
@@ -2169,21 +2215,22 @@ export default function CanvasApp() {
           const load = () => {
             void loadPersonalForecast({ profile: loaded.profile, period: 'day', periodKey })
               .then((result) => {
-                if (cancelled || requestedDay !== periodKey) return;
-                today = buildCanvasToday(result.forecast);
+                if (cancelled || requestedDay !== requestKey) return;
+                today = buildCanvasToday(result.forecast, activeLang);
                 renderNow();
                 notifyNativeResultReady(String(loaded.profile.id), 'today', result.forecast.periodKey, false, result.forecast);
               })
               .catch((error) => {
-                if (cancelled || requestedDay !== periodKey) return;
+                if (cancelled || requestedDay !== requestKey) return;
                 attempt += 1;
-                today = { dateLine: canvasDateLine(), loading: true, loadNote: explain(error) };
+                today = { dateLine: canvasDateLine(undefined, activeLang), loading: true, loadNote: explain(error) };
                 renderNow();
-                window.setTimeout(() => { if (!cancelled && requestedDay === periodKey) load(); }, Math.min(30000, 4000 * attempt));
+                window.setTimeout(() => { if (!cancelled && requestedDay === requestKey) load(); }, Math.min(30000, 4000 * attempt));
               });
           };
           load();
         };
+        triggerRefreshToday = () => refreshToday(true);
         startNotifications(loaded.profile, refreshNotif, (route, app) => {
           if (route === 'today') {
             refreshToday();
@@ -2220,13 +2267,8 @@ export default function CanvasApp() {
             retro = { active: true, from: label(first), to: label(last) };
           } else retro = { active: false };
           if (cancelled || !day) return;
-          const signLine = `Луна ${SIGNS_IN[day.sign]}`;
-          moon = {
-            moonPhase: phaseName(day.phase),
-            moonSign: signLine,
-            moonIllum: `Освещена на ${Math.round(((1 - Math.cos((day.phase * Math.PI) / 180)) / 2) * 100)}%`,
-            condition: signLine,
-          };
+          todayMoonDay = day;
+          moon = formatMoonSummaryForLang(day, getUiLanguage());
           render(compose());
         }).catch(() => undefined);
         void loadFriends().then((state) => {
@@ -2242,12 +2284,15 @@ export default function CanvasApp() {
     });
     return () => {
       cancelled = true;
+      unsubUiLang();
       window.clearTimeout(scrollIdle);
       window.clearTimeout(welcomeTimer);
       shadow.removeEventListener('scroll', onScroll, { capture: true });
       notifyCleanup.forEach((stop) => stop());
       void backListener?.then((listener) => listener.remove());
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+      window.visualViewport?.removeEventListener('resize', onResize);
       window.removeEventListener('online', refreshGoogleSignIn);
       window.setTimeout(() => root?.unmount(), 0);
       links.forEach((link) => link.remove());
