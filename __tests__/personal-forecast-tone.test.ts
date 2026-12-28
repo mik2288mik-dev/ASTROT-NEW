@@ -16,6 +16,8 @@ describe('personal forecast tone guard', () => {
     ['Венера в трине к твоему Солнцу: мягкая связь.', 'ASTROLOGY_JARGON'],
     ['Транзит Сатурна к натальной карте.', 'ASTROLOGY_JARGON'],
     ['Мягкий свет\nСегодня день, в котором много света и тепла, и оно идёт не от громких событий, а из простых вещей.', 'SUGARY_CLICHE'],
+    ['Ровный свет\nХорошо, если в вечер найдётся время для прогулки или любимой музыки без лишних экранов.', 'SUGARY_CLICHE'],
+    ['Откровенный разговор сегодня легко складывается в тепло и понимание.', 'SUGARY_CLICHE'],
     ['Твоя интуиция работает особенно точно.', 'SUGARY_CLICHE'],
   ])('flags a clearly problem-led phrase: %s', (text, code) => {
     expect(getPersonalForecastToneViolationCodes(text)).toContain(code);

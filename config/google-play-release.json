@@ -15,8 +15,8 @@
     "accountDeletionUrl": "https://www.tvoi-goroskop.ru/delete-account"
   },
   "release": {
-    "versionName": "1.0.40",
-    "versionCode": 45,
+    "versionName": "1.0.41",
+    "versionCode": 46,
     "googlePlayBillingEnabled": true
   }
 }

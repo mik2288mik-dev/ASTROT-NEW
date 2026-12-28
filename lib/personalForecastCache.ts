@@ -38,7 +38,7 @@ const VARIANT_BY_PERIOD = { day: 'daily', week: 'weekly', month: 'monthly' } as 
  * Week and month got their own NEBO-voice writer. Bumping this rewrites only cached weeks and
  * months; today's readings keep their cache, so nobody sees an already-read day change.
  */
-const PERIOD_WRITER_CACHE_SALT = 'period-voice-1';
+const PERIOD_WRITER_CACHE_SALT = 'period-voice-2-izyuminka';
 
 export type PersonalForecastCacheContext = {
   userId: string;
