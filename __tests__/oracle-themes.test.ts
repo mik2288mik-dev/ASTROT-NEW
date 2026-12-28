@@ -46,4 +46,19 @@ describe('Oracle color themes for Card of the Day and Rune of the Day', () => {
     expect(getRuneDayTheme('gebo', 'ru').label).toBe('Руна любви');
     expect(getRuneDayTheme('thurisaz', 'ru').label).toBe('Руна осторожности');
   });
+
+  it('keeps Card of the Day and Rune of the Day reading text frameless with localized advicePrefix', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const tpl = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'lib', 'canvasApp', 'template.json'), 'utf8'));
+    const tarotReading = JSON.stringify(tpl[0][2][17][2][0][2][5][2][0][2][0]);
+    const runeReading = JSON.stringify(tpl[0][2][18][2][0][2][5][2][0][2][0]);
+    // Description must stay frameless (no themeCardBorder box around the reading)
+    expect(tarotReading).not.toContain('themeCardBorder');
+    expect(runeReading).not.toContain('themeCardBorder');
+    expect(tarotReading).toContain('{{ card.advicePrefix }}');
+    expect(runeReading).toContain('{{ runeCard.advicePrefix }}');
+    expect(tarotReading).not.toContain('Совет:');
+    expect(runeReading).not.toContain('Совет:');
+  });
 });
