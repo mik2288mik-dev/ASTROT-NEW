@@ -47,18 +47,39 @@ describe('Oracle color themes for Card of the Day and Rune of the Day', () => {
     expect(getRuneDayTheme('thurisaz', 'ru').label).toBe('Руна осторожности');
   });
 
-  it('keeps Card of the Day and Rune of the Day reading text frameless with localized advicePrefix', () => {
+  it('keeps Card of the Day and Rune of the Day reading text frameless with verdict pill under card/rune and localized advicePrefix', () => {
     const fs = require('node:fs');
     const path = require('node:path');
     const tpl = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'lib', 'canvasApp', 'template.json'), 'utf8'));
-    const tarotReading = JSON.stringify(tpl[0][2][17][2][0][2][5][2][0][2][0]);
-    const runeReading = JSON.stringify(tpl[0][2][18][2][0][2][5][2][0][2][0]);
+    const findByClass = (node: unknown, cls: string): unknown => {
+      if (!Array.isArray(node)) return null;
+      const attrs = node[1];
+      if (attrs && typeof attrs === 'object' && typeof (attrs as Record<string, unknown>).class === 'string' && ((attrs as Record<string, unknown>).class as string).split(/\s+/).includes(cls)) {
+        return node;
+      }
+      if (Array.isArray(node[2])) {
+        for (const child of node[2]) {
+          const found = findByClass(child, cls);
+          if (found) return found;
+        }
+      }
+      return null;
+    };
+    const tarotReading = JSON.stringify(findByClass(tpl[0], 'nb-day-card-reading-inner'));
+    const runeReading = JSON.stringify(findByClass(tpl[0], 'nb-day-rune-center'));
+    const redealBtn = JSON.stringify(findByClass(tpl[0], 'nb-day-redeal'));
     // Description must stay frameless (no themeCardBorder box around the reading)
     expect(tarotReading).not.toContain('themeCardBorder');
     expect(runeReading).not.toContain('themeCardBorder');
+    // Verdict pills sit right below the card and rune stone
+    expect(tarotReading).toContain('{{ card.themeLabel }}');
+    expect(runeReading).toContain('{{ runeCard.themeLabel }}');
     expect(tarotReading).toContain('{{ card.advicePrefix }}');
     expect(runeReading).toContain('{{ runeCard.advicePrefix }}');
     expect(tarotReading).not.toContain('Совет:');
     expect(runeReading).not.toContain('Совет:');
+    // Redraw 3 other cards control is present on Card of the Day fan
+    expect(redealBtn).toContain('{{ card.redeal }}');
+    expect(redealBtn).toContain('{{ card.redealLabel }}');
   });
 });

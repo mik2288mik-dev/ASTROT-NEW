@@ -182,23 +182,23 @@ const APP_CSS = `
 /* The draw and the result have different layout constraints. Keep scrolling off the 3D card. */
 .nb-day-card[data-layout="fan"] .nb-day-card-stage{position:absolute!important;left:50%;top:50%;height:330px!important;margin:0!important;transform:translate(-50%,-50%);}
 .nb-day-card[data-layout="fan"] .v2-fair-bottom{bottom:max(16px,var(--nb-bot-safe,18px));}
-.nb-day-card[data-layout="face"]{--nb-day-card-face-h:clamp(144px,calc(var(--nb-h,844px)*.315),272px);}
+.nb-day-card[data-layout="face"]{--nb-day-card-face-h:clamp(146px,calc(var(--nb-h,844px)*.265),226px);}
 .nb-day-card[data-layout="face"] .nb-day-card-stage{height:calc(var(--nb-day-card-face-h) + 12px)!important;margin-top:6px!important;}
 .nb-day-card[data-layout="face"] .nb-day-card-face{top:6px!important;height:var(--nb-day-card-face-h)!important;width:calc(var(--nb-day-card-face-h)*.6667)!important;margin-left:calc(var(--nb-day-card-face-h)*-.33335)!important;}
 .nb-day-card-details{flex:1 1 0;min-height:0;padding:0 4px!important;}
-.nb-day-card-reading{flex:1 1 auto;min-height:0;width:100%;max-width:376px;display:flex;flex-direction:column;align-items:center;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:none;}
+.nb-day-card-reading{flex:1 1 auto;min-height:0;width:100%;max-width:376px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:none;}
 .nb-day-card-reading::-webkit-scrollbar{display:none;}
-.nb-day-card-reading-inner{margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:8px;padding:2px 0;text-align:center;}
+.nb-day-card-reading-inner{margin:0;width:100%;display:flex;flex-direction:column;align-items:center;gap:7px;padding:4px 0 6px;text-align:center;}
 .nb-day-card-reading p+p{margin-top:0!important;}
 .nb-day-card-reading:focus-visible{outline:2px solid rgba(255,244,214,.9);outline-offset:-2px;border-radius:8px;}
 .nb-day-card-details>.nb-day-card-actions,.nb-day-card-details>.v2-fair-trigger{flex:none;}
 .nb-day-card-details>.nb-day-card-actions{padding-top:6px!important;margin-top:4px!important;}
 .nb-day-rune[data-layout="fan"] .nb-day-rune-fan{position:absolute!important;left:50%;top:50%;margin:0!important;transform:translate(-50%,-50%);}
 .nb-day-rune[data-layout="fan"] .v2-fair-bottom{bottom:max(16px,var(--nb-bot-safe,18px));}
-.nb-day-rune-scroll{flex:1 1 0;min-height:0;width:100%;max-width:376px;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;display:flex;flex-direction:column;scrollbar-width:none;}
+.nb-day-rune-scroll{flex:1 1 0;min-height:0;width:100%;max-width:376px;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;display:flex;flex-direction:column;justify-content:flex-start;scrollbar-width:none;}
 .nb-day-rune-scroll::-webkit-scrollbar{display:none;}
-.nb-day-rune-center{margin:auto 0;width:100%;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:10px;padding:6px 4px 8px;text-align:center;}
-.nb-day-rune-stone{flex:none;width:clamp(112px,calc(var(--nb-h,844px)*.15),136px);height:clamp(134px,calc(var(--nb-h,844px)*.18),162px);}
+.nb-day-rune-center{margin:0;width:100%;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 4px 8px;text-align:center;}
+.nb-day-rune-stone{flex:none;width:clamp(108px,calc(var(--nb-h,844px)*.145),130px);height:clamp(128px,calc(var(--nb-h,844px)*.17),152px);}
 .nb-day-rune-foot{flex:none;width:100%;max-width:344px;display:flex;flex-direction:column;align-items:center;gap:8px;padding-top:6px;}
 .nbs:has(.ast-year-target){--year-edge:linear-gradient(to bottom,transparent calc(var(--nb-top-safe) + 45px),#000 calc(var(--nb-top-safe) + 56px));-webkit-mask-image:var(--year-edge);mask-image:var(--year-edge);}
 .nbs .ast-year-target,.nbs .year-locked{scroll-margin-top:calc(var(--nb-top-safe) + 56px);}
@@ -1255,9 +1255,11 @@ export default function CanvasApp() {
           account="guest"
           theme={readPref('theme') ?? undefined}
           lang={readPref('lang') ?? getUiLanguage()}
-          onPrefs={(prefs: { theme?: string; lang?: string }) => {
+          ctaVariant={readPref('btnStyle') ?? undefined}
+          onPrefs={(prefs: { theme?: string; lang?: string; btnStyle?: string }) => {
             if (prefs.theme) { writePref('theme', prefs.theme); syncHostTheme(element, prefs.theme); }
             if (prefs.lang) { writePref('lang', prefs.lang); setUiLanguage(prefs.lang as Parameters<typeof setUiLanguage>[0]); }
+            if (prefs.btnStyle) { writePref('btnStyle', prefs.btnStyle); }
           }}
         />,
       );
@@ -1442,8 +1444,10 @@ export default function CanvasApp() {
             oracle={browseOracle}
             theme={readPref('theme') ?? undefined}
             lang={readPref('lang') ?? getUiLanguage()}
-            onPrefs={(prefs: { theme?: string; lang?: string }) => {
+            ctaVariant={readPref('btnStyle') ?? undefined}
+            onPrefs={(prefs: { theme?: string; lang?: string; btnStyle?: string }) => {
               if (prefs.theme) { writePref('theme', prefs.theme); syncHostTheme(element, prefs.theme); }
+              if (prefs.btnStyle) { writePref('btnStyle', prefs.btnStyle); }
               if (prefs.lang) {
                 writePref('lang', prefs.lang);
                 setUiLanguage(prefs.lang as Parameters<typeof setUiLanguage>[0]);
@@ -1507,7 +1511,7 @@ export default function CanvasApp() {
                   accountLoadBroken = false;
                   window.location.reload();
                 }}
-                style={{ width: '100%', maxWidth: '280px', height: '48px', marginTop: '6px', border: 0, borderRadius: '999px', background: '#151E44', color: '#FFFFFF', fontSize: '15px', fontWeight: 700, cursor: 'pointer' }}
+                style={{ width: '100%', maxWidth: '280px', height: '48px', marginTop: '6px', border: 0, borderRadius: '999px', background: 'linear-gradient(180deg,#F4CD74 0%,#E2AC43 100%)', boxShadow: '0 14px 28px -16px rgba(170,110,20,.55)', color: '#2A1C02', fontSize: '15px', fontWeight: 700, cursor: 'pointer' }}
               >
                 Попробовать снова
               </button>
@@ -1582,8 +1586,9 @@ export default function CanvasApp() {
       };
       // Theme and language chosen on the profile stay after a restart.
       syncHostTheme(element, readPref('theme') ?? (loaded?.profile.theme === 'dark' ? 'dark' : undefined));
-      const onPrefs = (prefs: { theme?: string; lang?: string; winter?: boolean }) => {
+      const onPrefs = (prefs: { theme?: string; lang?: string; winter?: boolean; btnStyle?: string }) => {
         if (prefs.theme) { writePref('theme', prefs.theme); syncHostTheme(element, prefs.theme); }
+        if (prefs.btnStyle) { writePref('btnStyle', prefs.btnStyle); }
         if (prefs.lang) {
           const nextLang = prefs.lang as Parameters<typeof setUiLanguage>[0];
           writePref('lang', nextLang);
@@ -2155,6 +2160,7 @@ export default function CanvasApp() {
           theme={readPref('theme') ?? (loaded?.profile.theme === 'dark' ? 'dark' : undefined)}
           lang={readPref('lang') ?? getUiLanguage()}
           winter={readPref('winter') ? readPref('winter') === 'on' : isWinterSeason()}
+          ctaVariant={readPref('btnStyle') ?? undefined}
           onPrefs={onPrefs}
           explainPoint={real ? explainPoint : undefined}
           openFreeTarotTable={openFreeTarotTable}
