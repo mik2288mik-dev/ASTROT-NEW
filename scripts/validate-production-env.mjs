@@ -133,6 +133,12 @@ if (configured('DATABASE_PUBLIC_URL')) {
 }
 requireValue('PUBLIC_APP_ORIGIN');
 parseUrl('PUBLIC_APP_ORIGIN', ['https:'], { publicHttps: true });
+if (process.env.GOOGLE_PLAY_NATIVE_AUTH_ENABLED === '1') {
+  requireValue('GOOGLE_AUTH_WEB_CLIENT_ID');
+  if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(configured('GOOGLE_AUTH_WEB_CLIENT_ID'))) {
+    errors.push('Enabled Google Play sign-in requires a valid GOOGLE_AUTH_WEB_CLIENT_ID');
+  }
+}
 requireValue('OPENAI_API_KEY');
 if (configured('DEEPSEEK_BASE_URL')) parseUrl('DEEPSEEK_BASE_URL', ['https:']);
 

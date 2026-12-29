@@ -29,6 +29,8 @@ import {
 } from '../../lib/tarotFreeTable';
 import { tarotFeedback } from '../../lib/tarotSensory';
 import { apiFetch } from '../../services/apiClient';
+import { useUiLanguage } from '../../lib/i18n/useUiLanguage';
+import type { UiLanguage } from '../../lib/i18n';
 
 export type TarotFreeTableUserContext = {
   hasChart: boolean;
@@ -100,22 +102,29 @@ const STAR_POINTS: ReadonlyArray<[number, number, number, number]> = [
   [71, 88, 1.5, 0.5], [35, 76, 1.2, 0.4],
 ];
 
-const CLOTH_SHORT_NAMES: Record<TarotClothId, string> = {
-  night: 'NEBO',
-  emerald: 'Изумруд',
-  burgundy: 'Бордо',
-  linen: 'Лён',
+const CLOTH_SHORT_NAMES_BY_LANG: Record<UiLanguage, Record<TarotClothId, string>> = {
+  ru: { night: 'NEBO', emerald: 'Изумруд', burgundy: 'Бордо', linen: 'Лён' },
+  en: { night: 'NEBO', emerald: 'Emerald', burgundy: 'Burgundy', linen: 'Linen' },
+  es: { night: 'NEBO', emerald: 'Esmeralda', burgundy: 'Burdeos', linen: 'Lino' },
 };
 
-const BACK_SHORT_NAMES: Record<TarotBackId, string> = {
-  classic: 'Звёздная',
-  gold: 'Изумруд',
-  obsidian: 'Обсидиан',
+const BACK_SHORT_NAMES_BY_LANG: Record<UiLanguage, Record<TarotBackId, string>> = {
+  ru: { classic: 'Звёздная', gold: 'Изумруд', obsidian: 'Обсидиан' },
+  en: { classic: 'Starry', gold: 'Emerald', obsidian: 'Obsidian' },
+  es: { classic: 'Estrellada', gold: 'Esmeralda', obsidian: 'Obsidiana' },
 };
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 
-const formatCardsCount = (n: number): string => {
+const formatCardsCount = (n: number, lang: UiLanguage = 'ru'): string => {
+  if (lang === 'en') {
+    if (n <= 0) return 'Free';
+    return n === 1 ? '1 card' : `${n} cards`;
+  }
+  if (lang === 'es') {
+    if (n <= 0) return 'Libre';
+    return n === 1 ? '1 carta' : `${n} cartas`;
+  }
   if (n <= 0) return 'Свободно';
   const mod10 = n % 10;
   const mod100 = n % 100;
@@ -175,9 +184,10 @@ function NeboSwitch({
   );
 }
 
-const formatShortDate = (ts: number) => {
+const formatShortDate = (ts: number, lang: UiLanguage = 'ru') => {
   try {
-    return new Date(ts).toLocaleDateString('ru-RU', {
+    const locale = lang === 'en' ? 'en-US' : lang === 'es' ? 'es-ES' : 'ru-RU';
+    return new Date(ts).toLocaleDateString(locale, {
       day: 'numeric',
       month: 'short',
       hour: '2-digit',
@@ -199,6 +209,10 @@ export default function TarotFreeTable({
   onOpenPremium,
   onConsumeAiSpread,
 }: TarotFreeTableProps) {
+  const [uiLang] = useUiLanguage();
+  const L = useCallback((ru: string, en: string, es: string) => (uiLang === 'en' ? en : uiLang === 'es' ? es : ru), [uiLang]);
+  const clothShortNames = CLOTH_SHORT_NAMES_BY_LANG[uiLang];
+  const backShortNames = BACK_SHORT_NAMES_BY_LANG[uiLang];
   const [allowReversed, setAllowReversed] = useState(false);
   const [deck, setDeck] = useState<SealedFullTarotDeck>(() => dealFullTarotDeck(false));
   const [cards, setCards] = useState<TableCardItem[]>([]);
@@ -367,21 +381,21 @@ export default function TarotFreeTable({
       setAiReading(null);
       setCutDraft(39);
       window.setTimeout(() => setShuffling(false), 820);
-      showToast('Колода из 78 карт перетасована');
+      showToast(L('Колода из 78 карт перетасована', '78-card deck shuffled', 'Baraja de 78 cartas barajada'));
     },
-    [allowReversed, sensory, showToast],
+    [L, allowReversed, sensory, showToast],
   );
 
   const handleApplyCut = useCallback(() => {
     if (cards.length > 0) {
-      showToast('Срезку делают до снятия первой карты');
+      showToast(L('Срезку делают до снятия первой карты', 'Cut the deck before drawing the first card', 'Corta la baraja antes de sacar la primera carta'));
       return;
     }
     tarotFeedback('cut', sensory);
     setDeck((prev) => cutSealedDeck(prev, cutDraft));
     setPanel(null);
-    showToast(`Колода срезана на ${cutDraft}-й карте`);
-  }, [cards.length, cutDraft, sensory, showToast]);
+    showToast(L(`Колода срезана на ${cutDraft}-й карте`, `Deck cut at card #${cutDraft}`, `Baraja cortada en la carta ${cutDraft}`));
+  }, [L, cards.length, cutDraft, sensory, showToast]);
 
   const drawSpecificEntry = useCallback(
     (
@@ -395,7 +409,7 @@ export default function TarotFreeTable({
     ) => {
       const entry = remainingEntries[remainingIdx];
       if (!entry) {
-        showToast('Все 78 карт уже на столе');
+        showToast(L('Все 78 карт уже на столе', 'All 78 cards are already on the table', 'Las 78 cartas ya están sobre la mesa'));
         return;
       }
 
@@ -439,7 +453,7 @@ export default function TarotFreeTable({
         xPct = safe.xPct;
         yPct = safe.yPct;
         rotDeg = 6;
-        slotLabel = `Доп к «${opts.clarifierOf.card.name}»`;
+        slotLabel = L(`Доп к «${opts.clarifierOf.card.name}»`, `Clarifier for ${opts.clarifierOf.card.name}`, `Aclaración para ${opts.clarifierOf.card.name}`);
       } else if (nextFreeSlot) {
         xPct = nextFreeSlot.xPct;
         yPct = nextFreeSlot.yPct;
@@ -556,7 +570,9 @@ export default function TarotFreeTable({
   const revealAllCards = useCallback(() => {
     const closed = cards.filter((c) => !c.faceUp);
     if (closed.length === 0) {
-      showToast(cards.length ? 'Все карты уже открыты' : 'Вытяни карты из веера сверху');
+      showToast(cards.length
+        ? L('Все карты уже открыты', 'All cards are already revealed', 'Todas las cartas ya están descubiertas')
+        : L('Вытяни карты из веера сверху', 'Draw cards from the deck above', 'Saca cartas de la baraja de arriba'));
       return;
     }
     closed.forEach((c, idx) => {
@@ -591,9 +607,9 @@ export default function TarotFreeTable({
       tarotFeedback('drop', sensory);
       setCards((prev) => prev.filter((c) => c.uid !== uid));
       setSelectedUid((cur) => (cur === uid ? null : cur));
-      showToast('Карта вернулась в колоду');
+      showToast(L('Карта вернулась в колоду', 'Card returned to the deck', 'Carta devuelta a la baraja'));
     },
-    [sensory, showToast],
+    [L, sensory, showToast],
   );
 
   const returnLastCardToDeck = useCallback(() => {
@@ -604,8 +620,8 @@ export default function TarotFreeTable({
       return prev.slice(0, -1);
     });
     tarotFeedback('drop', sensory);
-    showToast('Последняя карта вернулась в колоду');
-  }, [sensory, showToast]);
+    showToast(L('Последняя карта вернулась в колоду', 'Last card returned to the deck', 'Última carta devuelta a la baraja'));
+  }, [L, sensory, showToast]);
 
   const findNearestSlot = useCallback(
     (xPct: number, yPct: number, ignoreUid: string): TemplateSlot | null => {
@@ -784,20 +800,20 @@ export default function TarotFreeTable({
         setCards((prev) => prev.map((c) => ({ ...c, slotId: undefined })));
       }
       setPanel(null);
-      showToast(`Схема: ${tpl.shortTitle}`);
+      showToast(L(`Схема: ${tpl.shortTitle}`, `Spread: ${tpl.shortTitle}`, `Tirada: ${tpl.shortTitle}`));
     },
-    [isPremium, onOpenPremium, sensory, showToast],
+    [L, isPremium, onOpenPremium, sensory, showToast],
   );
 
   const handleSaveToJournal = useCallback(() => {
     if (cards.length === 0) {
-      showToast('Выложи хотя бы одну карту на стол');
+      showToast(L('Выложи хотя бы одну карту на стол', 'Place at least one card on the table', 'Coloca al menos una carta sobre la mesa'));
       return;
     }
     const entry: TarotJournalEntry = {
       id: `tbl-${Date.now()}`,
       createdAt: Date.now(),
-      dateLabel: formatShortDate(Date.now()),
+      dateLabel: formatShortDate(Date.now(), uiLang),
       question: question.trim() || activeTemplate.title,
       templateId,
       templateTitle: activeTemplate.title,
@@ -817,8 +833,8 @@ export default function TarotFreeTable({
     const next = saveTarotJournalEntry(entry);
     setJournal(next);
     tarotFeedback('snap', sensory);
-    showToast('Расклад сохранён в дневник');
-  }, [activeTemplate.title, bottomEntry, bottomShown, cards, deck.shortHash, question, sensory, showToast, templateId]);
+    showToast(L('Расклад сохранён в дневник', 'Spread saved to journal', 'Tirada guardada en el diario'));
+  }, [L, activeTemplate.title, bottomEntry, bottomShown, cards, deck.shortHash, question, sensory, showToast, templateId, uiLang]);
 
   const handleLoadJournalEntry = useCallback(
     (entry: TarotJournalEntry) => {
@@ -845,14 +861,14 @@ export default function TarotFreeTable({
       setCards(restored);
       setPanel(null);
       tarotFeedback('flip', sensory);
-      showToast('Расклад загружен на стол');
+      showToast(L('Расклад загружен на стол', 'Spread loaded onto the table', 'Tirada cargada en la mesa'));
     },
-    [sensory, showToast],
+    [L, sensory, showToast],
   );
 
   const handleExportTableSnapshot = useCallback(async () => {
     if (cards.length === 0) {
-      showToast('Сначала выложи карты на стол');
+      showToast(L('Сначала выложи карты на стол', 'Place cards on the table first', 'Primero coloca cartas sobre la mesa'));
       return;
     }
     tarotFeedback('tap', sensory);
@@ -889,7 +905,7 @@ export default function TarotFreeTable({
       ctx.fillStyle = cloth.accent;
       ctx.font = '700 28px Onest, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('NEBO · СВОБОДНАЯ КОЛОДА ТАРО 78 КАРТ', W / 2, 78);
+      ctx.fillText(L('NEBO · СВОБОДНАЯ КОЛОДА ТАРО 78 КАРТ', 'NEBO · FREE 78-CARD TAROT TABLE', 'NEBO · MESA LIBRE DE TAROT 78 CARTAS'), W / 2, 78);
 
       ctx.fillStyle = fg;
       ctx.font = '700 40px Onest, sans-serif';
@@ -953,13 +969,25 @@ export default function TarotFreeTable({
       ctx.fillStyle = fg;
       ctx.font = '600 26px Onest, sans-serif';
       const quintLine = analysis.quint
-        ? `Квинтэссенция: ${analysis.quint.roman ? `${analysis.quint.roman} ` : ''}${analysis.quint.name}`
-        : `Выложено карт: ${cards.length}`;
+        ? L(
+          `Квинтэссенция: ${analysis.quint.roman ? `${analysis.quint.roman} ` : ''}${analysis.quint.name}`,
+          `Quintessence: ${analysis.quint.roman ? `${analysis.quint.roman} ` : ''}${analysis.quint.name}`,
+          `Quintaesencia: ${analysis.quint.roman ? `${analysis.quint.roman} ` : ''}${analysis.quint.name}`,
+        )
+        : L(`Выложено карт: ${cards.length}`, `Cards drawn: ${cards.length}`, `Cartas sacadas: ${cards.length}`);
       ctx.fillText(quintLine, W / 2, 1455);
 
       ctx.fillStyle = muted;
       ctx.font = '500 22px Onest, sans-serif';
-      ctx.fillText(`Таро Уэйта - Смит · Проверено SHA-256 ${deck.shortHash}`, W / 2, 1506);
+      ctx.fillText(
+        L(
+          `Таро Уэйта - Смит · Проверено SHA-256 ${deck.shortHash}`,
+          `Waite-Smith Tarot · SHA-256 Verified ${deck.shortHash}`,
+          `Tarot Waite-Smith · Verificado SHA-256 ${deck.shortHash}`,
+        ),
+        W / 2,
+        1506,
+      );
 
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
       if (!blob) return;
@@ -968,11 +996,11 @@ export default function TarotFreeTable({
       const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
       if (typeof nav.share === 'function' && (!nav.canShare || nav.canShare({ files: [file] }))) {
         await nav.share({
-          title: 'Мой расклад Таро в NEBO',
+          title: L('Мой расклад Таро в NEBO', 'My NEBO Tarot spread', 'Mi tirada de Tarot en NEBO'),
           text: `${question.trim() || activeTemplate.title}`,
           files: [file],
         });
-        showToast('Снимок стола отправлен');
+        showToast(L('Снимок стола отправлен', 'Table snapshot shared', 'Foto de la mesa compartida'));
       } else {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -980,12 +1008,12 @@ export default function TarotFreeTable({
         a.download = `nebo-tarot-${deck.dateKey}.png`;
         a.click();
         window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-        showToast('Снимок стола сохранён в PNG');
+        showToast(L('Снимок стола сохранён в PNG', 'Table snapshot saved as PNG', 'Foto de la mesa guardada en PNG'));
       }
     } catch {
-      showToast('Не удалось сохранить снимок');
+      showToast(L('Не удалось сохранить снимок', 'Could not save snapshot', 'No se pudo guardar la foto'));
     }
-  }, [activeTemplate.title, analysis.quint, backTheme.image, cards, cloth.accent, clothId, deck.dateKey, deck.shortHash, question, sensory, showToast]);
+  }, [L, activeTemplate.title, analysis.quint, backTheme.image, cards, cloth.accent, clothId, deck.dateKey, deck.shortHash, question, sensory, showToast]);
 
   const handleAiInterpret = useCallback(async () => {
     const cleanQ = question.trim();
@@ -994,13 +1022,17 @@ export default function TarotFreeTable({
       setCleanMode(false);
       setPanel(null);
       tarotFeedback('tap', sensory);
-      showToast('Сначала напиши свой вопрос сверху - так Астролог-Таролог даст точный разбор');
+      showToast(L(
+        'Сначала напиши свой вопрос сверху - так Астролог-Таролог даст точный разбор',
+        'Write your question at the top first so the Tarot Astrologer can give a precise reading',
+        'Escribe primero tu pregunta arriba para que el Astrólogo-Tarotista haga una lectura precisa',
+      ));
       setTimeout(() => questionInputRef.current?.focus(), 60);
       return;
     }
     const opened = cards.filter((c) => c.faceUp);
     if (opened.length === 0) {
-      showToast('Сначала переверни хотя бы 1 карту');
+      showToast(L('Сначала переверни хотя бы 1 карту', 'Flip at least 1 card first', 'Voltea primero al menos 1 carta'));
       return;
     }
     if (onConsumeAiSpread && !onConsumeAiSpread()) {
@@ -1061,7 +1093,11 @@ export default function TarotFreeTable({
       });
       const data = await resp.json();
       if (!resp.ok || !Array.isArray(data.items)) {
-        throw new Error(data.error || 'Астролог-Таролог сейчас занят - попробуй через минуту');
+        throw new Error(data.error || L(
+          'Астролог-Таролог сейчас занят - попробуй через минуту',
+          'The Tarot Astrologer is busy right now. Try again in a minute.',
+          'El Astrólogo-Tarotista está ocupado ahora. Inténtalo en un minuto.',
+        ));
       }
       const fq = typeof data.followUpQuestion === 'string' ? data.followUpQuestion.trim() : '';
       saveTarotReaderMemory({
@@ -1084,14 +1120,14 @@ export default function TarotFreeTable({
     } catch (err) {
       setAiReading((prev) => ({
         loading: false,
-        error: err instanceof Error ? err.message : 'Нет связи с сервером',
+        error: err instanceof Error ? err.message : L('Нет связи с сервером', 'No connection to the server', 'Sin conexión con el servidor'),
         items: [],
         meaning: '',
         advice: '',
         cardNames: prev?.cardNames || [],
       }));
     }
-  }, [activeTemplate.title, bottomEntry, bottomShown, cards, onConsumeAiSpread, onOpenPremium, question, sensory, showToast, templateId]);
+  }, [L, activeTemplate.title, bottomEntry, bottomShown, cards, onConsumeAiSpread, onOpenPremium, question, sensory, showToast, templateId]);
 
   const copyText = useCallback(
     async (text: string, label: string) => {
@@ -1100,10 +1136,10 @@ export default function TarotFreeTable({
         tarotFeedback('tap', sensory);
         showToast(label);
       } catch {
-        showToast('Не удалось скопировать');
+        showToast(L('Не удалось скопировать', 'Could not copy', 'No se pudo copiar'));
       }
     },
-    [sensory, showToast],
+    [L, sensory, showToast],
   );
 
   if (!open) return null;
@@ -1125,7 +1161,7 @@ export default function TarotFreeTable({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Свободная колода Таро 78 карт"
+      aria-label={L('Свободная колода Таро 78 карт', 'Free 78-card Tarot table', 'Mesa libre de Tarot de 78 cartas')}
       style={{
         position: 'fixed',
         inset: 0,
@@ -1305,7 +1341,7 @@ export default function TarotFreeTable({
           type="button"
           className="nb-ft-btn"
           onClick={onClose}
-          aria-label="Назад"
+          aria-label={L('Назад', 'Back', 'Atrás')}
           style={{
             width: 36,
             height: 36,
@@ -1382,7 +1418,7 @@ export default function TarotFreeTable({
             flex: 'none',
           }}
         >
-          Книга Таро
+          {L('Книга Таро', 'Tarot Book', 'Libro de Tarot')}
         </button>
 
         <button
@@ -1392,7 +1428,7 @@ export default function TarotFreeTable({
             tarotFeedback('tap', sensory);
             setPanel((p) => (p === 'style' ? null : 'style'));
           }}
-          aria-label="Настройки стола, сукна и рубашек"
+          aria-label={L('Настройки стола, сукна и рубашек', 'Table, cloth, and card back settings', 'Ajustes de mesa, tapete y reversos')}
           style={{
             width: 36,
             height: 36,
@@ -1431,7 +1467,7 @@ export default function TarotFreeTable({
               setQuestion(e.target.value);
               if (questionNeed) setQuestionNeed(false);
             }}
-            placeholder="Напиши свой вопрос..."
+            placeholder={L('Напиши свой вопрос...', 'Write your question...', 'Escribe tu pregunta...')}
             style={{
               width: '100%',
               boxSizing: 'border-box',
@@ -1471,9 +1507,9 @@ export default function TarotFreeTable({
           }}
         >
           {([
-            ['stack', `Стопка · ${remainingEntries.length}`],
-            ['fan', `Веер · ${remainingEntries.length}`],
-            ['hidden', 'Свернуть'],
+            ['stack', L(`Стопка · ${remainingEntries.length}`, `Stack · ${remainingEntries.length}`, `Mazo · ${remainingEntries.length}`)],
+            ['fan', L(`Веер · ${remainingEntries.length}`, `Fan · ${remainingEntries.length}`, `Abanico · ${remainingEntries.length}`)],
+            ['hidden', L('Свернуть', 'Hide', 'Ocultar')],
           ] as const).map(([modeKey, label]) => {
             const active = deckView === modeKey;
             return (
@@ -1577,7 +1613,7 @@ export default function TarotFreeTable({
                 drawSpecificEntry(0, { sourceEl: stackRef.current, sourceRot: -10 });
               }
             }}
-            aria-label="Снять или перетащить верхнюю карту из стопки"
+            aria-label={L('Снять или перетащить верхнюю карту из стопки', 'Draw or drag the top card from the stack', 'Sacar o arrastrar la carta superior del mazo')}
             style={{
               position: 'relative',
               width: isWide ? 82 : 72,
@@ -1618,10 +1654,10 @@ export default function TarotFreeTable({
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 195 }}>
             <div style={{ fontSize: 14.5, fontWeight: 700, color: cloth.text }}>
-              Колода · {remainingEntries.length} из 78
+              {L(`Колода · ${remainingEntries.length} из 78`, `Deck · ${remainingEntries.length} of 78`, `Baraja · ${remainingEntries.length} de 78`)}
             </div>
             <div style={{ fontSize: 12, lineHeight: 1.35, color: cloth.muted }}>
-              Тап - выложить, зажми - перетащи сам
+              {L('Тап - выложить, зажми - перетащи сам', 'Tap to deal, hold to drag', 'Toca para sacar, mantén para arrastrar')}
             </div>
             {cards.length > 0 && (
               <button
@@ -1644,7 +1680,7 @@ export default function TarotFreeTable({
                   whiteSpace: 'nowrap',
                 }}
               >
-                  Вернуть карту
+                  {L('Вернуть карту', 'Return card', 'Devolver carta')}
                 </button>
             )}
           </div>
@@ -1686,7 +1722,11 @@ export default function TarotFreeTable({
                   <button
                     key={entry.index}
                     type="button"
-                    aria-label={`Вытянуть или перетащить карту ${globalIdx + 1} из ${remainingEntries.length}`}
+                    aria-label={L(
+                      `Вытянуть или перетащить карту ${globalIdx + 1} из ${remainingEntries.length}`,
+                      `Draw or drag card ${globalIdx + 1} of ${remainingEntries.length}`,
+                      `Sacar o arrastrar la carta ${globalIdx + 1} de ${remainingEntries.length}`,
+                    )}
                     onPointerEnter={() => setFanHoveredIdx(globalIdx)}
                     onPointerLeave={() => setFanHoveredIdx((cur) => (cur === globalIdx ? null : cur))}
                     onPointerDown={(e) => {
@@ -1814,7 +1854,7 @@ export default function TarotFreeTable({
                   pointerEvents: 'none',
                 }}
               >
-                {remainingEntries.length} карт · тап или тяни пальцем
+                {L(`${remainingEntries.length} карт · тап или тяни пальцем`, `${formatCardsCount(remainingEntries.length, 'en')} · tap or drag`, `${formatCardsCount(remainingEntries.length, 'es')} · toca o arrastra`)}
               </span>
               {cards.length > 0 && (
                 <button
@@ -1835,7 +1875,7 @@ export default function TarotFreeTable({
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  Вернуть карту
+                  {L('Вернуть карту', 'Return card', 'Devolver carta')}
                 </button>
               )}
             </div>
@@ -1908,10 +1948,14 @@ export default function TarotFreeTable({
             }}
           >
             <div style={{ fontSize: 16, fontWeight: 600, color: cloth.text }}>
-              Снимай карты со стопки или из веера
+              {L('Снимай карты со стопки или из веера', 'Draw cards from the stack or fan', 'Saca cartas del mazo o del abanico')}
             </div>
             <div style={{ marginTop: 6, fontSize: 13, lineHeight: 1.45, color: cloth.muted }}>
-              Двигай карты пальцем по столу, тап - переворот. Схемы раскладов в меню сверху.
+              {L(
+                'Двигай карты пальцем по столу, тап - переворот. Схемы раскладов в меню сверху.',
+                'Drag cards freely across the table, tap to flip. Spread layouts are in the top menu.',
+                'Mueve las cartas por la mesa y tócalas para girarlas. Los esquemas de tirada están en el menú superior.',
+              )}
             </div>
           </div>
         )}
@@ -2110,7 +2154,7 @@ export default function TarotFreeTable({
                         fontWeight: 700,
                       }}
                     >
-                      перев.
+                      {L('перев.', 'rev.', 'inv.')}
                     </span>
                   )}
                 </div>
@@ -2181,10 +2225,10 @@ export default function TarotFreeTable({
           />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: cloth.accent }}>
-              Дно колоды · скрытый фон
+              {L('Дно колоды · скрытый фон', 'Bottom of the deck · hidden context', 'Fondo de la baraja · contexto oculto')}
             </div>
             <div style={{ fontSize: 14, fontWeight: 700, color: cloth.text, marginTop: 2 }}>
-              {bottomEntry.card.name}{bottomEntry.reversed ? ' (перев.)' : ''}
+              {bottomEntry.card.name}{bottomEntry.reversed ? L(' (перев.)', ' (rev.)', ' (inv.)') : ''}
             </div>
             <div style={{ fontSize: 12, color: cloth.muted, lineHeight: 1.35, marginTop: 2 }}>
               {bottomEntry.card.keyword}
@@ -2193,7 +2237,7 @@ export default function TarotFreeTable({
           <button
             type="button"
             onClick={() => setBottomShown(false)}
-            aria-label="Закрыть дно колоды"
+            aria-label={L('Закрыть дно колоды', 'Close bottom card', 'Cerrar carta del fondo')}
             style={{
               width: 28,
               height: 28,
@@ -2232,7 +2276,7 @@ export default function TarotFreeTable({
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <strong style={{ fontSize: 14, color: cloth.accent }}>
-              Позиция {slotTip.n} · {slotTip.label}
+              {L(`Позиция ${slotTip.n} · ${slotTip.label}`, `Position ${slotTip.n} · ${slotTip.label}`, `Posición ${slotTip.n} · ${slotTip.label}`)}
             </strong>
             <button
               type="button"
@@ -2308,11 +2352,11 @@ export default function TarotFreeTable({
                   />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                      <strong style={{ fontSize: 17, fontWeight: 700, color: cloth.text }}>Закрытая карта</strong>
+                      <strong style={{ fontSize: 17, fontWeight: 700, color: cloth.text }}>{L('Закрытая карта', 'Face-down card', 'Carta boca abajo')}</strong>
                       <button
                         type="button"
                         onClick={() => setSelectedUid(null)}
-                        aria-label="Закрыть"
+                        aria-label={L('Закрыть', 'Close', 'Cerrar')}
                         style={{
                           width: 28,
                           height: 28,
@@ -2328,7 +2372,11 @@ export default function TarotFreeTable({
                       </button>
                     </div>
                     <p style={{ margin: '5px 0 0', fontSize: 13.5, lineHeight: 1.45, color: cloth.muted }}>
-                      Карта ещё не открыта. Можешь перевернуть её сейчас или вернуть обратно в колоду.
+                      {L(
+                        'Карта ещё не открыта. Можешь перевернуть её сейчас или вернуть обратно в колоду.',
+                        'This card is still face down. Flip it now or return it to the deck.',
+                        'Esta carta aún está boca abajo. Puedes girarla ahora o devolverla a la baraja.',
+                      )}
                     </p>
                   </div>
                 </div>
@@ -2352,7 +2400,7 @@ export default function TarotFreeTable({
                       cursor: 'pointer',
                     }}
                   >
-                    Открыть карту
+                    {L('Открыть карту', 'Reveal card', 'Abrir carta')}
                   </button>
                   <button
                     type="button"
@@ -2370,7 +2418,7 @@ export default function TarotFreeTable({
                       cursor: 'pointer',
                     }}
                   >
-                    Вернуть в колоду
+                    {L('Вернуть в колоду', 'Return to deck', 'Devolver a la baraja')}
                   </button>
                 </div>
               </>
@@ -2387,8 +2435,8 @@ export default function TarotFreeTable({
                       setFsSnapping(false);
                       setFullscreenCard(selectedCard);
                     }}
-                    aria-label="Открыть карту на весь экран"
-                    title="Увеличить карту на весь экран"
+                    aria-label={L('Открыть карту на весь экран', 'Open card full screen', 'Abrir carta en pantalla completa')}
+                    title={L('Увеличить карту на весь экран', 'Enlarge card to full screen', 'Ampliar carta a pantalla completa')}
                     style={{
                       position: 'relative',
                       padding: 0,
@@ -2443,14 +2491,14 @@ export default function TarotFreeTable({
                         </strong>
                         <div style={{ fontSize: 12, color: cloth.accent, fontWeight: 600, marginTop: 2 }}>
                           {selectedMeta.suitLabel} · {selectedMeta.elementLabel}
-                          {selectedCard.reversed ? ' · перевёрнутая' : ''}
+                          {selectedCard.reversed ? L(' · перевёрнутая', ' · reversed', ' · invertida') : ''}
                           {selectedCard.slotLabel ? ` · ${selectedCard.slotLabel}` : ''}
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={() => setSelectedUid(null)}
-                        aria-label="Закрыть"
+                        aria-label={L('Закрыть', 'Close', 'Cerrar')}
                         style={{
                           width: 28,
                           height: 28,
@@ -2485,7 +2533,7 @@ export default function TarotFreeTable({
                   }}
                 >
                   <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: cloth.accent }}>
-                    Совет
+                    {L('Совет', 'Advice', 'Consejo')}
                   </div>
                   <div style={{ marginTop: 3, fontSize: 13.5, lineHeight: 1.46, color: cloth.text }}>
                     {selectedCard.card.advice}
@@ -2519,7 +2567,7 @@ export default function TarotFreeTable({
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    Повернуть 90°
+                    {L('Повернуть 90°', 'Rotate 90°', 'Girar 90°')}
                   </button>
                   {allowReversed && (
                     <button
@@ -2540,7 +2588,7 @@ export default function TarotFreeTable({
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      {selectedCard.reversed ? 'Прямо' : 'Перевернуть'}
+                      {selectedCard.reversed ? L('Прямо', 'Upright', 'Derecha') : L('Перевернуть', 'Reverse', 'Invertir')}
                     </button>
                   )}
                   <button
@@ -2564,7 +2612,7 @@ export default function TarotFreeTable({
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    + Доп-карта
+                    {L('+ Доп-карта', '+ Clarifier', '+ Carta extra')}
                   </button>
                 </div>
 
@@ -2586,7 +2634,7 @@ export default function TarotFreeTable({
                     cursor: 'pointer',
                   }}
                 >
-                  Вернуть карту в колоду
+                  {L('Вернуть карту в колоду', 'Return card to deck', 'Devolver carta a la baraja')}
                 </button>
               </>
             )}
@@ -2631,7 +2679,7 @@ export default function TarotFreeTable({
             <button
               type="button"
               onClick={() => setFullscreenCard(null)}
-              aria-label="Закрыть"
+              aria-label={L('Закрыть', 'Close', 'Cerrar')}
               style={{
                 width: 36,
                 height: 36,
@@ -2825,7 +2873,7 @@ export default function TarotFreeTable({
               cursor: 'pointer',
             }}
           >
-            Развернуть панель ▴
+            {L('Развернуть панель ▴', 'Expand panel ▴', 'Expandir panel ▴')}
           </button>
           <button
             type="button"
@@ -2845,7 +2893,7 @@ export default function TarotFreeTable({
               cursor: 'pointer',
             }}
           >
-            Фото стола
+            {L('Фото стола', 'Snapshot', 'Foto')}
           </button>
         </footer>
       ) : (
@@ -2893,7 +2941,7 @@ export default function TarotFreeTable({
                   whiteSpace: 'nowrap',
                 }}
               >
-                Срезать колоду
+                {L('Срезать колоду', 'Cut deck', 'Cortar baraja')}
               </button>
               <button
                 type="button"
@@ -2917,7 +2965,7 @@ export default function TarotFreeTable({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {bottomShown ? 'Скрыть дно' : 'Карта со дна'}
+                {bottomShown ? L('Скрыть дно', 'Hide bottom', 'Ocultar fondo') : L('Карта со дна', 'Bottom card', 'Carta del fondo')}
               </button>
             </div>
           )}
@@ -2943,7 +2991,7 @@ export default function TarotFreeTable({
                 whiteSpace: 'nowrap',
               }}
             >
-              Тасовать
+              {L('Тасовать', 'Shuffle', 'Barajar')}
             </button>
             <button
               type="button"
@@ -2964,7 +3012,7 @@ export default function TarotFreeTable({
                 whiteSpace: 'nowrap',
               }}
             >
-              Открыть все
+              {L('Открыть все', 'Reveal all', 'Abrir todas')}
             </button>
             <button
               type="button"
@@ -2988,7 +3036,7 @@ export default function TarotFreeTable({
                 whiteSpace: 'nowrap',
               }}
             >
-              {moreActionsOpen ? 'Ещё ▴' : 'Ещё ▾'}
+              {moreActionsOpen ? L('Ещё ▴', 'More ▴', 'Más ▴') : L('Ещё ▾', 'More ▾', 'Más ▾')}
             </button>
           </div>
 
@@ -3000,9 +3048,10 @@ export default function TarotFreeTable({
             const hasOpened = cards.some((c) => c.faceUp);
             const hasQuota = effLeft > 0;
             const goldActive = hasQ && hasOpened && hasQuota;
+            const readingBase = L('Разбор стола', 'Read table', 'Leer mesa');
             const readingLabel = effTotal > 0
-              ? `Разбор стола · ${effLeft}/${effTotal}`
-              : (effLeft > 0 ? `Разбор стола · ${effLeft}` : 'Разбор стола');
+              ? `${readingBase} · ${effLeft}/${effTotal}`
+              : (effLeft > 0 ? `${readingBase} · ${effLeft}` : readingBase);
             return (
           <div style={{ display: 'grid', gridTemplateColumns: '1.52fr 0.96fr 0.96fr', gap: 6 }}>
             <button
@@ -3011,7 +3060,7 @@ export default function TarotFreeTable({
               onClick={() => {
                 tarotFeedback('tap', sensory);
                 if (!hasOpened) {
-                  showToast('Выложи и переверни хотя бы 1 карту');
+                  showToast(L('Выложи и переверни хотя бы 1 карту', 'Place and flip at least 1 card', 'Coloca y voltea al menos 1 carta'));
                   return;
                 }
                 setPanel((p) => (p === 'analysis' ? null : 'analysis'));
@@ -3058,7 +3107,7 @@ export default function TarotFreeTable({
                 whiteSpace: 'nowrap',
               }}
             >
-              Сохранить
+              {L('Сохранить', 'Save', 'Guardar')}
             </button>
             <button
               type="button"
@@ -3079,7 +3128,7 @@ export default function TarotFreeTable({
                 whiteSpace: 'nowrap',
               }}
             >
-              Фото стола
+              {L('Фото стола', 'Snapshot', 'Foto')}
             </button>
           </div>
             );
@@ -3108,7 +3157,7 @@ export default function TarotFreeTable({
                 whiteSpace: 'nowrap',
               }}
             >
-              Проверка честности · SHA-256 ▾
+              {L('Проверка честности · SHA-256 ▾', 'Fairness proof · SHA-256 ▾', 'Verificación justa · SHA-256 ▾')}
             </button>
             <button
               type="button"
@@ -3131,7 +3180,7 @@ export default function TarotFreeTable({
                 whiteSpace: 'nowrap',
               }}
             >
-              Дневник{journal.length > 0 ? ` (${journal.length})` : ''}
+              {L('Дневник', 'Journal', 'Diario')}{journal.length > 0 ? ` (${journal.length})` : ''}
             </button>
           </div>
         </div>
@@ -3182,11 +3231,15 @@ export default function TarotFreeTable({
             {panel === 'templates' && (
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: cloth.text }}>Схемы раскладов</h2>
+                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: cloth.text }}>{L('Схемы раскладов', 'Spread layouts', 'Esquemas de tirada')}</h2>
                   <button type="button" onClick={() => setPanel(null)} style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 22, cursor: 'pointer' }}>×</button>
                 </div>
                 <p style={{ margin: '4px 0 12px', fontSize: 13, color: cloth.muted }}>
-                  На столе появятся пронумерованные слоты с подсказками по каждой позиции - карты сами магнитятся в контур.
+                  {L(
+                    'На столе появятся пронумерованные слоты с подсказками по каждой позиции - карты сами магнитятся в контур.',
+                    'Numbered slots with position tips appear on the table and cards snap right into place.',
+                    'Aparecerán posiciones numeradas con consejos sobre la mesa y las cartas se ajustan solas.',
+                  )}
                 </p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {TAROT_TABLE_TEMPLATES.map((tpl) => {
@@ -3220,7 +3273,7 @@ export default function TarotFreeTable({
                                 color: cloth.muted,
                               }}
                             >
-                              {formatCardsCount(tpl.cardCount)}
+                              {formatCardsCount(tpl.cardCount, uiLang)}
                             </span>
                             {locked && (
                               <span
@@ -3253,23 +3306,27 @@ export default function TarotFreeTable({
             {panel === 'guide' && (
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: cloth.text }}>Книга Таро и раскладов</h2>
+                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: cloth.text }}>{L('Книга Таро и раскладов', 'Tarot & Spreads Guidebook', 'Libro de Tarot y tiradas')}</h2>
                   <button type="button" onClick={() => setPanel(null)} style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 22, cursor: 'pointer' }}>×</button>
                 </div>
                 <p style={{ margin: '4px 0 12px', fontSize: 13, color: cloth.muted }}>
-                  Учебник и справочник раскладов NEBO - как задавать вопросы, читать сочетания и работать с колодой руками.
+                  {L(
+                    'Учебник и справочник раскладов NEBO - как задавать вопросы, читать сочетания и работать с колодой руками.',
+                    'NEBO practical tarot handbook: how to ask questions, read card combinations, and work with the deck by hand.',
+                    'Guía práctica de tarot de NEBO: cómo hacer preguntas, leer combinaciones y trabajar con la baraja.',
+                  )}
                 </p>
 
                 {activeTemplate.slots.length > 0 && (
                   <div style={{ marginBottom: 14, padding: 12, borderRadius: 16, border: `1px solid ${cloth.accent}`, background: 'rgba(255,226,154,0.1)' }}>
                     <div style={{ fontSize: 13, fontWeight: 700, color: cloth.accent }}>
-                      Текущая схема: {activeTemplate.title}
+                      {L('Текущая схема:', 'Current layout:', 'Esquema actual:')} {activeTemplate.title}
                     </div>
                     <p style={{ margin: '4px 0 6px', fontSize: 12.5, lineHeight: 1.45, color: cloth.text }}>
                       {activeTemplate.whenToUse}
                     </p>
                     <p style={{ margin: 0, fontSize: 12, lineHeight: 1.4, color: cloth.muted }}>
-                      Совет: {activeTemplate.readingTip}
+                      {L('Совет:', 'Tip:', 'Consejo:')} {activeTemplate.readingTip}
                     </p>
                   </div>
                 )}
@@ -3322,7 +3379,11 @@ export default function TarotFreeTable({
                           </>
                         ) : (
                           <div style={{ marginTop: 8, fontSize: 12.5, color: cloth.muted }}>
-                            Открой NEBO Premium, чтобы получить доступ ко всем главам Книги Таро и 6 профи-схемам раскладов.
+                            {L(
+                              'Открой NEBO Premium, чтобы получить доступ ко всем главам Книги Таро и 6 профи-схемам раскладов.',
+                              'Unlock NEBO Premium for all chapters of the Tarot Book and 6 pro spread layouts.',
+                              'Abre NEBO Premium para acceder a todos los capítulos del Libro de Tarot y a 6 esquemas avanzados.',
+                            )}
                           </div>
                         )}
                       </div>
@@ -3336,11 +3397,11 @@ export default function TarotFreeTable({
             {panel === 'style' && (
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-                  <h2 style={{ margin: 0, fontSize: 19, fontWeight: 700, letterSpacing: '-0.02em', color: cloth.text }}>Настройки стола</h2>
+                  <h2 style={{ margin: 0, fontSize: 19, fontWeight: 700, letterSpacing: '-0.02em', color: cloth.text }}>{L('Настройки стола', 'Table settings', 'Ajustes de la mesa')}</h2>
                   <button
                     type="button"
                     onClick={() => setPanel(null)}
-                    aria-label="Закрыть настройки"
+                    aria-label={L('Закрыть настройки', 'Close settings', 'Cerrar ajustes')}
                     style={{
                       width: 30,
                       height: 30,
@@ -3378,8 +3439,8 @@ export default function TarotFreeTable({
                     }}
                   >
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 14.5, fontWeight: 600, color: cloth.text }}>Размер карт</div>
-                      <div style={{ fontSize: 12, color: cloth.muted, marginTop: 1 }}>Масштаб на столе</div>
+                      <div style={{ fontSize: 14.5, fontWeight: 600, color: cloth.text }}>{L('Размер карт', 'Card size', 'Tamaño de cartas')}</div>
+                      <div style={{ fontSize: 12, color: cloth.muted, marginTop: 1 }}>{L('Масштаб на столе', 'Scale on the table', 'Escala en la mesa')}</div>
                     </div>
                     <div
                       style={{
@@ -3391,8 +3452,8 @@ export default function TarotFreeTable({
                       }}
                     >
                       {([
-                        ['normal', 'Обычно'],
-                        ['large', 'Крупно'],
+                        ['normal', L('Обычно', 'Regular', 'Normal')],
+                        ['large', L('Крупно', 'Large', 'Grande')],
                       ] as const).map(([key, label]) => {
                         const active = cardScale === key;
                         return (
@@ -3426,8 +3487,8 @@ export default function TarotFreeTable({
 
                   {[
                     {
-                      title: 'Перевёрнутые карты',
-                      sub: 'Добавлять перевёрнутые при тасовке',
+                      title: L('Перевёрнутые карты', 'Reversed cards', 'Cartas invertidas'),
+                      sub: L('Добавлять перевёрнутые при тасовке', 'Include reversed cards when shuffling', 'Incluir cartas invertidas al barajar'),
                       checked: allowReversed,
                       onToggle: (next: boolean) => {
                         setAllowReversed(next);
@@ -3435,8 +3496,8 @@ export default function TarotFreeTable({
                       },
                     },
                     {
-                      title: 'Тактильный отклик',
-                      sub: 'Мягкая вибрация при перевороте',
+                      title: L('Тактильный отклик', 'Haptic feedback', 'Respuesta táctil'),
+                      sub: L('Мягкая вибрация при перевороте', 'Soft vibration when flipping', 'Vibración suave al voltear'),
                       checked: hapticOn,
                       onToggle: (next: boolean) => {
                         setHapticOn(next);
@@ -3444,8 +3505,8 @@ export default function TarotFreeTable({
                       },
                     },
                     {
-                      title: 'Шелест карт',
-                      sub: 'Тихий звук бумаги',
+                      title: L('Шелест карт', 'Card sound', 'Sonido de cartas'),
+                      sub: L('Тихий звук бумаги', 'Quiet paper rustle', 'Sonido suave de papel'),
                       checked: soundOn,
                       onToggle: (next: boolean) => {
                         setSoundOn(next);
@@ -3453,8 +3514,8 @@ export default function TarotFreeTable({
                       },
                     },
                     {
-                      title: 'Чистый стол',
-                      sub: 'Свернуть все панели в одну полоску',
+                      title: L('Чистый стол', 'Clean table', 'Mesa limpia'),
+                      sub: L('Свернуть все панели в одну полоску', 'Collapse all controls into one bar', 'Ocultar los paneles en una barra'),
                       checked: cleanMode,
                       onToggle: (next: boolean) => {
                         tarotFeedback('tap', sensory);
@@ -3502,7 +3563,7 @@ export default function TarotFreeTable({
                 {/* Velvet Surface Swatches - 4 clean visual tiles, zero truncation */}
                 <div style={{ marginTop: 18 }}>
                   <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', marginBottom: 10, paddingLeft: 2, color: cloth.muted }}>
-                    Стол
+                    {L('Стол', 'Table cloth', 'Tapete')}
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10 }}>
                     {TAROT_CLOTH_THEMES.map((th) => {
@@ -3556,7 +3617,7 @@ export default function TarotFreeTable({
                             )}
                           </span>
                           <span style={{ fontSize: 12, fontWeight: active ? 700 : 500, color: active ? cloth.accent : cloth.muted }}>
-                            {CLOTH_SHORT_NAMES[th.id]}
+                            {clothShortNames[th.id]}
                           </span>
                         </button>
                       );
@@ -3567,7 +3628,7 @@ export default function TarotFreeTable({
                 {/* Card Back Miniatures - 3 clean luxury previews, zero truncation */}
                 <div style={{ marginTop: 18 }}>
                   <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: '0.07em', textTransform: 'uppercase', marginBottom: 10, paddingLeft: 2, color: cloth.muted }}>
-                    Рубашка колоды
+                    {L('Рубашка колоды', 'Card back', 'Reverso de la baraja')}
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
                     {TAROT_BACK_THEMES.map((bk) => {
@@ -3614,7 +3675,7 @@ export default function TarotFreeTable({
                             }}
                           />
                           <span style={{ fontSize: 12, fontWeight: active ? 700 : 500, color: active ? cloth.accent : cloth.text }}>
-                            {BACK_SHORT_NAMES[bk.id]}
+                            {backShortNames[bk.id]}
                           </span>
                           {locked && <span style={{ fontSize: 10, fontWeight: 700, color: cloth.accent, marginTop: -4 }}>PRO</span>}
                         </button>
@@ -3629,11 +3690,15 @@ export default function TarotFreeTable({
             {panel === 'cut' && (
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: cloth.text }}>Срезать колоду</h2>
+                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: cloth.text }}>{L('Срезать колоду', 'Cut the deck', 'Cortar la baraja')}</h2>
                   <button type="button" onClick={() => setPanel(null)} style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 22, cursor: 'pointer' }}>×</button>
                 </div>
                 <p style={{ margin: '6px 0 14px', fontSize: 13, lineHeight: 1.45, color: cloth.muted }}>
-                  Выбери точку срезки: верхние {cutDraft} карт переложатся вниз стопки, как в живых руках.
+                  {L(
+                    `Выбери точку срезки: верхние ${cutDraft} карт переложатся вниз стопки, как в живых руках.`,
+                    `Pick the cut point: the top ${cutDraft} cards move to the bottom of the stack, just like in your hands.`,
+                    `Elige el punto de corte: las primeras ${cutDraft} cartas pasarán al fondo del mazo, como en tus manos.`,
+                  )}
                 </p>
                 <input
                   type="range"
@@ -3647,9 +3712,9 @@ export default function TarotFreeTable({
                   }}
                 />
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, color: cloth.muted, marginTop: 4 }}>
-                  <span>Карта 1</span>
-                  <strong style={{ color: cloth.accent }}>Срезка на {cutDraft}-й карте</strong>
-                  <span>Карта 77</span>
+                  <span>{L('Карта 1', 'Card 1', 'Carta 1')}</span>
+                  <strong style={{ color: cloth.accent }}>{L(`Срезка на ${cutDraft}-й карте`, `Cut at card ${cutDraft}`, `Corte en la carta ${cutDraft}`)}</strong>
+                  <span>{L('Карта 77', 'Card 77', 'Carta 77')}</span>
                 </div>
                 <button
                   type="button"
@@ -3668,7 +3733,7 @@ export default function TarotFreeTable({
                     cursor: 'pointer',
                   }}
                 >
-                  Срезать колоду
+                  {L('Срезать колоду', 'Cut deck', 'Cortar baraja')}
                 </button>
               </div>
             )}
@@ -3677,13 +3742,17 @@ export default function TarotFreeTable({
             {panel === 'analysis' && (
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: cloth.text }}>Разбор стола</h2>
+                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: cloth.text }}>{L('Разбор стола', 'Table reading', 'Lectura de la mesa')}</h2>
                   <button type="button" onClick={() => setPanel(null)} style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 22, cursor: 'pointer' }}>×</button>
                 </div>
 
                 {analysis.openedCount === 0 ? (
                   <p style={{ marginTop: 10, fontSize: 13.5, color: cloth.muted }}>
-                    Выложи карты из веера и переверни их тапом - здесь сразу появятся Квинтэссенция, баланс стихий и кнопка разбора от Астролога-Таролога NEBO.
+                    {L(
+                      'Выложи карты из веера и переверни их тапом - здесь сразу появятся Квинтэссенция, баланс стихий и кнопка разбора от Астролога-Таролога NEBO.',
+                      'Deal cards from the deck and tap to flip them. Quintessence, elemental balance, and the NEBO Tarot Astrologer reading button will appear here.',
+                      'Saca cartas y tócalas para girarlas. Aquí aparecerán la Quintaesencia, el equilibrio de elementos y el botón de lectura del Astrólogo-Tarotista NEBO.',
+                    )}
                   </p>
                 ) : (
                   <>
@@ -3696,7 +3765,7 @@ export default function TarotFreeTable({
                         />
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: cloth.accent }}>
-                            Общая тема стола · сумма {analysis.quintSum}
+                            {L(`Общая тема стола · сумма ${analysis.quintSum}`, `Overall theme · sum ${analysis.quintSum}`, `Tema general · suma ${analysis.quintSum}`)}
                           </div>
                           <strong style={{ display: 'block', fontSize: 15, marginTop: 2, color: cloth.text }}>
                             {analysis.quint.roman ? `${analysis.quint.roman} · ` : ''}{analysis.quint.name}
@@ -3710,11 +3779,11 @@ export default function TarotFreeTable({
 
                     <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 6 }}>
                       {[
-                        ['Старшие', analysis.suits.major],
-                        ['Жезлы', analysis.suits.wands],
-                        ['Кубки', analysis.suits.cups],
-                        ['Мечи', analysis.suits.swords],
-                        ['Пентакли', analysis.suits.pentacles],
+                        [L('Старшие', 'Major', 'Mayores'), analysis.suits.major],
+                        [L('Жезлы', 'Wands', 'Bastos'), analysis.suits.wands],
+                        [L('Кубки', 'Cups', 'Copas'), analysis.suits.cups],
+                        [L('Мечи', 'Swords', 'Espadas'), analysis.suits.swords],
+                        [L('Пентакли', 'Pentacles', 'Oros'), analysis.suits.pentacles],
                       ].map(([label, val]) => (
                         <div key={String(label)} style={{ padding: '8px 4px', borderRadius: 12, background: glassBg, textAlign: 'center' }}>
                           <div style={{ fontSize: 16, fontWeight: 800, color: Number(val) > 0 ? cloth.accent : cloth.muted }}>{val}</div>
@@ -3741,11 +3810,23 @@ export default function TarotFreeTable({
                       const canRunAi = hasQ && hasQuota;
                       const quotaLine = effTotal > 0
                         ? (effLeft > 0
-                          ? `NEBO Premium · осталось ${effLeft} из ${effTotal} разборов в этом месяце`
-                          : `Лимит ${effTotal} разборов на этот месяц исчерпан`)
+                          ? L(
+                            `NEBO Premium · осталось ${effLeft} из ${effTotal} разборов в этом месяце`,
+                            `NEBO Premium · ${effLeft} of ${effTotal} readings left this month`,
+                            `NEBO Premium · quedan ${effLeft} de ${effTotal} lecturas este mes`,
+                          )
+                          : L(
+                            `Лимит ${effTotal} разборов на этот месяц исчерпан`,
+                            `Monthly limit of ${effTotal} readings reached`,
+                            `Límite mensual de ${effTotal} lecturas alcanzado`,
+                          ))
                         : (effLeft > 0
-                          ? `Доступно разборов стола: ${effLeft}`
-                          : 'ИИ-разбор стола входит в NEBO Premium (15 разборов в месяц)');
+                          ? L(`Доступно разборов стола: ${effLeft}`, `Available table readings: ${effLeft}`, `Lecturas de mesa disponibles: ${effLeft}`)
+                          : L(
+                            'ИИ-разбор стола входит в NEBO Premium (15 разборов в месяц)',
+                            'AI table readings are included in NEBO Premium (15 per month)',
+                            'La lectura con IA está incluida en NEBO Premium (15 al mes)',
+                          ));
                       return (
                         <div style={{ marginTop: 14 }}>
                           <div
@@ -3760,8 +3841,16 @@ export default function TarotFreeTable({
                             }}
                           >
                             {userContext?.hasChart
-                              ? `Разбор с учётом твоей натальной карты${userContext.sunSign ? ` (${userContext.sunSign})` : ''} и истории твоих прошлых раскладов.`
-                              : 'Сейчас читаем только по выпавшим картам. Если составить свою натальную карту и возвращаться к раскладам, со временем Астролог-Таролог NEBO запомнит твой контекст и будет разбирать ситуации ещё точнее.'}
+                              ? L(
+                                `Разбор с учётом твоей натальной карты${userContext.sunSign ? ` (${userContext.sunSign})` : ''} и истории твоих прошлых раскладов.`,
+                                `Reading based on your birth chart${userContext.sunSign ? ` (${userContext.sunSign})` : ''} and your past spreads.`,
+                                `Lectura según tu carta natal${userContext.sunSign ? ` (${userContext.sunSign})` : ''} y el historial de tus tiradas.`,
+                              )
+                              : L(
+                                'Сейчас читаем только по выпавшим картам. Если составить свою натальную карту и возвращаться к раскладам, со временем Астролог-Таролог NEBO запомнит твой контекст и будет разбирать ситуации ещё точнее.',
+                                'Reading from the drawn cards only. Add your birth chart and keep returning so the NEBO Tarot Astrologer remembers your context for deeper readings.',
+                                'Por ahora leemos solo las cartas sacadas. Si creas tu carta natal y vuelves a tus tiradas, el Astrólogo-Tarotista NEBO recordará tu contexto.',
+                              )}
                           </div>
                           <div style={{ fontSize: 12, color: cloth.muted, textAlign: 'center', marginBottom: 8 }}>
                             {quotaLine}
@@ -3793,12 +3882,12 @@ export default function TarotFreeTable({
                             }}
                           >
                             {aiReading?.loading
-                              ? 'Астролог-Таролог читает стол...'
+                              ? L('Астролог-Таролог читает стол...', 'The Tarot Astrologer is reading the table...', 'El Astrólogo-Tarotista está leyendo la mesa...')
                               : !hasQuota
-                                ? 'Открыть 15 разборов в NEBO Premium'
+                                ? L('Открыть 15 разборов в NEBO Premium', 'Unlock 15 readings in NEBO Premium', 'Desbloquear 15 lecturas en NEBO Premium')
                                 : !hasQ
-                                  ? 'Напиши вопрос сверху для ИИ-разбора'
-                                  : 'Разобрать стол с Астрологом-Тарологом NEBO'}
+                                  ? L('Напиши вопрос сверху для ИИ-разбора', 'Write your question above for an AI reading', 'Escribe tu pregunta arriba para la lectura IA')
+                                  : L('Разобрать стол с Астрологом-Тарологом NEBO', 'Read table with NEBO Tarot Astrologer', 'Leer mesa con el Astrólogo-Tarotista NEBO')}
                           </button>
                         </div>
                       );
@@ -3811,19 +3900,19 @@ export default function TarotFreeTable({
                         ) : (
                           <>
                             <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', color: cloth.accent }}>
-                              Толкование Астролога-Таролога NEBO
+                              {L('Толкование Астролога-Таролога NEBO', 'NEBO Tarot Astrologer Reading', 'Lectura del Astrólogo-Tarotista NEBO')}
                             </div>
                             <p style={{ margin: '6px 0 0', fontSize: 13.5, lineHeight: 1.5, color: cloth.text }}>{aiReading.meaning}</p>
                             <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
                               {aiReading.items.map((txt, idx) => (
                                 <div key={idx} style={{ fontSize: 12.5, lineHeight: 1.45, color: cloth.text }}>
-                                  <strong style={{ color: cloth.accent }}>{aiReading.cardNames[idx] || `Карта ${idx + 1}`}: </strong>
+                                  <strong style={{ color: cloth.accent }}>{aiReading.cardNames[idx] || L(`Карта ${idx + 1}`, `Card ${idx + 1}`, `Carta ${idx + 1}`)}: </strong>
                                   <span>{txt}</span>
                                 </div>
                               ))}
                             </div>
                             <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 12, background: 'rgba(139,245,190,0.14)', fontSize: 13.5, lineHeight: 1.48, color: cloth.text }}>
-                              <strong>Совет: </strong>{aiReading.advice}
+                              <strong>{L('Совет: ', 'Advice: ', 'Consejo: ')}</strong>{aiReading.advice}
                             </div>
                             {aiReading.followUpQuestion && (
                               <div
@@ -3836,20 +3925,28 @@ export default function TarotFreeTable({
                                 }}
                               >
                                 <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: cloth.accent }}>
-                                  Уточнение для будущих разборов
+                                  {L('Уточнение для будущих разборов', 'Follow-up for future readings', 'Detalle para futuras lecturas')}
                                 </div>
                                 <div style={{ marginTop: 4, fontSize: 13, lineHeight: 1.45, color: cloth.text }}>
                                   {aiReading.followUpQuestion}
                                 </div>
                                 {aiReading.followUpAnswer ? (
                                   <div style={{ marginTop: 8, fontSize: 12, color: cloth.accent, fontWeight: 600 }}>
-                                    Ответ «{aiReading.followUpAnswer}» сохранён - учтём это в следующих раскладах.
+                                    {L(
+                                      `Ответ «${aiReading.followUpAnswer}» сохранён - учтём это в следующих раскладах.`,
+                                      `Answer "${aiReading.followUpAnswer}" saved for future spreads.`,
+                                      `Respuesta "${aiReading.followUpAnswer}" guardada para próximas tiradas.`,
+                                    )}
                                   </div>
                                 ) : (
                                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6, marginTop: 9 }}>
-                                    {(['Да', 'Отчасти', 'Нет'] as const).map((ans) => (
+                                    {([
+                                      ['Да', L('Да', 'Yes', 'Sí')],
+                                      ['Отчасти', L('Отчасти', 'Partly', 'En parte')],
+                                      ['Нет', L('Нет', 'No', 'No')],
+                                    ] as const).map(([ansVal, ansLabel]) => (
                                       <button
-                                        key={ans}
+                                        key={ansVal}
                                         type="button"
                                         className="nb-ft-btn"
                                         onClick={() => {
@@ -3859,10 +3956,10 @@ export default function TarotFreeTable({
                                             at: Date.now(),
                                             question: aiReading.questionAsked || question.trim() || activeTemplate.title,
                                             followUp: aiReading.followUpQuestion,
-                                            answer: ans,
+                                            answer: ansVal,
                                           });
-                                          setAiReading((prev) => (prev ? { ...prev, followUpAnswer: ans } : prev));
-                                          showToast('Запомнили для следующих раскладов');
+                                          setAiReading((prev) => (prev ? { ...prev, followUpAnswer: ansLabel } : prev));
+                                          showToast(L('Запомнили для следующих раскладов', 'Saved for future spreads', 'Guardado para próximas tiradas'));
                                         }}
                                         style={{
                                           height: 32,
@@ -3876,7 +3973,7 @@ export default function TarotFreeTable({
                                           cursor: 'pointer',
                                         }}
                                       >
-                                        {ans}
+                                        {ansLabel}
                                       </button>
                                     ))}
                                   </div>
@@ -3896,12 +3993,20 @@ export default function TarotFreeTable({
             {panel === 'proof' && (
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: cloth.text }}>Проверка честности · SHA-256</h2>
+                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: cloth.text }}>{L('Проверка честности · SHA-256', 'Fairness proof · SHA-256', 'Verificación justa · SHA-256')}</h2>
                   <button type="button" onClick={() => setPanel(null)} style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 22, cursor: 'pointer' }}>×</button>
                 </div>
                 <p style={{ margin: '6px 0 10px', fontSize: 13, lineHeight: 1.45, color: cloth.muted }}>
-                  Вся колода из 78 карт Таро Уэйта - Смит перетасовывается и запечатывается криптографическим кодом SHA-256 ещё до твоего первого касания - никаких подтасовок.
-                  {deck.cutIndex > 0 ? ` Выполнена честная срезка на ${deck.cutIndex}-й карте.` : ''}
+                  {L(
+                    'Вся колода из 78 карт Таро Уэйта - Смит перетасовывается и запечатывается криптографическим кодом SHA-256 ещё до твоего первого касания - никаких подтасовок.',
+                    'The full 78-card Waite-Smith deck is shuffled and sealed with a SHA-256 cryptographic hash before your very first touch, with zero tampering.',
+                    'Toda la baraja de 78 cartas Waite-Smith se baraja y se sella con un código criptográfico SHA-256 antes de tu primer toque, sin manipulaciones.',
+                  )}
+                  {deck.cutIndex > 0 ? L(
+                    ` Выполнена честная срезка на ${deck.cutIndex}-й карте.`,
+                    ` Fair cut applied at card #${deck.cutIndex}.`,
+                    ` Corte justo aplicado en la carta ${deck.cutIndex}.`,
+                  ) : ''}
                 </p>
 
                 <div style={{ padding: 10, borderRadius: 12, background: glassBg, fontFamily: 'monospace', fontSize: 11.5, wordBreak: 'break-all', color: cloth.accent }}>
@@ -3911,17 +4016,17 @@ export default function TarotFreeTable({
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
                   <button
                     type="button"
-                    onClick={() => void copyText(deck.hash, 'SHA-256 хэш скопирован')}
+                    onClick={() => void copyText(deck.hash, L('SHA-256 хэш скопирован', 'SHA-256 hash copied', 'Hash SHA-256 copiado'))}
                     style={{ height: 34, padding: '0 12px', borderRadius: 17, border: `1px solid ${glassBorder}`, background: glassBg, color: cloth.text, font: 'inherit', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
                   >
-                    Копировать хэш
+                    {L('Копировать хэш', 'Copy hash', 'Copiar hash')}
                   </button>
                   <button
                     type="button"
-                    onClick={() => void copyText(deck.payload, 'Полная колода 78 карт скопирована')}
+                    onClick={() => void copyText(deck.payload, L('Полная колода 78 карт скопирована', 'Full 78-card deck copied', 'Baraja completa de 78 cartas copiada'))}
                     style={{ height: 34, padding: '0 12px', borderRadius: 17, border: `1px solid ${glassBorder}`, background: glassBg, color: cloth.text, font: 'inherit', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
                   >
-                    Копировать данные
+                    {L('Копировать данные', 'Copy deck data', 'Copiar datos')}
                   </button>
                   <a
                     href={buildExternalSha256Url(deck.payload)}
@@ -3940,20 +4045,22 @@ export default function TarotFreeTable({
                       textDecoration: 'none',
                     }}
                   >
-                    Проверить независимо ↗
+                    {L('Проверить независимо ↗', 'Verify independently', 'Verificar externamente')}
                   </a>
                 </div>
 
                 <div style={{ marginTop: 12, fontSize: 12, fontWeight: 700, color: cloth.muted }}>
-                  Вытянутые карты ({cards.length}):
+                  {L(`Вытянутые карты (${cards.length}):`, `Drawn cards (${cards.length}):`, `Cartas sacadas (${cards.length}):`)}
                 </div>
                 <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {cards.length === 0 ? (
-                    <span style={{ fontSize: 12.5, color: cloth.muted }}>Пока на столе 0 карт - печать уже зафиксирована заранее.</span>
+                    <span style={{ fontSize: 12.5, color: cloth.muted }}>
+                      {L('Пока на столе 0 карт - печать уже зафиксирована заранее.', '0 cards on the table so far. The seal is already locked in advance.', 'Aún hay 0 cartas en la mesa. El sello ya está fijado de antemano.')}
+                    </span>
                   ) : (
                     cards.map((c) => (
                       <span key={c.uid} style={{ padding: '4px 8px', borderRadius: 10, background: glassBg, fontSize: 11.5, color: cloth.text }}>
-                        #{c.sealedIndex} {c.faceUp ? c.card.name : 'Закрытая карта'}
+                        #{c.sealedIndex} {c.faceUp ? c.card.name : L('Закрытая карта', 'Face-down card', 'Carta boca abajo')}
                       </span>
                     ))
                   )}
@@ -3965,16 +4072,24 @@ export default function TarotFreeTable({
             {panel === 'journal' && (
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: cloth.text }}>Дневник раскладов</h2>
+                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: cloth.text }}>{L('Дневник раскладов', 'Spread journal', 'Diario de tiradas')}</h2>
                   <button type="button" onClick={() => setPanel(null)} style={{ border: 0, background: 'transparent', color: cloth.muted, fontSize: 22, cursor: 'pointer' }}>×</button>
                 </div>
                 <p style={{ margin: '4px 0 12px', fontSize: 13, color: cloth.muted }}>
-                  Сохраняй свои расклады и дописывай потом, как карты проигрались в жизни.
+                  {L(
+                    'Сохраняй свои расклады и дописывай потом, как карты проигрались в жизни.',
+                    'Save your spreads and add notes later on how the cards played out.',
+                    'Guarda tus tiradas y anota después cómo se cumplieron las cartas en tu vida.',
+                  )}
                 </p>
 
                 {journal.length === 0 ? (
                   <div style={{ padding: 14, borderRadius: 14, background: glassBg, fontSize: 13, color: cloth.muted }}>
-                    Пока сохранённых раскладов нет. Нажми «Сохранить» внизу стола.
+                    {L(
+                      'Пока сохранённых раскладов нет. Нажми «Сохранить» внизу стола.',
+                      'No saved spreads yet. Tap Save at the bottom of the table.',
+                      'Aún no hay tiradas guardadas. Toca Guardar al pie de la mesa.',
+                    )}
                   </div>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -3985,15 +4100,15 @@ export default function TarotFreeTable({
                           <span style={{ fontSize: 11, color: cloth.muted, flex: 'none' }}>{entry.dateLabel}</span>
                         </div>
                         <div style={{ fontSize: 12, color: cloth.accent, marginTop: 2 }}>
-                          {entry.templateTitle} · {entry.cards.length} карт
+                          {entry.templateTitle} · {formatCardsCount(entry.cards.length, uiLang)}
                         </div>
                         <div style={{ fontSize: 12, color: cloth.muted, marginTop: 4 }}>
-                          {entry.cards.map((c) => `${c.name}${c.reversed ? ' (перев.)' : ''}`).join(', ')}
+                          {entry.cards.map((c) => `${c.name}${c.reversed ? L(' (перев.)', ' (rev.)', ' (inv.)') : ''}`).join(', ')}
                         </div>
                         <textarea
                           value={entry.note}
                           onChange={(e) => setJournal(updateTarotJournalNote(entry.id, e.target.value))}
-                          placeholder="Мой вывод / что сбылось..."
+                          placeholder={L('Мой вывод / что сбылось...', 'My takeaway / what came true...', 'Mi conclusión / qué se cumplió...')}
                           rows={2}
                           style={{
                             width: '100%',
@@ -4017,14 +4132,14 @@ export default function TarotFreeTable({
                             onClick={() => handleLoadJournalEntry(entry)}
                             style={{ height: 30, padding: '0 10px', borderRadius: 15, border: `1px solid ${cloth.accent}`, background: 'rgba(255,226,154,0.16)', color: cloth.accent, font: 'inherit', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
                           >
-                            Выложить снова
+                            {L('Выложить снова', 'Deal again', 'Colocar de nuevo')}
                           </button>
                           <button
                             type="button"
                             onClick={() => setJournal(deleteTarotJournalEntry(entry.id))}
                             style={{ height: 30, padding: '0 10px', borderRadius: 15, border: 0, background: 'transparent', color: cloth.muted, font: 'inherit', fontSize: 12, cursor: 'pointer', marginLeft: 'auto' }}
                           >
-                            Удалить
+                            {L('Удалить', 'Delete', 'Eliminar')}
                           </button>
                         </div>
                       </div>

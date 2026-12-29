@@ -1,9 +1,14 @@
 import fs from 'fs';
 import path from 'path';
 import rawPostsData from '../data/neboFeedPosts.json';
+import rawPostsEnData from '../data/neboFeedPosts.en.json';
+import rawPostsEsData from '../data/neboFeedPosts.es.json';
 import rawShortsData from '../data/neboFeedShorts.json';
+import rawAstroViral50EnData from '../data/neboFeedAstroViral50.en.json';
+import rawAstroViral50EsData from '../data/neboFeedAstroViral50.es.json';
 
 export type NeboFeedCtaScreen = 'today' | 'moon' | 'pair' | 'mine';
+export type NeboFeedLanguage = 'ru' | 'en' | 'es';
 
 export interface NeboFeedPost {
   id: string;
@@ -20,6 +25,15 @@ export interface NeboFeedPost {
   pushHighlight?: boolean;
   pushTitle?: string;
   pushBody?: string;
+  lang?: NeboFeedLanguage;
+}
+
+export interface GetNeboFeedOptions {
+  lang?: unknown;
+  days?: number;
+  now?: Date;
+  dateKey?: string;
+  nowMskMinutes?: number;
 }
 
 interface RawFeedImage {
@@ -67,7 +81,17 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const PUBLIC_IMAGE_PREFIX = '/assets/nebo-feed/';
 const DEFAULT_TIME_SLOTS = ['09:00', '13:00', '18:00'] as const;
 
+export function normalizeNeboFeedLanguage(value: unknown): NeboFeedLanguage {
+  const candidate = Array.isArray(value) ? value[0] : value;
+  if (typeof candidate !== 'string') return 'ru';
+  const normalized = candidate.trim().toLowerCase().split(/[-_,\s;]/)[0];
+  if (normalized === 'en') return 'en';
+  if (normalized === 'es') return 'es';
+  return 'ru';
+}
+
 const CATEGORY_EMOJI_MAP: Record<string, string> = {
+  // RU
   'Сезон': '🍂',
   'Луна и небо': '🌙',
   'Небо': '🌙',
@@ -91,9 +115,61 @@ const CATEGORY_EMOJI_MAP: Record<string, string> = {
   'Приметы': '🪙',
   'Зодиак': '♈',
   'Нумерология': '🔢',
+  'Редакция': '✨',
+  // EN
+  'Season': '🍂',
+  'Moon & Sky': '🌙',
+  'Sky': '🌙',
+  'Curious': '💡',
+  'Traditions': '🏮',
+  'Astro Calendar': '✨',
+  'Astro Fact': '✨',
+  'Astro News': '🔥',
+  'Good Vibes': '💛',
+  'Science': '🔭',
+  'Culture': '🎭',
+  'Nature': '🌿',
+  'Space': '🌌',
+  'Cozy': '☕',
+  'History': '📜',
+  'Relationships': '💞',
+  'Memorial Day': '🕯️',
+  'World': '🌍',
+  'Holiday': '🎉',
+  'Money Lore': '🪙',
+  'Signs & Lore': '🪙',
+  'Zodiac': '♈',
+  'Numerology': '🔢',
+  'Editorial': '✨',
+  // ES
+  'Temporada': '🍂',
+  'Luna y cielo': '🌙',
+  'Cielo': '🌙',
+  'Curiosidades': '💡',
+  'Tradiciones': '🏮',
+  'Calendario astro': '✨',
+  'Dato astro': '✨',
+  'Astronoticias': '🔥',
+  'Buenas fechas': '💛',
+  'Ciencia': '🔭',
+  'Cultura': '🎭',
+  'Naturaleza': '🌿',
+  'Espacio': '🌌',
+  'Bienestar': '☕',
+  'Historia': '📜',
+  'Relaciones': '💞',
+  'Fecha memorable': '🕯️',
+  'Mundo': '🌍',
+  'Celebración': '🎉',
+  'Señales de dinero': '🪙',
+  'Señales': '🪙',
+  'Zodiaco': '♈',
+  'Numerología': '🔢',
+  'Redacción': '✨',
 };
 
 const CATEGORY_CTA_MAP: Record<string, NeboFeedCtaScreen> = {
+  // RU
   'Луна и небо': 'moon',
   'Небо': 'moon',
   'Космос': 'moon',
@@ -101,17 +177,43 @@ const CATEGORY_CTA_MAP: Record<string, NeboFeedCtaScreen> = {
   'Астрологический календарь': 'today',
   'Астрофакт': 'today',
   'Астроновости': 'today',
+  // EN
+  'Moon & Sky': 'moon',
+  'Sky': 'moon',
+  'Space': 'moon',
+  'Relationships': 'pair',
+  'Astro Calendar': 'today',
+  'Astro Fact': 'today',
+  'Astro News': 'today',
+  // ES
+  'Luna y cielo': 'moon',
+  'Cielo': 'moon',
+  'Espacio': 'moon',
+  'Relaciones': 'pair',
+  'Calendario astro': 'today',
+  'Dato astro': 'today',
+  'Astronoticias': 'today',
 };
 
-const RAW_POSTS: RawFeedPost[] = Array.isArray(rawPostsData)
-  ? (rawPostsData as RawFeedPost[])
-  : [];
+const RAW_POSTS_BY_LANG: Record<NeboFeedLanguage, RawFeedPost[]> = {
+  ru: Array.isArray(rawPostsData) ? (rawPostsData as RawFeedPost[]) : [],
+  en: Array.isArray(rawPostsEnData) ? (rawPostsEnData as RawFeedPost[]) : [],
+  es: Array.isArray(rawPostsEsData) ? (rawPostsEsData as RawFeedPost[]) : [],
+};
 
-const BASE_SHORTS: RawFeedShort[] = Array.isArray(rawShortsData)
+const BASE_SHORTS_RU: RawFeedShort[] = Array.isArray(rawShortsData)
   ? (rawShortsData as RawFeedShort[])
   : [];
 
-let cachedAllShorts: RawFeedShort[] | null = null;
+const ASTRO_VIRAL_50_EN: RawFeedShort[] = Array.isArray(rawAstroViral50EnData)
+  ? (rawAstroViral50EnData as RawFeedShort[])
+  : [];
+
+const ASTRO_VIRAL_50_ES: RawFeedShort[] = Array.isArray(rawAstroViral50EsData)
+  ? (rawAstroViral50EsData as RawFeedShort[])
+  : [];
+
+let cachedAllShortsByLang: Partial<Record<NeboFeedLanguage, RawFeedShort[]>> = {};
 
 function loadOptionalShortsFile(fileName: string): RawFeedShort[] {
   const filePath = path.join(process.cwd(), 'data', fileName);
@@ -132,22 +234,37 @@ function loadOptionalShortsFile(fileName: string): RawFeedShort[] {
   }
 }
 
-function getAllShorts(): RawFeedShort[] {
-  if (cachedAllShorts) {
-    return cachedAllShorts;
+function getRawPosts(lang: NeboFeedLanguage): RawFeedPost[] {
+  return RAW_POSTS_BY_LANG[lang] ?? RAW_POSTS_BY_LANG.ru;
+}
+
+function getAllShorts(lang: NeboFeedLanguage = 'ru'): RawFeedShort[] {
+  const cached = cachedAllShortsByLang[lang];
+  if (cached) {
+    return cached;
   }
+
+  let sources: RawFeedShort[];
+  if (lang === 'en') {
+    sources = [...ASTRO_VIRAL_50_EN];
+  } else if (lang === 'es') {
+    sources = [...ASTRO_VIRAL_50_ES];
+  } else {
+    sources = [
+      ...BASE_SHORTS_RU,
+      ...loadOptionalShortsFile('neboFeedViral130.json'),
+      ...loadOptionalShortsFile('neboFeedAstroViral50.json'),
+    ];
+  }
+
   const merged: RawFeedShort[] = [];
   const seenIds = new Set<string>();
-  for (const item of [
-    ...BASE_SHORTS,
-    ...loadOptionalShortsFile('neboFeedViral130.json'),
-    ...loadOptionalShortsFile('neboFeedAstroViral50.json'),
-  ]) {
+  for (const item of sources) {
     if (!item.id || seenIds.has(item.id)) continue;
     seenIds.add(item.id);
     merged.push(item);
   }
-  cachedAllShorts = merged;
+  cachedAllShortsByLang[lang] = merged;
   return merged;
 }
 
@@ -235,6 +352,55 @@ function buildPublishedAt(dateKey: string, timeMsk: string): string {
   return `${dateKey}T${timeMsk}:00+03:00`;
 }
 
+const MONTH_LABELS: Record<NeboFeedLanguage, readonly string[]> = {
+  ru: [
+    'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
+    'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря',
+  ],
+  en: [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ],
+  es: [
+    'ene', 'feb', 'mar', 'abr', 'may', 'jun',
+    'jul', 'ago', 'sep', 'oct', 'nov', 'dic',
+  ],
+};
+
+const RELATIVE_DAY_LABELS: Record<NeboFeedLanguage, { today: string; yesterday: string }> = {
+  ru: { today: 'Сегодня', yesterday: 'Вчера' },
+  en: { today: 'Today', yesterday: 'Yesterday' },
+  es: { today: 'Hoy', yesterday: 'Ayer' },
+};
+
+/**
+ * Formats a `YYYY-MM-DD` date key into a localized label (`Today`/`Yesterday` when
+ * `todayDateKey` is provided, otherwise a compact localized date such as `Dec 25` or `25 dic`).
+ */
+export function formatNeboFeedDateLabel(
+  dateKey: string,
+  lang: NeboFeedLanguage = 'ru',
+  todayDateKey?: string,
+): string {
+  const normalizedLang = normalizeNeboFeedLanguage(lang);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!match) return dateKey;
+
+  if (todayDateKey && /^\d{4}-\d{2}-\d{2}$/.test(todayDateKey)) {
+    const diff = parseDateKeyToDayIndex(todayDateKey) - parseDateKeyToDayIndex(dateKey);
+    if (diff === 0) return RELATIVE_DAY_LABELS[normalizedLang].today;
+    if (diff === 1) return RELATIVE_DAY_LABELS[normalizedLang].yesterday;
+  }
+
+  const monthIdx = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const monthLabel = MONTH_LABELS[normalizedLang][monthIdx] || match[2];
+  if (normalizedLang === 'en') {
+    return `${monthLabel} ${day}`;
+  }
+  return `${day} ${monthLabel}`;
+}
+
 function pickUnusedTimeSlot(usedTimes: Set<string>, preferred?: string | null): string {
   if (preferred) {
     const normalized = normalizeTimeMsk(preferred, '');
@@ -260,13 +426,26 @@ function pickUnusedTimeSlot(usedTimes: Set<string>, preferred?: string | null): 
   return '12:00';
 }
 
+const DEFAULT_RAW_CATEGORY: Record<NeboFeedLanguage, string> = {
+  ru: 'Небо',
+  en: 'Sky',
+  es: 'Cielo',
+};
+
+const DEFAULT_SHORT_CATEGORY: Record<NeboFeedLanguage, string> = {
+  ru: 'Настроение',
+  en: 'Astro News',
+  es: 'Astronoticias',
+};
+
 function toNeboFeedPostFromRaw(
   raw: RawFeedPost,
   dateKey: string,
   timeMsk: string,
   isExactDateMatch: boolean,
+  lang: NeboFeedLanguage,
 ): NeboFeedPost {
-  const category = (raw.category || 'Небо').trim();
+  const category = (raw.category || DEFAULT_RAW_CATEGORY[lang]).trim();
   const imageUrl = resolveImageUrl(raw.image);
   const emoji = imageUrl ? null : getCategoryEmoji(category);
   const kind: 'event' | 'editorial' = raw.kind === 'editorial' ? 'editorial' : 'event';
@@ -294,8 +473,9 @@ function toNeboFeedPostFromShort(
   short: RawFeedShort,
   dateKey: string,
   timeMsk: string,
+  lang: NeboFeedLanguage,
 ): NeboFeedPost {
-  const category = (short.category || 'Настроение').trim();
+  const category = (short.category || DEFAULT_SHORT_CATEGORY[lang]).trim();
   const imageUrl = resolveImageUrl(short.image);
   const emoji = imageUrl ? null : ((short.emoji || '').trim() || getCategoryEmoji(category));
   const ctaScreen = (typeof short.ctaScreen === 'string' && short.ctaScreen.trim())
@@ -321,30 +501,41 @@ function toNeboFeedPostFromShort(
 }
 
 const NON_FALLBACK_CATEGORIES = new Set([
+  // RU
   'Праздник дня',
   'Памятная дата',
   'Сезон',
   'Астрологический календарь',
+  // EN
+  'Holiday',
+  'Memorial Day',
+  'Season',
+  'Astro Calendar',
+  // ES
+  'Celebración',
+  'Fecha memorable',
+  'Temporada',
+  'Calendario astro',
 ]);
 
-const DATED_OR_HOLIDAY_FALLBACK_RE = /(?:^|[^\p{L}])(?:завтра|вчера|сегодня\s+(?:новолун|полнолун|затмен|солнцестоян|равноденств|праздник)\p{L}*|в\s+20\d\d\s+год\p{L}*|8\s+март\p{L}*|23\s+февр\p{L}*|1\s+ма[яй]\p{L}*|9\s+ма[яй]\p{L}*|пасх\p{L}*|рождеств\p{L}*|маслениц\p{L}*|новогодн\p{L}*|с\s+нов\p{L}*\s+год\p{L}*|дн[еёяю]м?\s+(?:кошек|влюблённ\p{L}*|побед\p{L}*|космонавтик\p{L}*|матер\p{L}*|учител\p{L}*|знани\p{L}*|защитник\p{L}*))(?![\p{L}])/iu;
+const DATED_OR_HOLIDAY_FALLBACK_RE = /(?:^|[^\p{L}])(?:завтра|вчера|сегодня\s+(?:новолун|полнолун|затмен|солнцестоян|равноденств|праздник)\p{L}*|в\s+20\d\d\s+год\p{L}*|8\s+март\p{L}*|23\s+февр\p{L}*|1\s+ма[яй]\p{L}*|9\s+ма[яй]\p{L}*|пасх\p{L}*|рождеств\p{L}*|маслениц\p{L}*|новогодн\p{L}*|с\s+нов\p{L}*\s+год\p{L}*|дн[еёяю]м?\s+(?:кошек|влюблённ\p{L}*|побед\p{L}*|космонавтик\p{L}*|матер\p{L}*|учител\p{L}*|знани\p{L}*|защитник\p{L}*)|tomorrow|yesterday|in\s+20\d\d|christmas|easter|new\s+year|halloween|valentine|mañana|ayer|en\s+20\d\d|navidad|pascua|año\s+nuevo)(?![\p{L}])/iu;
 
 const MONTH_NAME_RES: Record<number, RegExp> = {
-  1: /(?:^|[^\p{L}])январ\p{L}*(?![\p{L}])/iu,
-  2: /(?:^|[^\p{L}])феврал\p{L}*(?![\p{L}])/iu,
-  3: /(?:^|[^\p{L}])март(?:а|у|е|ом|овск\p{L}*)?(?![\p{L}])/iu,
-  4: /(?:^|[^\p{L}])апрел\p{L}*(?![\p{L}])/iu,
-  5: /(?:^|[^\p{L}])ма(?:й|я|ю|е|ем|йск\p{L}*)(?![\p{L}])/iu,
-  6: /(?:^|[^\p{L}])июн\p{L}*(?![\p{L}])/iu,
-  7: /(?:^|[^\p{L}])июл\p{L}*(?![\p{L}])/iu,
-  8: /(?:^|[^\p{L}])август\p{L}*(?![\p{L}])/iu,
-  9: /(?:^|[^\p{L}])сентябр\p{L}*(?![\p{L}])/iu,
-  10: /(?:^|[^\p{L}])октябр\p{L}*(?![\p{L}])/iu,
-  11: /(?:^|[^\p{L}])ноябр\p{L}*(?![\p{L}])/iu,
-  12: /(?:^|[^\p{L}])декабр\p{L}*(?![\p{L}])/iu,
+  1: /(?:^|[^\p{L}])(?:январ\p{L}*|january|enero)(?![\p{L}])/iu,
+  2: /(?:^|[^\p{L}])(?:феврал\p{L}*|february|febrero)(?![\p{L}])/iu,
+  3: /(?:^|[^\p{L}])(?:март(?:а|у|е|ом|овск\p{L}*)?|march|marzo)(?![\p{L}])/iu,
+  4: /(?:^|[^\p{L}])(?:апрел\p{L}*|april|abril)(?![\p{L}])/iu,
+  5: /(?:^|[^\p{L}])(?:ма(?:й|я|ю|е|ем|йск\p{L}*)|mayo)(?![\p{L}])/iu,
+  6: /(?:^|[^\p{L}])(?:июн\p{L}*|june|junio)(?![\p{L}])/iu,
+  7: /(?:^|[^\p{L}])(?:июл\p{L}*|july|julio)(?![\p{L}])/iu,
+  8: /(?:^|[^\p{L}])(?:август\p{L}*|august|agosto)(?![\p{L}])/iu,
+  9: /(?:^|[^\p{L}])(?:сентябр\p{L}*|september|septiembre)(?![\p{L}])/iu,
+  10: /(?:^|[^\p{L}])(?:октябр\p{L}*|october|octubre)(?![\p{L}])/iu,
+  11: /(?:^|[^\p{L}])(?:ноябр\p{L}*|november|noviembre)(?![\p{L}])/iu,
+  12: /(?:^|[^\p{L}])(?:декабр\p{L}*|december|diciembre)(?![\p{L}])/iu,
 };
 
-const SEASONAL_CUE_RE = /(?:^|[^\p{L}])(?:снег\p{L}*|снеж\p{L}*|ине(?:й|я|ю|ем|е)|мороз\p{L}*|зим(?:а|ы|е|у|ой|н\p{L}*)|мандарин\p{L}*|имбирн\p{L}*\s+пряник\p{L}*|весн(?:а|ы|е|у|ой)|весенн\p{L}*|подснеж\p{L}*|лет(?:о|а|у|ом)|летн\p{L}*|бел\p{L}*\s+ноч\p{L}*|осен(?:ь|и|ью|н\p{L}*)|листопад\p{L}*)(?![\p{L}])/iu;
+const SEASONAL_CUE_RE = /(?:^|[^\p{L}])(?:снег\p{L}*|снеж\p{L}*|ине(?:й|я|ю|ем|е)|мороз\p{L}*|зим(?:а|ы|е|у|ой|н\p{L}*)|мандарин\p{L}*|имбирн\p{L}*\s+пряник\p{L}*|весн(?:а|ы|е|у|ой)|весенн\p{L}*|подснеж\p{L}*|лет(?:о|а|у|ом)|летн\p{L}*|бел\p{L}*\s+ноч\p{L}*|осен(?:ь|и|ью|н\p{L}*)|листопад\p{L}*|snow\p{L}*|frost\p{L}*|winter\p{L}*|tangerine\p{L}*|gingerbread|springtime|snowdrop\p{L}*|summer\p{L}*|white\s+nights|autumn\p{L}*|nieve|nevad\p{L}*|escarcha|invierno|mandarina\p{L}*|primavera\p{L}*|verano|noches\s+blancas|otoño\p{L}*)(?![\p{L}])/iu;
 
 function parseMonthFromDateKey(dateKey: string | null | undefined): number | null {
   if (typeof dateKey !== 'string') return null;
@@ -394,12 +585,12 @@ function isSeasonCompatibleFallback(post: RawFeedPost, targetDateKey: string): b
 }
 
 // Precompute deterministic fallback pools (evergreen/seasonal editorial posts only, never dated events)
-function buildFallbackPools(): {
+function buildFallbackPools(lang: NeboFeedLanguage): {
   imagePosts: RawFeedPost[];
   allPosts: RawFeedPost[];
   evergreenShorts: RawFeedShort[];
 } {
-  const eligiblePosts = RAW_POSTS.filter(isEligibleFallbackPost);
+  const eligiblePosts = getRawPosts(lang).filter(isEligibleFallbackPost);
   const imagePosts: RawFeedPost[] = [];
   for (const post of eligiblePosts) {
     if (resolveImageUrl(post.image) !== null) {
@@ -426,7 +617,7 @@ function buildFallbackPools(): {
   };
 
   const evergreenShorts = permute(
-    getAllShorts().filter((item) => !item.date),
+    getAllShorts(lang).filter((item) => !item.date),
     11,
   );
 
@@ -437,19 +628,21 @@ function buildFallbackPools(): {
   };
 }
 
-let cachedPools: ReturnType<typeof buildFallbackPools> | null = null;
+let cachedPoolsByLang: Partial<Record<NeboFeedLanguage, ReturnType<typeof buildFallbackPools>>> = {};
 
-function getPools() {
-  if (!cachedPools) {
-    cachedPools = buildFallbackPools();
+function getPools(lang: NeboFeedLanguage) {
+  let pools = cachedPoolsByLang[lang];
+  if (!pools) {
+    pools = buildFallbackPools(lang);
+    cachedPoolsByLang[lang] = pools;
   }
-  return cachedPools;
+  return pools;
 }
 
 export function resetNeboFeedCache(): void {
   cachedAvailableImages = null;
-  cachedAllShorts = null;
-  cachedPools = null;
+  cachedAllShortsByLang = {};
+  cachedPoolsByLang = {};
 }
 
 function isNearbyDate(rawDate: string | null | undefined, targetDayIndex: number, windowDays = 14): boolean {
@@ -467,15 +660,19 @@ function isNearbyDate(rawDate: string | null | undefined, targetDayIndex: number
 export function getAutoFeedForDate(
   dateKey: string,
   nowMskMinutes?: number,
+  lang: NeboFeedLanguage = 'ru',
   avoidImageUrls?: ReadonlySet<string>,
 ): NeboFeedPost[] {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || dateKey < NEBO_FEED_START_DATE) {
     return [];
   }
 
+  const normalizedLang = normalizeNeboFeedLanguage(lang);
+  const rawPosts = getRawPosts(normalizedLang);
+  const allShorts = getAllShorts(normalizedLang);
   const dayIndex = parseDateKeyToDayIndex(dateKey);
   const mmdd = dateKey.slice(5, 10);
-  const { imagePosts, allPosts, evergreenShorts } = getPools();
+  const { imagePosts, allPosts, evergreenShorts } = getPools(normalizedLang);
 
   const selected: NeboFeedPost[] = [];
   const usedRawPostIds = new Set<string>();
@@ -483,8 +680,8 @@ export function getAutoFeedForDate(
   const usedTimes = new Set<string>();
   const usedImageUrls = new Set<string>(avoidImageUrls ? Array.from(avoidImageUrls) : []);
 
-  // 1. Exact date matches from neboFeedPosts.json
-  const exactPosts = RAW_POSTS.filter(
+  // 1. Exact date matches from language-specific base posts
+  const exactPosts = rawPosts.filter(
     (p) => p.event_date === dateKey || p.publish_date === dateKey,
   );
   // Prefer exact matches that have verified images first if there are more than MAX_POSTS_PER_DAY
@@ -495,8 +692,8 @@ export function getAutoFeedForDate(
     return (a.publish_time_msk || '').localeCompare(b.publish_time_msk || '');
   });
 
-  // 2. Exact YYYY-MM-DD or MM-DD matches from neboFeedShorts.json (+ optional viral feeds)
-  const exactShorts = getAllShorts()
+  // 2. Exact YYYY-MM-DD or MM-DD matches from language-specific shorts / viral feeds
+  const exactShorts = allShorts
     .filter((s) => s.date === dateKey || s.date === mmdd)
     .sort((a, b) => (b.date === dateKey ? 1 : 0) - (a.date === dateKey ? 1 : 0));
 
@@ -506,7 +703,7 @@ export function getAutoFeedForDate(
     if (selected.length >= maxExactPosts) break;
     if (usedRawPostIds.has(raw.id)) continue;
     const timeMsk = pickUnusedTimeSlot(usedTimes, raw.publish_time_msk);
-    const post = toNeboFeedPostFromRaw(raw, dateKey, timeMsk, true);
+    const post = toNeboFeedPostFromRaw(raw, dateKey, timeMsk, true, normalizedLang);
     selected.push(post);
     usedRawPostIds.add(raw.id);
     if (post.imageUrl) usedImageUrls.add(post.imageUrl);
@@ -516,14 +713,14 @@ export function getAutoFeedForDate(
     if (selected.length >= MAX_POSTS_PER_DAY) break;
     if (usedShortIds.has(short.id)) continue;
     const timeMsk = pickUnusedTimeSlot(usedTimes, short.timeMsk || '13:00');
-    const post = toNeboFeedPostFromShort(short, dateKey, timeMsk);
+    const post = toNeboFeedPostFromShort(short, dateKey, timeMsk, normalizedLang);
     selected.push(post);
     usedShortIds.add(short.id);
     if (post.imageUrl) usedImageUrls.add(post.imageUrl);
   }
 
   // 3. Deterministic fallback fill when fewer than 2 posts matched the exact date,
-  //    plus mixing in 1 evergreen short so the feed feels lively and varied.
+  //    plus mixing in 1 evergreen short when available so the feed feels lively and varied.
   const targetCount = positiveMod(dayIndex, 2) === 0 ? 3 : 2;
   const fallbackPool = imagePosts.length > 0 ? imagePosts : allPosts;
 
@@ -565,7 +762,7 @@ export function getAutoFeedForDate(
       const candidate = pickFallbackPost(0);
       if (candidate) {
         const timeMsk = pickUnusedTimeSlot(usedTimes, '09:00');
-        const post = toNeboFeedPostFromRaw(candidate, dateKey, timeMsk, false);
+        const post = toNeboFeedPostFromRaw(candidate, dateKey, timeMsk, false, normalizedLang);
         selected.push(post);
         usedRawPostIds.add(candidate.id);
         if (post.imageUrl) usedImageUrls.add(post.imageUrl);
@@ -578,7 +775,7 @@ export function getAutoFeedForDate(
       const short = evergreenShorts[shortIdx];
       if (short && !usedShortIds.has(short.id)) {
         const timeMsk = pickUnusedTimeSlot(usedTimes, '13:00');
-        const post = toNeboFeedPostFromShort(short, dateKey, timeMsk);
+        const post = toNeboFeedPostFromShort(short, dateKey, timeMsk, normalizedLang);
         selected.push(post);
         usedShortIds.add(short.id);
         if (post.imageUrl) usedImageUrls.add(post.imageUrl);
@@ -592,7 +789,7 @@ export function getAutoFeedForDate(
       slotOffset += 1;
       if (!candidate) break;
       const timeMsk = pickUnusedTimeSlot(usedTimes, '18:00');
-      const post = toNeboFeedPostFromRaw(candidate, dateKey, timeMsk, false);
+      const post = toNeboFeedPostFromRaw(candidate, dateKey, timeMsk, false, normalizedLang);
       selected.push(post);
       usedRawPostIds.add(candidate.id);
       if (post.imageUrl) usedImageUrls.add(post.imageUrl);
@@ -603,7 +800,7 @@ export function getAutoFeedForDate(
     const short = evergreenShorts[shortIdx];
     if (short && !usedShortIds.has(short.id)) {
       const timeMsk = pickUnusedTimeSlot(usedTimes, '13:00');
-      const post = toNeboFeedPostFromShort(short, dateKey, timeMsk);
+      const post = toNeboFeedPostFromShort(short, dateKey, timeMsk, normalizedLang);
       selected.push(post);
       usedShortIds.add(short.id);
       if (post.imageUrl) usedImageUrls.add(post.imageUrl);
@@ -625,7 +822,12 @@ export function getAutoFeedForDate(
  * Returns the recent automatic NEBO News Feed for the last `days` Moscow calendar days (default 14),
  * ordered newest first. Today only includes posts whose `timeMsk` has already passed.
  */
-export function getRecentAutoFeed(days = DEFAULT_RECENT_DAYS, now: Date = new Date()): NeboFeedPost[] {
+export function getRecentAutoFeed(
+  days = DEFAULT_RECENT_DAYS,
+  now: Date = new Date(),
+  lang: NeboFeedLanguage = 'ru',
+): NeboFeedPost[] {
+  const normalizedLang = normalizeNeboFeedLanguage(lang);
   const safeDays = Math.max(1, Math.min(60, Math.floor(days) || DEFAULT_RECENT_DAYS));
   const mskNow = new Date(now.getTime() + MSK_OFFSET_MS);
   const todayDateKey = mskNow.toISOString().slice(0, 10);
@@ -642,8 +844,8 @@ export function getRecentAutoFeed(days = DEFAULT_RECENT_DAYS, now: Date = new Da
       break;
     }
     const dayPosts = offset === 0
-      ? getAutoFeedForDate(dateKey, nowMskMinutes, seenImageUrls)
-      : getAutoFeedForDate(dateKey, undefined, seenImageUrls);
+      ? getAutoFeedForDate(dateKey, nowMskMinutes, normalizedLang, seenImageUrls)
+      : getAutoFeedForDate(dateKey, undefined, normalizedLang, seenImageUrls);
 
     for (const post of dayPosts) {
       const baseId = post.id.split(':')[0];
@@ -655,4 +857,15 @@ export function getRecentAutoFeed(days = DEFAULT_RECENT_DAYS, now: Date = new Da
   }
 
   return feed;
+}
+
+/**
+ * Language-aware entry point for loading the NEBO feed (`ru` | `en` | `es`).
+ */
+export function getNeboFeed(options: GetNeboFeedOptions = {}): NeboFeedPost[] {
+  const lang = normalizeNeboFeedLanguage(options.lang);
+  if (typeof options.dateKey === 'string' && options.dateKey.trim()) {
+    return getAutoFeedForDate(options.dateKey.trim(), options.nowMskMinutes, lang);
+  }
+  return getRecentAutoFeed(options.days ?? DEFAULT_RECENT_DAYS, options.now ?? new Date(), lang);
 }

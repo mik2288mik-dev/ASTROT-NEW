@@ -33,7 +33,8 @@
     "android:rustore:release:aab": "node scripts/android-release.mjs rustore-release-aab",
     "android:rustore:apk": "npm run android:rustore:release:apk",
     "android:rustore:aab": "npm run android:rustore:release:aab",
-    "android:google-play:aab": "node scripts/android-release.mjs google-play-aab"
+    "android:google-play:aab": "node scripts/android-release.mjs google-play-aab",
+    "android:google-play:country-aware:aab": "node scripts/android-release.mjs google-play-conditional-aab"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.3.0",

@@ -8,6 +8,7 @@ import { optimizeMobileImages } from './optimize-mobile-images.mjs';
 
 const BUILD_ENV_NAMES = [
   'NEXT_PUBLIC_API_URL',
+  'NEBO_PLAY_GOOGLE_IDENTITY',
   'NEXT_PUBLIC_DISTRIBUTION_CHANNEL',
   'NEXT_PUBLIC_RUSTORE_PAYMENTS_ENABLED',
   'STORE_BUILD_PROFILE',
@@ -81,6 +82,8 @@ if (storeProfile) {
 process.env.MOBILE_BUILD = '1';
 process.env.NEXT_PUBLIC_MOBILE_BUILD = '1';
 process.env.NEXT_PUBLIC_ANDROID_BUILD = '1';
+const googleIdentitySplit = channel === 'google_play' && process.env.NEBO_PLAY_GOOGLE_IDENTITY === '1';
+process.env.NEXT_PUBLIC_PLAY_GOOGLE_IDENTITY_ENABLED = googleIdentitySplit ? '1' : '0';
 
 const nextBin = path.resolve('node_modules', 'next', 'dist', 'bin', 'next');
 const result = spawnSync(process.execPath, [nextBin, 'build'], {
@@ -94,6 +97,9 @@ if (result.status !== 0) process.exit(result.status ?? 1);
 
 const outputDirectory = path.resolve('out');
 if (!fs.existsSync(outputDirectory)) fail('Next did not produce the static mobile output directory.');
+if (!googleIdentitySplit) {
+  fs.rmSync(path.join(outputDirectory, 'assets', 'brand', 'google-sign-in'), { recursive: true, force: true });
+}
 // Feed images, forecast covers and home banners use apiUrl() in native builds so they stay on the server instead of bloating the APK.
 fs.rmSync(path.join(outputDirectory, 'assets', 'nebo-feed'), { recursive: true, force: true });
 fs.rmSync(path.join(outputDirectory, 'assets', 'forecast-covers'), { recursive: true, force: true });
@@ -156,6 +162,7 @@ const buildMarker = {
   format: 2,
   mobileBuild: true,
   channel,
+  googleIdentitySplit,
   apiOrigin: new URL(apiUrl).origin,
   sourceCommit,
   profile: storeProfile || null,

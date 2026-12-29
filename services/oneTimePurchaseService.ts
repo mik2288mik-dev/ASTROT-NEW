@@ -1,8 +1,23 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
-import { canUseRuStorePay } from '../lib/distributionChannel';
+import {
+  canUseGooglePlayBilling,
+  canUseRuStorePay,
+  resolveDistributionChannel,
+} from '../lib/distributionChannel';
 import { EMPTY_PURCHASES, type OneTimeProductId, type PurchasesSnapshot } from '../lib/oneTimeProducts';
+import { getInstalledPlayRegionMode } from './accountAuthService';
 import { apiFetch } from './apiClient';
+import {
+  buyGooglePlayOneTimeProduct,
+  restoreGooglePlayPurchases,
+} from './googlePlayBillingService';
+import {
+  canUseYooKassaPayment,
+  createYooKassaCheckout,
+  pollYooKassaPaymentStatus,
+  readPendingYooKassaPayment,
+} from './yookassaPaymentService';
 
 type NativeProductPurchase = {
   productId: string;
@@ -28,7 +43,9 @@ function bridge(): OneTimeBridge | null {
 }
 
 export function canBuyOneTimeProducts(): boolean {
-  return bridge() !== null;
+  if (bridge() !== null) return true;
+  if (canUseGooglePlayBilling() && Capacitor.getPlatform() === 'android') return true;
+  return false;
 }
 
 export type OneTimePurchaseResult =
@@ -47,6 +64,10 @@ function setSnapshot(next: PurchasesSnapshot, userId: string) {
   snapshot = next;
   loadedFor = userId;
   listeners.forEach((listener) => listener());
+}
+
+export function setCachedPurchasesSnapshot(next: PurchasesSnapshot, userId: string): void {
+  setSnapshot({ ...EMPTY_PURCHASES, ...next }, userId);
 }
 
 export async function refreshPurchases(userId: string): Promise<PurchasesSnapshot> {
@@ -143,6 +164,24 @@ async function validate(userId: string, item: PendingPurchase): Promise<OneTimeP
 
 /** Finishes purchases that were paid but not delivered (the app closed, the network dropped). */
 export async function resumePendingPurchases(userId: string): Promise<OneTimePurchaseResult[]> {
+  if (resolveDistributionChannel() === 'google_play') {
+    const region = await getInstalledPlayRegionMode().catch(() => 'ru' as const);
+    if (region === 'international') {
+      await restoreGooglePlayPurchases(userId).catch(() => undefined);
+      const refreshed = await refreshPurchases(userId).catch(() => null);
+      return refreshed ? [{ status: 'completed', snapshot: refreshed, giftCode: null }] : [];
+    }
+    const pendingYk = readPendingYooKassaPayment();
+    if (pendingYk && pendingYk.kind === 'one_time') {
+      const poll = await pollYooKassaPaymentStatus(pendingYk.paymentId, { intervalMs: 1_000, timeoutMs: 8_000 });
+      if (poll.status === 'completed' && poll.snapshot) {
+        setSnapshot({ ...EMPTY_PURCHASES, ...poll.snapshot }, userId);
+        return [{ status: 'completed', snapshot: poll.snapshot, giftCode: poll.giftCode ?? null }];
+      }
+      if (poll.status === 'pending') return [{ status: 'pending', reason: poll.reason }];
+    }
+    return [];
+  }
   const pending = readPending(userId);
   if (!pending.length) return [];
   const native = bridge();
@@ -164,10 +203,28 @@ export async function resumePendingPurchases(userId: string): Promise<OneTimePur
   return results;
 }
 
-/** Buys a one-time product through RuStore and delivers it after our server checks the payment. */
+/** Buys a one-time product through the active store rail and delivers it after server verification. */
 export async function buyOneTimeProduct(userId: string, productId: OneTimeProductId): Promise<OneTimePurchaseResult> {
+  if (!userId) return { status: 'unavailable', reason: 'ACCOUNT_REQUIRED' };
+  if (resolveDistributionChannel() === 'google_play') {
+    const region = await getInstalledPlayRegionMode().catch(() => 'ru' as const);
+    if (region === 'international') {
+      const result = await buyGooglePlayOneTimeProduct(userId, productId);
+      if (result.status === 'completed') setSnapshot({ ...EMPTY_PURCHASES, ...result.snapshot }, userId);
+      return result;
+    }
+    const ykReady = await canUseYooKassaPayment();
+    if (!ykReady) return { status: 'unavailable', reason: 'YOOKASSA_NOT_CONFIGURED' };
+    const checkout = await createYooKassaCheckout({ kind: 'one_time', productId });
+    if (!checkout.ok) return { status: 'failed', reason: checkout.reason };
+    if (typeof window !== 'undefined') {
+      const opened = window.open(checkout.confirmationUrl, '_blank', 'noopener');
+      if (!opened) window.location.assign(checkout.confirmationUrl);
+    }
+    return { status: 'pending', reason: 'YOOKASSA_CHECKOUT_OPENED' };
+  }
   const native = bridge();
-  if (!native || !userId) return { status: 'unavailable', reason: 'RUSTORE_ONLY' };
+  if (!native) return { status: 'unavailable', reason: 'RUSTORE_ONLY' };
   const availability = await native.getAvailability().catch(() => ({ available: false, reason: 'RUSTORE_NOT_AVAILABLE' }));
   if (!availability.available) return { status: 'unavailable', reason: availability.reason || 'RUSTORE_NOT_AVAILABLE' };
 

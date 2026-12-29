@@ -1,5 +1,6 @@
 import React from 'react';
 import { PersonalPeriods } from '../../components/canvasApp/PersonalPeriods';
+import { GoogleSignInButton } from '../../components/GoogleSignInButton';
 import { HomeBanner } from '../../components/canvasApp/HomeBanner';
 import { apiUrl } from '../../services/apiClient';
 import template from './template.json';
@@ -199,6 +200,7 @@ type CompiledNode =
   | { kind: 'dynText'; parts: InterpPart[] }
   | { kind: 'staticEl'; element: React.ReactElement }
   | { kind: 'periods'; key: number }
+  | { kind: 'googleSignIn'; key: number }
   | { kind: 'homeBanner'; key: number }
   | { kind: 'if'; key: number; condExpr: CompiledExpr | null; condLit: boolean; children: CompiledNode[] }
   | { kind: 'for'; key: number; listExpr: CompiledExpr | null; as: string; children: CompiledNode[] }
@@ -218,6 +220,7 @@ function compileNode(node: TreeNode, key: number): CompiledNode {
     return { kind: 'dynText', parts: compileInterp(node) };
   }
   const [tag, attrs, children] = node;
+  if (tag === 'nebo-google-sign-in') return { kind: 'googleSignIn', key };
   if (tag === 'nebo-periods') return { kind: 'periods', key };
   if (tag === 'nebo-home-banner') return { kind: 'homeBanner', key };
   if (tag === 'sc-if') {
@@ -330,6 +333,10 @@ function renderCompiled(node: CompiledNode, scope: Scope): React.ReactNode {
       return node.element;
     case 'dynText':
       return fastSanitize(evalInterp(node.parts, scope));
+    case 'googleSignIn': {
+      const signIn = scope.googleSignIn as React.ComponentProps<typeof GoogleSignInButton> | null;
+      return signIn ? <GoogleSignInButton key={node.key} {...signIn} /> : null;
+    }
     case 'periods':
       return <PersonalPeriods key={node.key} {...scope.personalPeriods as React.ComponentProps<typeof PersonalPeriods>} />;
     case 'homeBanner': {

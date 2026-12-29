@@ -1,8 +1,8 @@
 import type {
-  Language,
   SignHoroscopePeriod,
   SignHoroscopeReadingV2,
 } from '../../types';
+import type { RequestLanguage } from '../requestLanguage';
 import { getContentPolicy, type GeneratedContentType } from '../contentMatrix';
 import { getPool } from '../db';
 import { isoWeekToValidRangeUtc, monthKeyToValidRangeUtc } from '../date-utils';
@@ -51,7 +51,7 @@ function legacyBlockText(value: unknown): string {
 
 function coerceCachedSignReading(
   payload: unknown,
-  expected: { sign: ZodiacKey; period: SignHoroscopePeriod; language?: Language },
+  expected: { sign: ZodiacKey; period: SignHoroscopePeriod; language?: RequestLanguage },
   fallbackPeriodKey?: string,
 ): SignHoroscopeReadingV2 | null {
   const value = parseJson(payload);
@@ -66,7 +66,7 @@ function coerceCachedSignReading(
   if (!periodKey) return null;
 
   const headline = readableText(input.headline)
-    || (expected.language === 'en' ? 'Forecast' : 'Прогноз');
+    || (expected.language === 'en' ? 'Forecast' : expected.language === 'es' ? 'Pronóstico' : 'Прогноз');
   const legacyText = [
     legacyBlockText(input.mood),
     legacyBlockText(input.relationships),
@@ -83,7 +83,7 @@ function coerceCachedSignReading(
 
 export function parseCachedSignReading(
   payload: unknown,
-  expected: { sign: ZodiacKey; period: SignHoroscopePeriod; periodKey: string; language?: Language },
+  expected: { sign: ZodiacKey; period: SignHoroscopePeriod; periodKey: string; language?: RequestLanguage },
 ): SignHoroscopeReadingV2 | null {
   const reading = coerceCachedSignReading(payload, expected, expected.periodKey);
   return reading?.periodKey === expected.periodKey ? reading : null;
@@ -93,7 +93,7 @@ async function readCurrentSignHoroscope(
   period: SignHoroscopePeriod,
   sign: ZodiacKey,
   periodKey: string,
-  language: Language,
+  language: RequestLanguage,
 ): Promise<SignHoroscopeReadingV2 | null> {
   const result = await getPool().query(
     `SELECT payload FROM content_cache
@@ -113,7 +113,7 @@ async function readLatestContentCacheForecast(
   period: SignHoroscopePeriod,
   sign: ZodiacKey,
   currentPeriodKey: string,
-  language: Language,
+  language: RequestLanguage,
 ): Promise<SignHoroscopeReadingV2 | null> {
   const result = await getPool().query(
     `SELECT payload, period_key
@@ -132,7 +132,7 @@ async function readLatestContentCacheForecast(
 
 async function readLatestLegacyDailyForecast(
   sign: ZodiacKey,
-  language: Language,
+  language: RequestLanguage,
   currentPeriodKey: string,
 ): Promise<SignHoroscopeReadingV2 | null> {
   const result = await getPool().query(
@@ -154,7 +154,7 @@ export async function getCachedSignHoroscope(
   period: SignHoroscopePeriod,
   sign: ZodiacKey,
   periodKey: string,
-  language: Language,
+  language: RequestLanguage,
 ): Promise<SignHoroscopeReadingV2 | null> {
   return readCurrentSignHoroscope(period, sign, periodKey, language);
 }
@@ -162,7 +162,7 @@ export async function getCachedSignHoroscope(
 export async function getCachedSignHoroscopes(
   period: SignHoroscopePeriod,
   periodKey: string,
-  language: Language,
+  language: RequestLanguage,
   signs: readonly ZodiacKey[] = ZODIAC_KEYS,
 ): Promise<Partial<Record<ZodiacKey, SignHoroscopeReadingV2>>> {
   if (signs.length === 0) return {};
@@ -188,7 +188,7 @@ export async function getSignHoroscopeCacheSnapshot(
   period: SignHoroscopePeriod,
   sign: ZodiacKey,
   periodKey: string,
-  language: Language,
+  language: RequestLanguage,
 ): Promise<SignHoroscopeCacheSnapshot | null> {
   const current = await readCurrentSignHoroscope(period, sign, periodKey, language);
   if (current) return { reading: current, stale: false };
@@ -212,7 +212,7 @@ function validTo(period: SignHoroscopePeriod, periodKey: string): string {
 export async function storeSignHoroscope(
   period: SignHoroscopePeriod,
   periodKey: string,
-  language: Language,
+  language: RequestLanguage,
   reading: SignHoroscopeReadingV2,
 ): Promise<void> {
   if (reading.period !== period || reading.periodKey !== periodKey) {

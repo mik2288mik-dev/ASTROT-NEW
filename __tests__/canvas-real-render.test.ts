@@ -32,6 +32,7 @@ import {
 import { CHINESE_ELEMENT_DETAIL, CHINESE_PROFILES } from '../lib/chineseHoroscope';
 import { getPythCellReading, NUM_BDAY_RICH, NUM_DAY_RICH, NUM_PERS_RICH, NUM_SOUL_RICH } from '../lib/numerologyRich';
 import { computeNameCompatibility } from '../lib/nameCompatibility';
+import { getRuneDayTheme, getTarotDayTheme } from '../lib/oracleThemes';
 import { ONE_TIME_PRODUCTS } from '../lib/oneTimeProducts';
 import { buildCanvasChapters } from '../lib/canvasApp/natalChapters';
 import { buildNatalInterpretation } from '../lib/natalInterpretation';
@@ -58,7 +59,7 @@ function loadCanvasComponent() {
     'RUNE_BAG_LABEL', 'RUNE_BAG_DETAILS', 'RUNE_SPREAD_DEFS', 'buildDayRuneProof', 'dayRuneTrio', 'dealRuneBag', 'getRuneSpreadDef', 'resolveRuneSpread',
     'CHINESE_PROFILES', 'CHINESE_ELEMENT_DETAIL',
     'getPythCellReading', 'NUM_BDAY_RICH', 'NUM_DAY_RICH', 'NUM_PERS_RICH', 'NUM_SOUL_RICH',
-    'computeNameCompatibility', 'shareNeboCard',
+    'computeNameCompatibility', 'shareNeboCard', 'getRuneDayTheme', 'getTarotDayTheme',
     'window', 'document', 'localStorage', 'navigator',
     code,
   )(
@@ -91,6 +92,8 @@ function loadCanvasComponent() {
     NUM_SOUL_RICH,
     computeNameCompatibility,
     async () => 'shared',
+    getRuneDayTheme,
+    getTarotDayTheme,
     { innerWidth: 390, innerHeight: 844, addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false }), location: { href: 'https://localhost/', search: '', pathname: '/' } },
     { createElement() { return { style: {} }; } },
     { getItem() { return null; }, setItem() {} },
@@ -135,6 +138,26 @@ describe('CanvasApp real-account render smoke', () => {
         expect(vals).toBeTruthy();
       }
     }
+  });
+
+  test('only exposes the real Google action when the Canvas sign-in capability is ready', () => {
+    const Component = loadCanvasComponent();
+    const access = { provider: jest.fn(), guest: jest.fn(), skip: jest.fn() };
+    const realAuth = new Component({ start: 'auth', account: 'guest', access });
+    expect(realAuth.renderVals().googleSignIn).toBeNull();
+    realAuth.setState({ googleSignInAvailable: true });
+    const auth = realAuth.renderVals().googleSignIn;
+    expect(auth.label).toBe('Войти с Google');
+    auth.onClick();
+    expect(access.provider).toHaveBeenCalledWith('google', realAuth);
+    realAuth.setState({ googleSignInBusy: true });
+    expect(realAuth.renderVals().googleSignIn).toMatchObject({ disabled: true, busy: true });
+    const guestSignIn = jest.fn();
+    const guest = new Component({ start: 'profile', account: 'guest', signIn: guestSignIn });
+    expect(guest.renderVals().googleSignIn).toBeNull();
+    guest.setState({ googleSignInAvailable: true });
+    guest.renderVals().googleSignIn.onClick();
+    expect(guestSignIn).toHaveBeenCalledWith('google', guest);
   });
 
   test('calendar buttons follow the chosen home button and banners open the correct periods', () => {

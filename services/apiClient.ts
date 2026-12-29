@@ -18,6 +18,9 @@ import {
   getAuthSessionMode,
   requiresExplicitAuthentication,
 } from './authSessionIntent';
+import { type RequestLanguage } from '../lib/requestLanguage';
+import { resolveClientLanguage } from './clientLanguage';
+export { resolveClientLanguage };
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const NATIVE_SESSION_READ_TIMEOUT_MS = 2_000;
@@ -700,6 +703,7 @@ async function fetchOnce(
 
   try {
     const headers = new Headers(init.headers || {});
+    applyClientLanguageHeaders(headers);
     // Keep device metadata on these relative API routes, never on arbitrary URLs.
     const metadataPath = path.split(/[?#]/, 1)[0];
     if (isNativeAppRuntime() && (
@@ -858,20 +862,17 @@ async function traceApiRequest(path: string, init: RequestInit, execute: () => P
   }
 }
 
-// The interface language is a device setting. Until the Google Play launch everything the server generates is in Russian,
-// so whatever a screen asks for, the request goes out in Russian. This is the one place that decides it.
-const LANGUAGE_QUERY = /([?&](?:language|lang|locale)=)(?:en|es)(?=&|#|$)/g;
-const LANGUAGE_FIELD = /"(language|lang|locale)":"(?:en|es)"/g;
-
-export function russianOnlyRequest(path: string, init: RequestInit): { path: string; init: RequestInit } {
-  return {
-    path: path.replace(LANGUAGE_QUERY, '$1ru'),
-    init: typeof init.body === 'string' ? { ...init, body: init.body.replace(LANGUAGE_FIELD, '"$1":"ru"') } : init,
-  };
+export function applyClientLanguageHeaders(
+  headers: Headers,
+  explicitLanguage?: RequestLanguage,
+): Headers {
+  const lang = explicitLanguage ?? resolveClientLanguage();
+  if (!headers.has('X-NEBO-Lang')) headers.set('X-NEBO-Lang', lang);
+  if (!headers.has('Accept-Language')) headers.set('Accept-Language', lang);
+  return headers;
 }
 
-export async function apiFetch(rawPath: string, rawInit: RequestInit = {}, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<Response> {
-  const { path, init } = russianOnlyRequest(rawPath, rawInit);
+export async function apiFetch(path: string, init: RequestInit = {}, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<Response> {
   return traceApiRequest(path, init, () => apiFetchCore(path, init, timeoutMs));
 }
 

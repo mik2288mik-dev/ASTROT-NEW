@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { NeboFeedPost } from '../../lib/neboFeed';
 import { getMoscowTodayKey } from '../../lib/date-utils';
 import { getUnreadFeedCount, loadNeboFeed } from '../../services/neboFeedService';
+import { getUiLanguage } from '../../lib/i18n';
 
 const CTA_LABELS: Record<string, string> = {
   today: 'Открыть сегодня',
@@ -11,13 +12,17 @@ const CTA_LABELS: Record<string, string> = {
 };
 
 function formatPostDate(dateKey: string, timeMsk: string, todayKey: string): string {
-  if (dateKey === todayKey) return timeMsk ? `Сегодня, ${timeMsk}` : 'Сегодня';
+  const lang = getUiLanguage();
+  const todayWord = lang === 'en' ? 'Today' : lang === 'es' ? 'Hoy' : 'Сегодня';
+  const yesterdayWord = lang === 'en' ? 'Yesterday' : lang === 'es' ? 'Ayer' : 'Вчера';
+  if (dateKey === todayKey) return timeMsk ? `${todayWord}, ${timeMsk}` : todayWord;
   const todayMs = Date.parse(`${todayKey}T12:00:00Z`);
   const postMs = Date.parse(`${dateKey}T12:00:00Z`);
   if (Number.isFinite(todayMs) && Number.isFinite(postMs)) {
     const diffDays = Math.round((todayMs - postMs) / 86400000);
-    if (diffDays === 1) return timeMsk ? `Вчера, ${timeMsk}` : 'Вчера';
-    const label = new Date(postMs).toLocaleDateString('ru-RU', {
+    if (diffDays === 1) return timeMsk ? `${yesterdayWord}, ${timeMsk}` : yesterdayWord;
+    const locale = lang === 'en' ? 'en-US' : lang === 'es' ? 'es-ES' : 'ru-RU';
+    const label = new Date(postMs).toLocaleDateString(locale, {
       day: 'numeric',
       month: 'short',
       timeZone: 'UTC',

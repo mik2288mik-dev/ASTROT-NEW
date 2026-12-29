@@ -31,14 +31,70 @@ function readStored(): UiLanguage | null {
   }
 }
 
+/**
+ * Detects the best UI language from browser/device locale settings.
+ * - ru* -> 'ru'
+ * - es* -> 'es'
+ * - any other locale (en*, de*, fr*, pt*, etc.) -> 'en'
+ * - unavailable navigator (SSR) -> 'ru'
+ */
+export function detectDeviceUiLanguage(
+  nav?: { languages?: readonly string[]; language?: string } | null,
+): UiLanguage {
+  const source = nav === undefined ? (typeof navigator !== 'undefined' ? navigator : null) : nav;
+  if (!source) return 'ru';
+  const candidates: string[] = [];
+  if (Array.isArray(source.languages)) {
+    for (const entry of source.languages) {
+      if (typeof entry === 'string' && entry.trim()) candidates.push(entry.trim());
+    }
+  }
+  if (typeof source.language === 'string' && source.language.trim()) {
+    candidates.push(source.language.trim());
+  }
+  const primary = candidates[0];
+  if (!primary) return 'ru';
+  const lower = primary.toLowerCase();
+  if (lower === 'ru' || lower.startsWith('ru-') || lower.startsWith('ru_')) return 'ru';
+  if (lower === 'es' || lower.startsWith('es-') || lower.startsWith('es_')) return 'es';
+  return 'en';
+}
+
 /** Russian users do not download the translations: they load only when another language is on. */
 async function ensureDictionaries() {
   if (dictionaries) return;
-  const [module, canvas] = await Promise.all([import('./strings'), import('./canvasStrings')]);
+  const [module, canvas, canvasDeep, canvasTests, canvasRestHoro, canvasComponents, canvasAstro1, canvasAstro2] = await Promise.all([
+    import('./strings'),
+    import('./canvasStrings'),
+    import('./canvasStringsDeep'),
+    import('./canvasStringsTests'),
+    import('./canvasStringsRestAndHoro'),
+    import('./canvasStringsComponents'),
+    import('./canvasStringsAstroData1'),
+    import('./canvasStringsAstroData2'),
+  ]);
   dictionaries = {
     esFromEn: module.ES_FROM_EN,
-    enFromRu: { ...module.EN_FROM_RU, ...canvas.CANVAS_EN_FROM_RU },
-    esFromRu: { ...module.ES_FROM_RU, ...canvas.CANVAS_ES_FROM_RU },
+    enFromRu: {
+      ...module.EN_FROM_RU,
+      ...canvasDeep.CANVAS_DEEP_EN_FROM_RU,
+      ...canvas.CANVAS_EN_FROM_RU,
+      ...canvasTests.CANVAS_TESTS_EN_FROM_RU,
+      ...canvasRestHoro.CANVAS_REST_HORO_EN_FROM_RU,
+      ...canvasComponents.CANVAS_COMPONENTS_EN_FROM_RU,
+      ...canvasAstro1.CANVAS_ASTRO1_EN_FROM_RU,
+      ...canvasAstro2.CANVAS_ASTRO2_EN_FROM_RU,
+    },
+    esFromRu: {
+      ...module.ES_FROM_RU,
+      ...canvasDeep.CANVAS_DEEP_ES_FROM_RU,
+      ...canvas.CANVAS_ES_FROM_RU,
+      ...canvasTests.CANVAS_TESTS_ES_FROM_RU,
+      ...canvasRestHoro.CANVAS_REST_HORO_ES_FROM_RU,
+      ...canvasComponents.CANVAS_COMPONENTS_ES_FROM_RU,
+      ...canvasAstro1.CANVAS_ASTRO1_ES_FROM_RU,
+      ...canvasAstro2.CANVAS_ASTRO2_ES_FROM_RU,
+    },
   };
 }
 
@@ -48,6 +104,8 @@ function notify() {
 }
 
 let translator: ReturnType<typeof startDomTranslator> | null = null;
+let cachedTranslateLang: UiLanguage | null = null;
+let cachedTranslateFn: Translate | null = null;
 /** Parts of the page the translator cannot see from the body, such as a shadow root. */
 const extraRoots = new Map<ParentNode, ReturnType<typeof startDomTranslator> | null>();
 
@@ -67,9 +125,13 @@ export function attachTranslatorRoot(root: ParentNode) {
 
 function translatorFor(language: UiLanguage): Translate {
   if (!dictionaries) return () => null;
-  if (language === 'en') return buildTranslate(dictionaries.enFromRu);
-  // In Spanish, English text from tables that have no Spanish yet is translated too.
-  return buildTranslate({ ...dictionaries.esFromEn, ...dictionaries.esFromRu });
+  if (cachedTranslateLang === language && cachedTranslateFn) return cachedTranslateFn;
+  const fn = language === 'en'
+    ? buildTranslate(dictionaries.enFromRu)
+    : buildTranslate({ ...dictionaries.esFromEn, ...dictionaries.esFromRu });
+  cachedTranslateLang = language;
+  cachedTranslateFn = fn;
+  return fn;
 }
 
 /** Keeps the page in step with the language. Russian switches it off and puts the original text back. */
@@ -92,12 +154,22 @@ function syncTranslator() {
 export function initUiLanguage() {
   if (typeof window === 'undefined' || initialised) return;
   initialised = true;
-  const stored = readStored();
-  if (!stored || stored === 'ru') return;
-  document.documentElement.lang = stored;
-  current = stored;
+  const resolved = readStored() ?? detectDeviceUiLanguage();
+  document.documentElement.lang = resolved;
+  current = resolved;
+  if (resolved === 'ru') return;
   notify();
   void ensureDictionaries().then(() => { syncTranslator(); notify(); }).catch(() => undefined);
+}
+
+/** Resets in-memory initialization state for automated tests. */
+export function resetUiLanguageForTests() {
+  initialised = false;
+  current = 'ru';
+  translator?.stop();
+  translator = null;
+  syncExtraRoots(null);
+  if (typeof document !== 'undefined') document.documentElement.lang = 'ru';
 }
 
 export function getUiLanguage(): UiLanguage {
@@ -120,10 +192,11 @@ export function setUiLanguage(language: UiLanguage) {
   }).catch(() => undefined);
 }
 
-/** An account that chose English before the language became a device setting keeps it on this device. */
+/** An account that saved a language keeps it on this device unless the user already chose one manually. */
 export function adoptAccountLanguage(language: string | null | undefined) {
-  if (typeof window === 'undefined' || language !== 'en' || readStored()) return;
-  setUiLanguage('en');
+  if (typeof window === 'undefined' || !language || !UI_LANGUAGES.includes(language as UiLanguage) || readStored()) return;
+  if (language === current) return;
+  setUiLanguage(language as UiLanguage);
 }
 
 export function subscribeUiLanguage(listener: () => void) {
@@ -144,9 +217,17 @@ export function trf(english: string, ...values: Array<string | number | null | u
   return tr(english).replace(/\{(\d+)\}/g, (_, index) => String(values[Number(index)] ?? ''));
 }
 
-/** Russian source text → the current language. */
+/** Russian source text → the current language (exact + wildcard patterns). */
 export function t(russian: string): string {
-  if (current === 'ru') return russian;
-  if (current === 'es') return dictionaries?.esFromRu[russian] ?? dictionaries?.enFromRu[russian] ?? russian;
-  return dictionaries?.enFromRu[russian] ?? russian;
+  if (!russian || typeof russian !== 'string' || current === 'ru' || !dictionaries) return russian ?? '';
+  if (current === 'es') {
+    const exact = dictionaries.esFromRu[russian];
+    if (exact !== undefined) return exact;
+    const pat = translatorFor('es')(russian);
+    if (pat !== null) return pat;
+    return dictionaries.enFromRu[russian] ?? russian;
+  }
+  const exact = dictionaries.enFromRu[russian];
+  if (exact !== undefined) return exact;
+  return translatorFor('en')(russian) ?? russian;
 }

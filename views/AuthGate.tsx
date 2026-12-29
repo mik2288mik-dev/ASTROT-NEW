@@ -1,3 +1,4 @@
+import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTelemetrySection } from '../services/useAppTelemetry';
 import { ChevronLeft, Eye, EyeOff, Mail } from 'lucide-react';
@@ -19,7 +20,7 @@ import {
   type AccountAuthCapabilities,
 } from '../services/accountAuthService';
 import { hasTelegramMiniAppContext } from '../services/authSessionIntent';
-import { tr } from '../lib/i18n';
+import { t, tr } from '../lib/i18n';
 
 type AuthGateProps = {
   deleted?: boolean;
@@ -29,7 +30,7 @@ type AuthGateProps = {
 };
 
 type AuthScreen = 'register' | 'verify' | 'login' | 'forgot' | 'reset';
-type Provider = 'yandex' | 'vk';
+type Provider = 'yandex' | 'vk' | 'google';
 
 const PROVIDERS: Array<{ id: Provider; label: string; shortLabel: string }> = [
   { id: 'yandex', label: 'Продолжить с Яндексом', shortLabel: 'Яндекс' },
@@ -45,36 +46,37 @@ export function readableAuthError(error: unknown): string {
   const code = authErrorCode(error);
   if (code.includes('AUTH_CANCELLED')) return '';
   if (code.includes('AUTH_TIMEOUT')) {
-    return 'Вход занял слишком много времени. Проверь сеть и попробуй ещё раз.';
+    return t('Вход занял слишком много времени. Проверь сеть и попробуй ещё раз.');
   }
   if (code.includes('NETWORK') || code.includes('OFFLINE') || code.includes('Failed to fetch')) {
-    return 'Нет соединения с интернетом. Проверь сеть и попробуй ещё раз.';
+    return t('Нет соединения с интернетом. Проверь сеть и попробуй ещё раз.');
   }
   if (code.includes('RATE_LIMIT') || code.includes('TOO_MANY')) {
-    return 'Слишком много попыток. Подожди немного и попробуй снова.';
+    return t('Слишком много попыток. Подожди немного и попробуй снова.');
   }
   if (code.includes('PASSWORD_INVALID') || code.includes('INVALID_CREDENTIALS')) {
-    return 'Email или пароль не подошли.';
+    return t('Email или пароль не подошли.');
   }
   if (code.includes('PASSWORD_TOO_SHORT')) {
-    return 'Не менее 8 символов';
+    return t('Не менее 8 символов');
   }
   if (code.includes('PASSWORD_CONFIRMATION')) {
-    return 'Пароли не совпадают.';
+    return t('Пароли не совпадают.');
   }
   if (code.includes('CODE_INVALID') || code.includes('CHALLENGE_INVALID') || code.includes('CODE_EXPIRED')) {
-    return 'Код неверный или уже истёк. Запроси новый код.';
+    return t('Код неверный или уже истёк. Запроси новый код.');
   }
   if (code.includes('IDENTITY_ALREADY_LINKED')) {
-    return 'Этот способ входа уже принадлежит другому аккаунту. Войди в тот аккаунт, данные автоматически не объединяются.';
+    return t('Этот способ входа уже принадлежит другому аккаунту. Войди в тот аккаунт, данные автоматически не объединяются.');
   }
-  if (code.includes('AUTH_PROVIDER_NOT_CONFIGURED')) {
-    return 'Этот способ входа пока не настроен. Выбери другой.';
+  if (code === 'AUTH_IN_PROGRESS') return t('Вход уже открыт. Сначала закончи его.');
+  if (code.includes('AUTH_CONFIGURATION') || code.includes('AUTH_PROVIDER_NOT_CONFIGURED') || code.includes('AUTH_PROVIDER_NOT_AVAILABLE_IN_CHANNEL')) {
+    return t('Этот способ входа пока не настроен. Выбери другой.');
   }
   if (code.includes('EMAIL') && (code.includes('INVALID') || code.includes('REQUIRED'))) {
-    return 'Проверь email и попробуй ещё раз.';
+    return t('Проверь email и попробуй ещё раз.');
   }
-  return 'Не удалось завершить вход. Проверь данные и соединение, затем попробуй снова.';
+  return t('Не удалось завершить вход. Проверь данные и соединение, затем попробуй снова.');
 }
 
 const LANDING_FEATURES: ReadonlyArray<{ title: string; text: string }> = [
@@ -218,7 +220,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
     if (busy) return;
     if (authPreview) {
       setError('');
-      setNotice(`В Android-приложении откроется вход через ${provider === 'yandex' ? 'Яндекс' : tr('VK ID')}.`);
+      setNotice(`В Android-приложении откроется вход через ${provider === 'yandex' ? 'Яндекс' : provider === 'google' ? 'Google' : tr('VK ID')}.`);
       return;
     }
     setError('');
@@ -486,7 +488,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             </>
           ) : null}
 
-          {isLanding && (availableProviders.length > 0 || telegramReady || emailLoginVisible) ? (
+          {isLanding && (availableProviders.length > 0 || capabilities?.google || telegramReady || emailLoginVisible) ? (
             <div className="auth-landing-signin mt-2.5">
               <p className="auth-landing-divider text-center text-[12px] leading-4 text-[#8a8f96]">или</p>
               <p className="auth-landing-signin-title mb-2 mt-1 text-center text-[13px] font-medium leading-4 text-[#4f555d]">Войти с помощью</p>
@@ -516,6 +518,11 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                     )}
                   </button>
                 ))}
+                {capabilities?.google ? (
+                  <div className="col-span-full">
+                    <GoogleSignInButton label={tr('Войти с Google')} disabled={busy !== null} busy={busy === 'google'} onClick={() => { void runProvider('google'); }} />
+                  </div>
+                ) : null}
                 {telegramReady ? (
                   <button
                     type="button"

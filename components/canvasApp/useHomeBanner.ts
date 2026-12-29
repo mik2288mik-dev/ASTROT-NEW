@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { selectPublishedHomeCards, type PublishedHomeCard } from '../../lib/homeCards';
-import { homeBannerPresets } from '../../lib/homeBannerPresets';
+import { buildLocalizedHomeBannerPresets, type HomeBannerLocale } from '../../lib/homeBannerPresets';
 import { isBannerHiddenToday, isBannerMutedForMonth, recordBannerDismiss } from '../../lib/bannerDismissals';
 import { HOME_CARDS_CHANGED_EVENT, HOME_CARDS_STORAGE_SIGNAL, loadHomeCards } from '../../services/homeCardsService';
 
@@ -10,12 +10,22 @@ export type BannerViewer = {
   preview: boolean;
   previewDay?: string;
   previewBanner?: string | null;
-  locale: 'ru' | 'en';
+  locale: HomeBannerLocale;
+  isPlayIntl?: boolean;
+  storePrices?: Record<string, string>;
 };
 
-function selectFromPresets(premium: boolean, nowMs: number, previewBanner?: string | null): PublishedHomeCard | undefined {
+function selectFromPresets(
+  premium: boolean,
+  nowMs: number,
+  locale: HomeBannerLocale,
+  isPlayIntl: boolean,
+  storePrices?: Record<string, string>,
+  previewBanner?: string | null,
+): PublishedHomeCard | undefined {
   const start = '2026-12-12';
-  const eligible = homeBannerPresets
+  const presets = buildLocalizedHomeBannerPresets(locale, { isPlayIntl, storePrices });
+  const eligible = presets
     .map((card, i) => ({
       id: i + 1,
       card,
@@ -38,9 +48,11 @@ function selectFromPresets(premium: boolean, nowMs: number, previewBanner?: stri
   return selected;
 }
 
-export function useHomeBanner({ userId, premium, preview, previewDay, previewBanner, locale }: BannerViewer) {
+export function useHomeBanner({ userId, premium, preview, previewDay, previewBanner, locale, isPlayIntl, storePrices }: BannerViewer) {
   const [banner, setBanner] = useState<PublishedHomeCard>();
   const [dismissTick, setDismissTick] = useState(0);
+  const intl = Boolean(isPlayIntl);
+  const priceSignature = intl && storePrices ? `${storePrices['premium_month:intro'] || ''}|${storePrices.year_ahead || ''}|${storePrices.natal_full || ''}` : '';
 
   const dismiss = useCallback(() => {
     if (!banner) return;
@@ -51,8 +63,8 @@ export function useHomeBanner({ userId, premium, preview, previewDay, previewBan
 
   useEffect(() => {
     const nowMs = preview && previewDay ? Date.parse(previewDay + 'T12:00Z') : Date.now();
-    if (preview) {
-      setBanner(selectFromPresets(premium, nowMs, previewBanner));
+    if (preview || intl || locale !== 'ru') {
+      setBanner(selectFromPresets(premium, nowMs, locale, intl, storePrices, previewBanner));
       return;
     }
     let timer: number;
@@ -63,13 +75,13 @@ export function useHomeBanner({ userId, premium, preview, previewDay, previewBan
       window.clearTimeout(timer);
       const liveNow = Date.now();
       try {
-        const { cards, nextChangeAt } = await loadHomeCards({ userId: userId ?? null, isPremium: premium, locale }, force);
+        const { cards, nextChangeAt } = await loadHomeCards({ userId: userId ?? null, isPremium: premium, locale: 'ru' }, force);
         if (!active || current !== sequence) return;
         const cmsBanner = cards.find((c) => c.layout === 'banner');
         if (cmsBanner) {
           setBanner(isBannerHiddenToday(cmsBanner, liveNow) ? undefined : cmsBanner);
         } else {
-          setBanner(selectFromPresets(premium, liveNow, null));
+          setBanner(selectFromPresets(premium, liveNow, locale, intl, storePrices, null));
         }
         if (nextChangeAt) {
           const delay = Math.min(2147483647, Math.max(1000, Date.parse(nextChangeAt) - Date.now() + 50));
@@ -77,7 +89,7 @@ export function useHomeBanner({ userId, premium, preview, previewDay, previewBan
         }
       } catch {
         if (active && current === sequence) {
-          setBanner(selectFromPresets(premium, liveNow, null));
+          setBanner(selectFromPresets(premium, liveNow, locale, intl, storePrices, null));
         }
       }
     };
@@ -96,7 +108,7 @@ export function useHomeBanner({ userId, premium, preview, previewDay, previewBan
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('storage', storage);
     };
-  }, [userId, premium, locale, preview, previewDay, previewBanner, dismissTick]);
+  }, [userId, premium, locale, intl, priceSignature, preview, previewDay, previewBanner, dismissTick]);
 
   return { banner, dismiss };
 }

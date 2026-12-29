@@ -1,4 +1,6 @@
 import type { NeboFeedPost, NeboFeedCtaScreen } from '../lib/neboFeed';
+import { buildClientLocalizedNeboFeed } from '../lib/neboFeedClientFallback';
+import { getUiLanguage, type UiLanguage } from '../lib/i18n';
 import { apiFetch, apiUrl } from './apiClient';
 import { getTelegramInitDataHeaders } from './sessionService';
 
@@ -106,46 +108,80 @@ export function resolveFeedImageUrl(imageUrl: string | null): string | null {
   return apiUrl(imageUrl);
 }
 
-let cachedFeed: { days: number; posts: NeboFeedPost[]; expiresAt: number } | null = null;
-let inFlightFeed: { days: number; promise: Promise<NeboFeedPost[]> } | null = null;
+const CYRILLIC_RE = /[А-Яа-яЁё]/;
 
-export async function loadNeboFeed(days = 14): Promise<NeboFeedPost[]> {
+function hasMostlyCyrillicPosts(posts: readonly NeboFeedPost[]): boolean {
+  if (posts.length === 0) return true;
+  let cyr = 0;
+  const sample = posts.slice(0, 6);
+  for (const post of sample) {
+    if (CYRILLIC_RE.test(post.title) || CYRILLIC_RE.test(post.body)) cyr += 1;
+  }
+  return cyr > 0;
+}
+
+let cachedFeed: { key: string; posts: NeboFeedPost[]; expiresAt: number } | null = null;
+let inFlightFeed: { key: string; promise: Promise<NeboFeedPost[]> } | null = null;
+
+export async function loadNeboFeed(days = 14, langOverride?: UiLanguage): Promise<NeboFeedPost[]> {
   const safeDays = Math.min(30, Math.max(1, Math.floor(days) || 14));
+  const lang: UiLanguage = langOverride ?? getUiLanguage();
+  const cacheKey = `${safeDays}:${lang}`;
   const now = Date.now();
-  if (cachedFeed && cachedFeed.days === safeDays && cachedFeed.expiresAt > now) {
+  if (cachedFeed && cachedFeed.key === cacheKey && cachedFeed.expiresAt > now) {
     return cachedFeed.posts;
   }
-  if (inFlightFeed && inFlightFeed.days === safeDays) {
+  if (inFlightFeed && inFlightFeed.key === cacheKey) {
     return inFlightFeed.promise;
   }
+  const buildLocalFallback = async (): Promise<NeboFeedPost[]> => {
+    if (lang === 'ru') return [];
+    try {
+      const localPosts = await buildClientLocalizedNeboFeed(lang, safeDays);
+      return localPosts.map((post) => ({
+        ...post,
+        imageUrl: resolveFeedImageUrl(post.imageUrl),
+      }));
+    } catch {
+      return [];
+    }
+  };
   let promise: Promise<NeboFeedPost[]> | null = null;
   promise = (async (): Promise<NeboFeedPost[]> => {
     try {
-      const url = safeDays === 14 ? '/api/app/feed' : `/api/app/feed?days=${safeDays}`;
+      const query = new URLSearchParams();
+      if (safeDays !== 14) query.set('days', String(safeDays));
+      if (lang !== 'ru') query.set('lang', lang);
+      const qs = query.toString();
+      const url = qs ? `/api/app/feed?${qs}` : '/api/app/feed';
       const response = await apiFetch(url, {
         method: 'GET',
         headers: getTelegramInitDataHeaders(),
         cache: 'no-store',
       });
-      if (!response.ok) return [];
+      if (!response.ok) return await buildLocalFallback();
       const payload = (await response.json().catch(() => null)) as {
         posts?: unknown;
       } | null;
-      if (!payload || !Array.isArray(payload.posts)) return [];
-      const posts = payload.posts.filter(isValidFeedPost).map((post) => ({
+      if (!payload || !Array.isArray(payload.posts)) return await buildLocalFallback();
+      let posts = payload.posts.filter(isValidFeedPost).map((post) => ({
         ...post,
         imageUrl: resolveFeedImageUrl(post.imageUrl),
       }));
+      if (lang !== 'ru' && hasMostlyCyrillicPosts(posts)) {
+        const fallback = await buildLocalFallback();
+        if (fallback.length > 0) posts = fallback;
+      }
       if (posts.length > 0) {
-        cachedFeed = { days: safeDays, posts, expiresAt: Date.now() + 15_000 };
+        cachedFeed = { key: cacheKey, posts, expiresAt: Date.now() + 15_000 };
       }
       return posts;
     } catch {
-      return [];
+      return await buildLocalFallback();
     } finally {
       if (promise && inFlightFeed?.promise === promise) inFlightFeed = null;
     }
   })();
-  inFlightFeed = { days: safeDays, promise };
+  inFlightFeed = { key: cacheKey, promise };
   return promise;
 }

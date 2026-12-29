@@ -89,7 +89,7 @@ describe('one-time products', () => {
     expect(ONE_TIME_PRODUCTS.poster_sky.priceRub).toBe(49);
     expect(ONE_TIME_PRODUCTS.tips_149.priceRub).toBe(49);
     expect(ONE_TIME_PRODUCTS.eso_year.consumable).toBe(false);
-    expect(ONE_TIME_PRODUCTS.gift_plus_12m.priceRub).toBe(2999);
+    expect(ONE_TIME_PRODUCTS.gift_plus_12m.priceRub).toBe(1690);
     expect(isOneTimeProductId('natal_full')).toBe(true);
     expect(isOneTimeProductId('eso_month')).toBe(true);
     expect(isOneTimeProductId('season_ahead')).toBe(true);

@@ -97,7 +97,20 @@ export function FriendsRoom({ profile, onBack, onRequestPremium, onOpenCompatibi
         </button>
         <div className="nebo-friend-actions">
           <button type="button" onClick={onOpenCompatibility}>Совместимость</button>
-          <button type="button" onClick={() => { if (window.confirm(`Убрать ${first} из твоих людей?`)) { void deleteFriend(friend.id).then((next) => { setState(next); setStage({ kind: 'list' }); }); } }}>Убрать из списка</button>
+          <button
+            type="button"
+            onClick={() => {
+              const lang = typeof window !== 'undefined' ? (window.localStorage.getItem('nebo.lang') || 'ru') : 'ru';
+              const msg = lang === 'en'
+                ? `Remove ${first} from your people?`
+                : lang === 'es'
+                  ? `¿Quitar a ${first} de tu gente?`
+                  : `Убрать ${first} из твоих людей?`;
+              if (window.confirm(msg)) {
+                void deleteFriend(friend.id).then((next) => { setState(next); setStage({ kind: 'list' }); });
+              }
+            }}
+          >Убрать из списка</button>
         </div>
         <section className="nebo-notif-list nebo-friend-prefs">
           <h2 className="nebo-notif-head">Уведомления про {first}</h2>

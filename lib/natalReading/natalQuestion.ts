@@ -1,5 +1,6 @@
 import type { NatalChartData, UserProfile } from '../../types';
 import type { NatalChartDataV2 } from '../natalChartV2Types';
+import { normalizeRequestLanguage, type RequestLanguage } from '../requestLanguage';
 import { APP_VOICE_VERSION, withAppVoiceVersion } from '../appVoice';
 import {
   buildNatalInterpretation,
@@ -160,7 +161,7 @@ type NatalQuestionSemanticReview = {
   evidenceIds: string[];
 };
 
-type NatalReadingLanguage = 'ru' | 'en';
+type NatalReadingLanguage = RequestLanguage;
 
 type NatalQuestionAnswerRequester = (input: {
   language: NatalReadingLanguage;
@@ -186,11 +187,13 @@ function text(value: unknown): string {
 const NATAL_SCOPE_PATTERNS = [
   /(?:натальн[\p{L}-]*\s+карт|карт[\p{L}-]*\s+рождени|гороскоп|астролог|зодиак|асцендент|десцендент|планет|солнц|лун|меркур|венер|марс|юпитер|сатурн|уран|нептун|плутон|аспект|транзит|ретроград|знак[\p{L}-]*\s+зодиак|дом[\p{L}-]*\s+(?:карт|гороскоп))/iu,
   /(?:natal\s+chart|birth\s+chart|horoscope|astrolog|zodiac|ascendant|descendant|planet|sun\s+sign|moon\s+sign|mercury|venus|mars|jupiter|saturn|uranus|neptune|pluto|aspect|transit|retrograde)/iu,
+  /(?:carta\s+natal|carta\s+astral|hor[oó]scopo|astrolog[ií]a|zod[ií]aco|ascendente|descendente|planeta|signo\s+solar|signo\s+lunar|mercurio|venus|marte|j[uú]piter|saturno|urano|neptuno|plut[oó]n|aspecto|tr[aá]nsito|retr[oó]grado)/iu,
 ] as const;
 
 const EXPLICIT_CHART_SCOPE_PATTERNS = [
   /(?:натальн[\p{L}-]*\s+карт|карт[\p{L}-]*\s+рождени|личн[\p{L}-]*\s+гороскоп|гороскоп[\p{L}-]*\s+рождени)/iu,
   /(?:natal\s+chart|birth\s+chart|personal\s+horoscope|birth\s+horoscope)/iu,
+  /(?:carta\s+natal|carta\s+astral|hor[oó]scopo\s+personal)/iu,
 ] as const;
 
 const ASTROLOGY_FACTOR_PATTERNS = [
@@ -201,11 +204,13 @@ const ASTROLOGY_FACTOR_PATTERNS = [
 const PERSONAL_SUBJECT_PATTERNS = [
   /(?:^|[^\p{L}])(?:я|мне|меня|мной|мой|моя|мо[её]|мои|мою|моего|моей|мо[её]м|моим|моими|моих|у\s+меня|обо\s+мне|про\s+меня)(?:$|[^\p{L}])/iu,
   /(?:^|[^\p{L}])(?:i|me|my|mine|myself|about\s+me)(?:$|[^\p{L}])/iu,
+  /(?:^|[^\p{L}])(?:yo|me|mi|mis|m[ií]o|m[ií]a|conmigo|sobre\s+m[ií]|de\s+m[ií])(?:$|[^\p{L}])/iu,
 ] as const;
 
 const INTERPRETIVE_INTENT_PATTERNS = [
   /(?:почему|зачем|как|что|како(?:й|я|е|ие)|когда|где|из-за\s+чего|что\s+(?:значит|означает|говорит|показывает)|разбери|объясни|расскажи|помогает|мешает|проявляется|реагир|веду\s+себя|склон(?:ен|на)|стоит\s+ли|можно\s+ли|будет\s+ли|подходит\s+ли)/iu,
   /(?:why|how|what|which|when|where|what\s+does|explain|interpret|tell\s+me|describe|helps?|gets?\s+in\s+the\s+way|shows?\s+up|react|behave|tend\s+to|should\s+i|can\s+i|will\s+i|is\s+it)/iu,
+  /(?:por\s+qu[eé]|c[oó]mo|qu[eé]|cu[aá]l|cu[aá]ndo|d[oó]nde|explica|cu[eé]ntame|describe|ayuda|reacciono|tiendo\s+a|me\s+cuesta|me\s+conviene)/iu,
 ] as const;
 
 const PERSONAL_PATTERN_DOMAIN_PATTERNS = [
@@ -213,6 +218,7 @@ const PERSONAL_PATTERN_DOMAIN_PATTERNS = [
   /(?:wealth|rich|financ|earn|success|business|entrepreneur|calling|purpose|happiness|loneliness|jealous|marriage|marry|life|relocation|intimacy|sexual)/iu,
   /(?:характер|черт[\p{L}-]*|сильн[\p{L}-]*\s+сторон|слаб[\p{L}-]*\s+сторон|талант|способност|реакц|реагир|эмоц|чувств|привыч|поведен|решен|выбор|сомнен|риск|общен|разговор|говор|конфликт|спор|границ|довер|помощ|отношен|любов|близост|симпати|семь|родител|друз|муж|жен|супруг|работ|карьер|профес|коллег|руковод|деньг|доход|трат|накоп|самооцен|уверен|страх|контрол|ответствен|мотивац|цел[ьи]|темп|ритм|инициатив|лидер|партн[её]р|прокраст|откладыв|дисциплин|организ|довож|начина|заметн|веду\s+себя|настаив|насто|мысл|разноглас|прийти\s+в\s+себя|комфорт|пространств|домашн|уклад|восстанав|восстанов|уч[её]б|учусь|учиться|обучен|разбира|понять|теори|отдых|нагруз|рутин|пауз|переключ)/iu,
   /(?:character|trait|strength|weakness|talent|abilit|reaction|react|emotion|feeling|habit|behavio|decision|choice|doubt|risk|communicat|conversation|speak|conflict|argument|boundar|trust|help|relationship|love|intimacy|attraction|interest|family|parent|friend|husband|wife|spouse|work|career|profession|colleague|manager|money|income|spend|saving|confidence|fear|control|responsibilit|motivation|goal|pace|rhythm|initiative|leader|partner|procrastinat|put\w*\s+off|disciplin|organi[sz]|follow\w*\s+through|start\w*|notice|stand\s+my\s+ground|explain|thought|what\s+i\s+mean|disagreement|comfort|personal\s+space|home|recover|routine|learn|understand|theory|rest|workload|break|switch\w*\s+off)/iu,
+  /(?:car[aá]cter|rasgo|fortaleza|debilidad|talento|emoci[oó]n|sentimiento|h[aá]bito|decisi[oó]n|duda|riesgo|comunicaci[oó]n|conversaci[oó]n|conflicto|discusi[oó]n|confianza|relaci[oó]n|amor|pareja|familia|amistad|trabajo|carrera|profesi[oó]n|dinero|ingresos|gastos|vocaci[oó]n|motivaci[oó]n|ritmo|descanso|hogar|aprendizaje|miedo|control)/iu,
 ] as const;
 
 const TIMING_QUESTION_PATTERNS = [
@@ -399,7 +405,7 @@ export function moderateNatalQuestion(input: {
     && matchesQuestionPolicy(question, CONTEXTUAL_INTERPRETATION_PATTERNS);
   const shared = moderatePersonalForecastCustomQuestion({
     question,
-    language: input.language,
+    language: input.language === 'ru' ? 'ru' : 'en',
     period: 'month',
     // Conversation follow-ups may revisit the same topic. The store still
     // enforces the daily allowance and reuses unanswered requests on retry.
@@ -548,12 +554,13 @@ function conversationMessages(
 export function buildNatalQuestionPromptContext(input: {
   chartId: number;
   profile: UserProfile;
+  language?: NatalReadingLanguage;
   chartData: NatalChartData | NatalChartDataV2;
   history: readonly NatalQuestionStoredMessage[];
   question: string;
   questionMessageId?: number;
 }): { interpretation: NatalInterpretation; context: NatalQuestionPromptContext } {
-  const language: NatalReadingLanguage = input.profile.language === 'en' ? 'en' : 'ru';
+  const language: NatalReadingLanguage = normalizeRequestLanguage(input.language ?? input.profile.language) ?? 'ru';
   const chart = canonicalNatalQuestionChart(input.chartData);
   const interpretation = buildNatalInterpretation(chart, language);
   return {
@@ -585,7 +592,22 @@ export function buildNatalQuestionPrompt(
   repairDetails: readonly string[] = [],
   previousOutput?: RawNatalQuestionAnswer,
 ): string {
-  const rules = language === 'ru'
+  const rules = language === 'es'
+    ? `## CONTRATO DE CONTENIDO: PREGUNTA SOBRE CARTA NATAL
+
+Responde en español natural, cálido y directo tuteando al lector.
+
+Esta es una respuesta a la pregunta concreta de la persona, no un nuevo retrato general de toda su carta. Comprende la pregunta completa y el contexto de recentMessages. Apóyate en savedChartEvidence y approvedMeanings.
+
+REGLAS ESTRICTAS:
+- savedChartEvidence contiene solo fundamentos fiables. No recalcules la carta ni inventes posiciones faltantes.
+- Devuelve solo JSON: {"answer":"respuesta completa y conectada con párrafos","meaning_ids":["id usado"],"evidence_ids":["id de savedChartEvidence"]}.
+- Responde directamente a la pregunta en 4-7 párrafos conectados (unas 200-400 palabras cuando el material lo sustente), sin relleno ni repeticiones.
+- No menciones planetas, signos, casas, aspectos, ángulos, grados, orbes ni retrogradación dentro de answer.
+- Nunca uses raya larga; usa solo coma, dos puntos, punto o guion corto (-).
+- No des coaching, tareas ni consejos imperativos; describe tendencias y condiciones confirmadas por la carta.
+- No inventes hechos biográficos, fechas garantizadas, diagnósticos ni pensamientos de terceros. Si la pregunta menciona una fecha o plazo, aclara brevemente que la carta natal muestra tendencias y no fechas exactas, y responde a fondo sobre el tema de la pregunta.`
+    : language === 'ru'
     ? `## КОНТРАКТ ФУНКЦИИ: ВОПРОС ПО НАТАЛЬНОЙ КАРТЕ
 
 Отвечай по-русски и обращайся к человеку на «ты».
@@ -892,6 +914,7 @@ async function requestStructuredNatalQuestionAnswer(input: {
 export async function generateNatalQuestionAnswer(input: {
   chartId: number;
   profile: UserProfile;
+  language?: NatalReadingLanguage;
   chartData: NatalChartData | NatalChartDataV2;
   history: readonly NatalQuestionStoredMessage[];
   question: string;
@@ -899,7 +922,7 @@ export async function generateNatalQuestionAnswer(input: {
   requestAnswer?: NatalQuestionAnswerRequester;
   reviewAnswer?: NatalQuestionSemanticReviewer;
 }): Promise<NatalQuestionAnswer> {
-  const language: NatalReadingLanguage = input.profile.language === 'en' ? 'en' : 'ru';
+  const language: NatalReadingLanguage = normalizeRequestLanguage(input.language ?? input.profile.language) ?? 'ru';
   const { interpretation, context } = buildNatalQuestionPromptContext(input);
   const byId = new Map(interpretation.meanings.map((meaning) => [meaning.id, meaning]));
   const allowedMeaningIds = new Set(byId.keys());

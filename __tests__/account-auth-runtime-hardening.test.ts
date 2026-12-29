@@ -42,7 +42,7 @@ const ENV_KEYS = [
   'NEXT_PUBLIC_MOBILE_BUILD',
   'NEXT_PUBLIC_API_URL',
   'GOOGLE_AUTH_WEB_CLIENT_ID',
-  'GOOGLE_AUTH_CLIENT_ID',
+  'GOOGLE_PLAY_NATIVE_AUTH_ENABLED',
   'YANDEX_AUTH_CLIENT_ID',
   'VK_AUTH_CLIENT_ID',
   'YANDEX_ANDROID_CLIENT_ID',
@@ -459,8 +459,8 @@ describe('account authentication runtime hardening', () => {
   });
 
   it('masks Google for RuStore while preserving the future Google Play provider', () => {
-    process.env.GOOGLE_AUTH_WEB_CLIENT_ID = '';
-    process.env.GOOGLE_AUTH_CLIENT_ID = 'google-client';
+    process.env.GOOGLE_AUTH_WEB_CLIENT_ID = 'nebo-google-play-test.apps.googleusercontent.com';
+    process.env.GOOGLE_PLAY_NATIVE_AUTH_ENABLED = '1';
     process.env.YANDEX_AUTH_CLIENT_ID = 'yandex-browser-client';
     process.env.VK_AUTH_CLIENT_ID = 'vk-browser-client';
     process.env.YANDEX_ANDROID_CLIENT_ID = 'yandex-android-client';

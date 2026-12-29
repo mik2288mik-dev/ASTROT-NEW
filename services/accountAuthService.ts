@@ -73,7 +73,7 @@ type NativeProviderStart = {
   };
 };
 
-let providerRequest: Promise<UserProfile> | null = null;
+let providerRequest: { provider: Provider; purpose: AuthPurpose; promise: Promise<UserProfile> } | null = null;
 const AUTH_CAPABILITIES_TIMEOUT_MS = 8_000;
 const NATIVE_PROVIDER_START_TIMEOUT_MS = 10_000;
 const NATIVE_PROVIDER_COMPLETE_TIMEOUT_MS = 20_000;
@@ -98,7 +98,8 @@ function usesNativeAndroidProviderAuth(): boolean {
   return isNativeAndroidRuntime();
 }
 
-function isGoogleAvailableInCurrentChannel(): boolean {
+export function canUseGooglePlaySignIn(): boolean {
+  if (process.env.NEXT_PUBLIC_PLAY_GOOGLE_IDENTITY_ENABLED !== '1' || !usesNativeAndroidProviderAuth()) return false;
   try {
     return canUseAccountAuthProvider('google', resolveDistributionChannel());
   } catch {
@@ -108,8 +109,20 @@ function isGoogleAvailableInCurrentChannel(): boolean {
   }
 }
 
+export type PlayRegionMode = 'international' | 'ru';
+
+export async function getInstalledPlayRegionMode(): Promise<PlayRegionMode> {
+  const googleBuildConfig = await getInstalledGoogleIdentityConfig();
+  return googleBuildConfig?.webClientId ? 'international' : 'ru';
+}
+
+async function getInstalledGoogleIdentityConfig(): Promise<{ webClientId?: string } | null> {
+  if (!canUseGooglePlaySignIn()) return null;
+  return Promise.resolve().then(() => nativeIdentityAuth.getGoogleSignInConfiguration()).catch(() => null);
+}
+
 function canUseProviderInCurrentChannel(provider: Provider): boolean {
-  return provider !== 'google' || isGoogleAvailableInCurrentChannel();
+  return provider !== 'google' || canUseGooglePlaySignIn();
 }
 
 /**
@@ -123,7 +136,7 @@ export function getLocalAccountAuthCapabilities(): AccountAuthCapabilities | nul
   return {
     vk: true,
     yandex: true,
-    google: isGoogleAvailableInCurrentChannel(),
+    google: false,
     email: false,
     emailPassword: false,
     emailDelivery: false,
@@ -360,8 +373,10 @@ export async function getAccountAuthCapabilities(): Promise<AccountAuthCapabilit
   });
   try {
     channel = resolveDistributionChannel();
+    const googleBuildConfig = await getInstalledGoogleIdentityConfig();
+    const featureQuery = googleBuildConfig?.webClientId ? '&nativeGoogle=available' : '';
     const response = await apiFetch(
-      `/api/auth/capabilities?runtime=${runtime}&channel=${channel}`,
+      `/api/auth/capabilities?runtime=${runtime}&channel=${channel}${featureQuery}`,
       { headers: diagnosticTraceHeaders(traceId) },
       AUTH_CAPABILITIES_TIMEOUT_MS,
     );
@@ -369,14 +384,16 @@ export async function getAccountAuthCapabilities(): Promise<AccountAuthCapabilit
     const payload = await response.json().catch(() => ({}));
     const emailDelivery = payload?.emailDelivery === true || payload?.email === true;
     const emailPassword = payload?.emailPassword === true;
+    // Play delivers :google_identity only outside Russia (install-time split).
+    // International Play users see Google + Email only (no VK/Yandex).
+    // RU Play users (split absent) and RuStore see VK + Yandex + Email (no Google).
+    const isPlayInternational = canUseGooglePlaySignIn() && !!googleBuildConfig?.webClientId;
     const capabilities = {
-      // Native provider buttons describe SDKs compiled into this APK. They must
-      // remain visible even when discovery is stale; provider/start is the
-      // authoritative server-side readiness check after the user taps one.
-      vk: localCapabilities ? localCapabilities.vk : payload?.vk === true,
-      yandex: localCapabilities ? localCapabilities.yandex : payload?.yandex === true,
-      google: canUseAccountAuthProvider('google', channel)
-        && (localCapabilities ? localCapabilities.google && payload?.google === true : payload?.google === true),
+      vk: isPlayInternational ? false : (localCapabilities ? localCapabilities.vk : payload?.vk === true),
+      yandex: isPlayInternational ? false : (localCapabilities ? localCapabilities.yandex : payload?.yandex === true),
+      google: isPlayInternational
+        && payload?.google === true
+        && googleBuildConfig.webClientId === payload?.googleWebClientId,
       email: emailDelivery,
       emailPassword,
       emailDelivery,
@@ -409,6 +426,7 @@ export async function beginExternalAuth(
   provider: Provider,
   purpose: AuthPurpose,
 ): Promise<void> {
+  if (provider === 'google') throw new Error('AUTH_PROVIDER_NOT_AVAILABLE_IN_CHANNEL');
   const response = await apiFetch(`/api/auth/oauth/${provider}/start`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -436,7 +454,10 @@ export async function authenticateWithProvider(
     await beginExternalAuth(provider, purpose);
     return null;
   }
-  if (providerRequest) return providerRequest;
+  if (providerRequest) {
+    if (providerRequest.provider === provider && providerRequest.purpose === purpose) return providerRequest.promise;
+    throw new Error('AUTH_IN_PROGRESS');
+  }
 
   const traceId = createDiagnosticTraceId(`auth-${provider}`);
   const startedAt = Date.now();
@@ -454,7 +475,10 @@ export async function authenticateWithProvider(
     provider,
     operation: purpose,
   });
-  providerRequest = (async () => {
+  const promise = (async () => {
+    if (provider === 'google' && !(await getInstalledGoogleIdentityConfig())?.webClientId) {
+      throw new Error('AUTH_PROVIDER_NOT_AVAILABLE_IN_CHANNEL');
+    }
     const start = await postAuthJson<NativeProviderStart>(
       `/api/auth/provider/${provider}/start`,
       { purpose },
@@ -462,6 +486,7 @@ export async function authenticateWithProvider(
       NATIVE_PROVIDER_START_TIMEOUT_MS,
       diagnostic,
     );
+    if (start.provider !== provider || !start.challengeId) throw new Error('AUTH_RESPONSE_INVALID');
     logAuthDiagnostic('INFO', 'auth_provider', {
       traceId,
       stage: 'challenge_received',
@@ -525,7 +550,8 @@ export async function authenticateWithProvider(
     providerRequest = null;
   });
 
-  return providerRequest;
+  providerRequest = { provider, purpose, promise };
+  return promise;
 }
 
 export async function clearNativeProviderCredentialState(): Promise<void> {

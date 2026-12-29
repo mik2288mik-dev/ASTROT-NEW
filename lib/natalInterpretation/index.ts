@@ -1,4 +1,5 @@
 import type { NatalChartDataV2 } from '../natalChartV2Types';
+import type { RequestLanguage } from '../requestLanguage';
 import { interpretNatalChart } from './interpreter';
 import { buildNatalStoryMeaningIds, buildNatalTopicPlans } from './synthesis';
 import {
@@ -16,7 +17,7 @@ export * from './validation';
 
 export function buildNatalInterpretation(
   chart: NatalChartDataV2,
-  language: 'ru' | 'en' = 'ru',
+  language: RequestLanguage = 'ru',
 ): NatalInterpretation {
   const interpreted = interpretNatalChart(chart, language);
   return assertNatalInterpretationValid({
@@ -27,6 +28,6 @@ export function buildNatalInterpretation(
     rejectedEvidence: interpreted.rejectedEvidence,
     meanings: interpreted.meanings,
     storyMeaningIds: buildNatalStoryMeaningIds(interpreted.meanings),
-    topics: buildNatalTopicPlans(interpreted.meanings),
+    topics: buildNatalTopicPlans(interpreted.meanings, language),
   });
 }

@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "app": {
+    "displayName": "NEBO гороскоп натальная карта",
+    "packageName": "ru.tvoygoroskop.app",
+    "developerId": "6281905324562469775",
+    "consoleAppId": "4975920242651898760",
+    "apiOrigin": "https://api.tvoi-goroskop.ru",
+    "publicOrigin": "https://www.tvoi-goroskop.ru",
+    "developerName": "Индивидуальный предприниматель Кобытев Михаил Сергеевич",
+    "supportEmail": "kopikm@yandex.ru",
+    "publicationDate": "2026-08-31",
+    "privacyUrl": "https://www.tvoi-goroskop.ru/privacy",
+    "termsUrl": "https://www.tvoi-goroskop.ru/terms",
+    "accountDeletionUrl": "https://www.tvoi-goroskop.ru/delete-account"
+  },
+  "release": {
+    "versionName": "1.0.42",
+    "versionCode": 47,
+    "googlePlayBillingEnabled": true
+  }
+}

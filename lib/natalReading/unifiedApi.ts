@@ -20,9 +20,10 @@ import {
   type NatalUnifiedReading,
   type NatalUnifiedReadingTier,
 } from './unifiedReading';
+import { normalizeRequestLanguage, type RequestLanguage } from '../requestLanguage';
 
-function languageOf(ctx: ReadingContext): 'ru' | 'en' {
-  return ctx.profile.language === 'en' ? 'en' : 'ru';
+function languageOf(ctx: ReadingContext): RequestLanguage {
+  return normalizeRequestLanguage(ctx.language ?? ctx.profile.language) ?? 'ru';
 }
 
 function canonicalChart(ctx: ReadingContext): NatalChartDataV2 {

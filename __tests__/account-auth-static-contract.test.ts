@@ -15,7 +15,9 @@ describe('account identity and session contract', () => {
     expect(service).toContain('IDENTITY_ALREADY_LINKED');
     expect(service).toContain('accounts are never auto-merged');
     expect(settings).toContain('Восстановить существующий аккаунт');
-    expect(env).toContain('GOOGLE_AUTH_CLIENT_SECRET=');
+    expect(env).toContain('GOOGLE_AUTH_WEB_CLIENT_ID=');
+    expect(env).toContain('GOOGLE_PLAY_NATIVE_AUTH_ENABLED=0');
+    expect(env).not.toContain('GOOGLE_AUTH_CLIENT_SECRET=');
     expect(env).not.toContain('NEXT_PUBLIC_GOOGLE_AUTH_CLIENT_SECRET');
     expect(env).not.toContain('NEXT_PUBLIC_VK_AUTH_CLIENT_SECRET');
     expect(env).toContain('RESEND_API_KEY=');
@@ -38,7 +40,7 @@ describe('account identity and session contract', () => {
     expect(gate).toContain('emailPassword');
     expect(gate).toContain('emailDelivery');
     expect(settings).toContain('getAccountAuthCapabilities');
-    expect(capabilities).toContain('getAccountAuthCapabilities(runtime, channel)');
+    expect(capabilities).toContain('getAccountAuthCapabilities(runtime, channel,');
     expect(capabilities).toContain("runtime === 'native'");
   });
 

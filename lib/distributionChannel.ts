@@ -42,6 +42,21 @@ export function canUseRuStorePay(
   return channel === 'rustore' && isRuStorePaymentsEnabled(enabledValue);
 }
 
+export function isGooglePlayBillingEnabled(
+  value = process.env.NEXT_PUBLIC_GOOGLE_PLAY_BILLING_ENABLED,
+): boolean {
+  const normalized = String(value ?? '').trim().toLowerCase();
+  if (!normalized) return true;
+  return ['1', 'true', 'yes', 'on'].includes(normalized);
+}
+
+export function canUseGooglePlayBilling(
+  channel = resolveDistributionChannel(),
+  enabledValue = process.env.NEXT_PUBLIC_GOOGLE_PLAY_BILLING_ENABLED,
+): boolean {
+  return channel === 'google_play' && isGooglePlayBillingEnabled(enabledValue);
+}
+
 export function isStoreChannel(channel = resolveDistributionChannel()): boolean {
   return channel === 'rustore' || channel === 'google_play';
 }

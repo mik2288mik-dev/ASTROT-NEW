@@ -11,6 +11,7 @@ import { consumeAuthRateLimit, getAuthClientKey } from '../../../../../lib/auth/
 import { readClientRuntimeMetadata } from '../../../../../lib/clientRuntimeMetadata';
 import {
   completeNativeProviderAuth,
+  assertNativeProviderAuthAllowed,
   NATIVE_AUTH_PROVIDERS,
   sanitizeNativeProviderAuthError,
   type NativeAuthProvider,
@@ -44,6 +45,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   try {
     const provider = providerFromRequest(req);
+    // The channel is only a distribution-policy hint, never a proof of identity.
+    const clientChannel = readClientRuntimeMetadata(req.headers, 'native').distributionChannel;
+    assertNativeProviderAuthAllowed(provider, clientChannel);
     diagnostic.log('server_complete', 'start', { provider, operation: 'login_or_link' });
     await consumeAuthRateLimit({
       scope: 'native_provider_complete_client',
@@ -59,6 +63,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       : null;
     const result = await completeNativeProviderAuth({
       provider,
+      clientChannel,
       challengeId: String(req.body?.challengeId || ''),
       credential: {
         idToken: req.body?.idToken,

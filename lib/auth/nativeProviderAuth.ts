@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { OAuth2Client } from 'google-auth-library';
 import { AdminAuthError } from '../adminAuth';
 import { getPool } from '../db';
-import { canUseAccountAuthProvider, resolveDistributionChannel } from '../distributionChannel';
+import { canUseAccountAuthProvider, type DistributionChannel } from '../distributionChannel';
 import { resolveVerifiedIdentity } from './accountIdentity';
 import { isEmailDeliveryConfigured } from './emailDelivery';
 
@@ -77,9 +77,24 @@ function configuredValue(name: string): string {
   return value;
 }
 
-function requiredClientId(provider: NativeAuthProvider): string {
+export function getGooglePlayNativeAuthClientId(channel?: DistributionChannel): string {
+  if (channel !== 'google_play' || process.env.GOOGLE_PLAY_NATIVE_AUTH_ENABLED !== '1') return '';
+  const clientId = configuredValue('GOOGLE_AUTH_WEB_CLIENT_ID');
+  return /^[\w-]+\.apps\.googleusercontent\.com$/.test(clientId) ? clientId : '';
+}
+
+export function assertNativeProviderAuthAllowed(provider: NativeAuthProvider, channel?: DistributionChannel): void {
+  if (provider === 'google' && (!channel || !canUseAccountAuthProvider(provider, channel))) {
+    throw new AdminAuthError(403, 'AUTH_PROVIDER_UNAVAILABLE', 'This sign-in provider is unavailable');
+  }
+  if (provider === 'google' && !getGooglePlayNativeAuthClientId(channel)) {
+    throw new AdminAuthError(503, 'AUTH_PROVIDER_NOT_CONFIGURED', 'This sign-in provider is not configured');
+  }
+}
+
+function requiredClientId(provider: NativeAuthProvider, channel?: DistributionChannel): string {
   const value = provider === 'google'
-    ? configuredValue('GOOGLE_AUTH_WEB_CLIENT_ID') || configuredValue('GOOGLE_AUTH_CLIENT_ID')
+    ? getGooglePlayNativeAuthClientId(channel)
     : provider === 'yandex'
       ? configuredValue('YANDEX_ANDROID_CLIENT_ID')
       : configuredValue('VK_ANDROID_CLIENT_ID');
@@ -146,7 +161,7 @@ function invalidProviderCredential(): AdminAuthError {
   return new AdminAuthError(401, 'PROVIDER_CREDENTIAL_INVALID', 'The sign-in credential is invalid or expired');
 }
 
-export function getNativeProviderAuthCapabilities(): {
+export function getNativeProviderAuthCapabilities(channel?: DistributionChannel): {
   google: boolean;
   yandex: boolean;
   vk: boolean;
@@ -154,7 +169,7 @@ export function getNativeProviderAuthCapabilities(): {
 } {
   const email = getEmailPasswordAuthCapabilities();
   return {
-    google: !!(configuredValue('GOOGLE_AUTH_WEB_CLIENT_ID') || configuredValue('GOOGLE_AUTH_CLIENT_ID')),
+    google: !!getGooglePlayNativeAuthClientId(channel),
     yandex: !!configuredValue('YANDEX_ANDROID_CLIENT_ID'),
     vk: !!configuredValue('VK_ANDROID_CLIENT_ID'),
     email: email.delivery,
@@ -190,6 +205,7 @@ export function getEmailPasswordAuthCapabilities(): {
 export async function beginNativeProviderAuth(input: {
   provider: NativeAuthProvider;
   purpose: NativeAuthPurpose;
+  clientChannel?: DistributionChannel;
   currentUserId?: string | null;
 }): Promise<{
   challengeId: string;
@@ -200,9 +216,7 @@ export async function beginNativeProviderAuth(input: {
   if (!NATIVE_AUTH_PROVIDERS.includes(input.provider)) {
     throw new AdminAuthError(400, 'AUTH_PROVIDER_INVALID', 'Unsupported sign-in provider');
   }
-  if (!canUseAccountAuthProvider(input.provider, resolveDistributionChannel())) {
-    throw new AdminAuthError(403, 'AUTH_PROVIDER_UNAVAILABLE', 'This sign-in provider is unavailable');
-  }
+  assertNativeProviderAuthAllowed(input.provider, input.clientChannel);
   if (input.purpose !== 'login' && input.purpose !== 'link') {
     throw new AdminAuthError(400, 'AUTH_PURPOSE_INVALID', 'Unsupported sign-in purpose');
   }
@@ -210,7 +224,7 @@ export async function beginNativeProviderAuth(input: {
     throw new AdminAuthError(401, 'AUTH_LINK_SESSION_REQUIRED', 'An active account session is required');
   }
 
-  const clientId = requiredClientId(input.provider);
+  const clientId = requiredClientId(input.provider, input.clientChannel);
   const challengeId = crypto.randomUUID();
   const expiresAt = new Date(Date.now() + CHALLENGE_TTL_MS).toISOString();
   let stateHash: string | null = null;
@@ -220,7 +234,7 @@ export async function beginNativeProviderAuth(input: {
 
   if (input.provider === 'google') {
     const nonce = randomBase64Url();
-    metadata = { nonce };
+    metadata = { nonce, webClientId: clientId };
     config = { webClientId: clientId, nonce };
   } else if (input.provider === 'yandex') {
     config = { clientId };
@@ -349,11 +363,11 @@ async function settleChallenge(challengeId: string, consume: boolean): Promise<v
 async function verifyGoogle(
   credential: NativeProviderCredential,
   challenge: ChallengeRow & { metadata: Record<string, unknown> },
+  clientId: string,
 ): Promise<VerifiedNativeIdentity> {
   const idToken = requiredCredential(credential.idToken, GOOGLE_TOKEN_MAX_LENGTH);
-  const clientId = requiredClientId('google');
   const expectedNonce = String(challenge.metadata.nonce || '');
-  if (!expectedNonce) throw invalidProviderCredential();
+  if (!expectedNonce || challenge.metadata.webClientId !== clientId) throw invalidProviderCredential();
 
   try {
     // google-auth-library verifies the token signature and standard issuer,
@@ -497,15 +511,14 @@ export async function completeNativeProviderAuth(input: {
   provider: NativeAuthProvider;
   challengeId: string;
   credential: NativeProviderCredential;
+  clientChannel?: DistributionChannel;
   currentUserId?: string | null;
   currentSessionId?: string | null;
 }): Promise<{ userId: string; linked: boolean; existing: boolean }> {
   if (!NATIVE_AUTH_PROVIDERS.includes(input.provider)) {
     throw new AdminAuthError(400, 'AUTH_PROVIDER_INVALID', 'Unsupported sign-in provider');
   }
-  if (!canUseAccountAuthProvider(input.provider, resolveDistributionChannel())) {
-    throw new AdminAuthError(403, 'AUTH_PROVIDER_UNAVAILABLE', 'This sign-in provider is unavailable');
-  }
+  assertNativeProviderAuthAllowed(input.provider, input.clientChannel);
   const challenge = await claimChallenge({
     provider: input.provider,
     challengeId: input.challengeId,
@@ -515,7 +528,7 @@ export async function completeNativeProviderAuth(input: {
 
   try {
     const identity = input.provider === 'google'
-      ? await verifyGoogle(input.credential, challenge)
+      ? await verifyGoogle(input.credential, challenge, requiredClientId('google', input.clientChannel))
       : input.provider === 'yandex'
         ? await verifyYandex(input.credential)
         : await verifyVk(input.credential, challenge);

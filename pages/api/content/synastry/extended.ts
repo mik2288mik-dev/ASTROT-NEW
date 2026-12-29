@@ -58,6 +58,7 @@ import {
 
 import { createHash } from 'crypto';
 import { unlockPersonReading } from '../../../../lib/oneTimePurchases';
+import { resolveRequestLanguage } from '../../../../lib/requestLanguage';
 
 const SCOPE = 'synastry-extended';
 
@@ -286,8 +287,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 
   const profile = toPublicAppProfile(user, auth) as UserProfile;
-  const userLang = (language || profile.language || 'ru') === 'en' ? 'en' : 'ru';
-  const currentLanguage = userLang === 'en' ? 'en' : 'ru';
+  const currentLanguage = resolveRequestLanguage(req, language ?? req.body?.lang, profile.language);
+  const userLang: 'ru' | 'en' = currentLanguage === 'ru' ? 'ru' : 'en';
   const langRu = currentLanguage === 'ru';
   if (normalizedSubjectSource === 'sign' || normalizedPartnerSource === 'sign') {
     return res.status(400).json({
@@ -632,7 +633,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     partnerName: resolvedPartnerName,
     subjectSign: resolvedSubjectSign,
     partnerSign: resolvedPartnerSign,
-    language: currentLanguage,
+    language: userLang,
   });
   const accessTier = 'premium' as const;
   let resultPayload!: SynastryResult;
@@ -705,7 +706,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
         if (voiceIssues.length) {
           voiceFallback = resultPayload;
           validationReason = `voice:${voiceIssues.join(',')}`;
-          revisionReason = `report-like wording (${voiceIssues.join(', ')}): write confidently in plain spoken Russian, at most one hedge word per answer, no long dash`;
+          const targetLangName = currentLanguage === 'ru' ? 'Russian' : currentLanguage === 'es' ? 'Spanish' : 'English';
+          revisionReason = `report-like wording (${voiceIssues.join(', ')}): write confidently in plain spoken ${targetLangName}, at most one hedge word per answer, no long dash`;
           continue;
         }
         break;
@@ -743,7 +745,11 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       }
     );
     return res.status(503).json({
-      error: currentLanguage === 'ru' ? 'Не удалось подготовить разбор. Попробуй ещё раз.' : 'The reading could not be prepared. Please try again.',
+      error: currentLanguage === 'ru'
+        ? 'Не удалось подготовить разбор. Попробуй ещё раз.'
+        : currentLanguage === 'es'
+          ? 'No se pudo preparar la lectura. Inténtalo de nuevo.'
+          : 'The reading could not be prepared. Please try again.',
       code: 'SYNASTRY_READING_UNAVAILABLE',
       retryable: true,
       subjectChartId: primaryChartId,
@@ -794,7 +800,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
           subjectBirthTime: primaryChartRecord?.birth_time || subjectProfile.birthTime,
           counterpartBirthTime: partnerChartRecord.birth_time,
           inputHash: contentCacheKey,
-          language: currentLanguage,
+          language: userLang,
           relationshipType: rel,
           aspects: calculated.aspects.map((aspect) => ({
             from: aspect.aKey,

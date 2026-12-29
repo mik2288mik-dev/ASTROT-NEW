@@ -35,8 +35,24 @@ import { addFriend, friendErrorText, inviteLink, loadFriends, loadMessages, post
 import { getAmbientState, pauseAmbient, playSoundscape, resumeAmbient, setAmbientTimer, stopAmbient, subscribeAmbient } from '../../services/ambientPlayer';
 import { tracksOfGroup, type SoundGroup } from '../../lib/soundscapes/library';
 import { getCompatScore, sunSignFromDate } from '../../lib/synastry/compatScore';
-import { buyOneTimeProduct, canBuyOneTimeProducts, redeemPlusCode, refreshPurchases, resumePendingPurchases, spendSpreadCredit } from '../../services/oneTimePurchaseService';
-import { openRuStoreSubscriptionManagement, restoreRuStorePurchases } from '../../services/rustorePayService';
+import { buyOneTimeProduct, canBuyOneTimeProducts, redeemPlusCode, refreshPurchases, resumePendingPurchases, setCachedPurchasesSnapshot, spendSpreadCredit } from '../../services/oneTimePurchaseService';
+import { openRuStoreSubscriptionManagement, requestRuStorePayment, restoreRuStorePurchases } from '../../services/rustorePayService';
+import {
+  buyGooglePlayOneTimeProduct,
+  loadGooglePlayOneTimeProducts,
+  loadGooglePlaySubscriptionProducts,
+  openGooglePlaySubscriptionManagement,
+  requestGooglePlayPayment,
+  restoreGooglePlayPurchases,
+} from '../../services/googlePlayBillingService';
+import {
+  canUseYooKassaPayment,
+  createYooKassaCheckout,
+  pollYooKassaPaymentStatus,
+  readPendingYooKassaPayment,
+} from '../../services/yookassaPaymentService';
+import { resolveDistributionChannel } from '../../lib/distributionChannel';
+import { GOOGLE_PLAY_ONE_TIME_PRODUCTS, GOOGLE_PLAY_SUBSCRIPTION_PLANS } from '../../lib/googlePlayCatalog';
 import { requestStoreReviewNow } from '../../services/rustoreReview';
 import { useAndroidUpdateGate } from '../../services/useAndroidUpdateGate';
 import { useAppTelemetry, useTelemetrySection } from '../../services/useAppTelemetry';
@@ -49,7 +65,6 @@ import { buildCalculationProof } from '../../lib/natalCalculationProof';
 import { hasEsoAccess } from '../../lib/oneTimeProducts';
 import { askNatalQuestion, loadNatalQuestionSnapshot } from '../../services/natalQuestionService';
 import type { NatalQuestionSnapshot } from '../../lib/natalReading/natalQuestion';
-import { requestRuStorePayment } from '../../services/rustorePayService';
 import {
   offerNativeNotificationsOnce,
   openNativeNotificationSettings,
@@ -67,9 +82,10 @@ import {
 } from '../../services/nativeNotifications';
 import { explainMapSelection } from '../NatalReading/mapExplanation';
 import { SIGN_NOMINATIVE_RU } from '../../lib/natalMoments';
-import { attachTranslatorRoot, initUiLanguage, setUiLanguage } from '../../lib/i18n';
+import { attachTranslatorRoot, getUiLanguage, initUiLanguage, setUiLanguage, subscribeUiLanguage, t as trI18n } from '../../lib/i18n';
 import { getAuthSessionMode, hasTelegramMiniAppContext, requiresExplicitAuthentication, resetAuthSessionMode, setAuthSessionMode } from '../../services/authSessionIntent';
-import { authenticateWithProvider, clearNativeProviderCredentialState, completePasswordReset, loginWithEmailPassword, registerEmailPassword, requestPasswordReset, verifyEmailPasswordRegistration } from '../../services/accountAuthService';
+import { authenticateWithProvider, canUseGooglePlaySignIn, getAccountAuthCapabilities, getInstalledPlayRegionMode, clearNativeProviderCredentialState, completePasswordReset, loginWithEmailPassword, registerEmailPassword, requestPasswordReset, verifyEmailPasswordRegistration } from '../../services/accountAuthService';
+import type { NativeIdentityProvider } from '../../services/nativeIdentityAuthBridge';
 import { completeEntry, readableEntryError, searchBirthCities, type BirthCity } from '../../services/canvasAccess';
 import { meetsMinimumPasswordLength } from '../../lib/auth/passwordPolicy';
 import { STORE_RELEASE_CONFIG } from '../../lib/storeReleaseConfig';
@@ -92,6 +108,11 @@ type CanvasInstance = {
     coach?: number;
     navHub?: string | null;
     period?: string;
+    googleSignInAvailable?: boolean;
+    googleSignInBusy?: boolean;
+    playInternationalAuth?: boolean;
+    storeChannel?: string;
+    storePrices?: Record<string, string>;
   };
   setState: (patch: Record<string, unknown>) => void;
   lastVals?: { bar?: { back?: boolean }; back?: () => void; pop?: { close?: () => void } };
@@ -112,13 +133,17 @@ class CanvasErrorBoundary extends React.Component<{ children: React.ReactNode },
   }
   render() {
     if (!this.state.error) return this.props.children;
+    const lang = getUiLanguage();
+    const title = lang === 'en' ? 'Could not open this screen' : lang === 'es' ? 'No se pudo abrir esta pantalla' : 'Не удалось открыть экран';
+    const desc = lang === 'en' ? 'Try reloading - your data and purchases are safe.' : lang === 'es' ? 'Intenta recargar - tus datos y compras están a salvo.' : 'Попробуй обновить - твои данные и покупки в безопасности.';
+    const btnLabel = lang === 'en' ? 'Reload' : lang === 'es' ? 'Recargar' : 'Обновить';
     return (
-      <div style={{ width: '390px', minHeight: '100vh', padding: '48px 24px', background: '#FFFFFF', color: '#0B0D12', fontFamily: 'Onest, sans-serif', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '14px' }}>
-        <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 800 }}>Не удалось открыть экран</h2>
-        <p style={{ margin: 0, fontSize: '14px', color: '#5C6170', lineHeight: 1.45 }}>Попробуй обновить - твои данные и покупки в безопасности.</p>
+      <div style={{ width: '100%', minHeight: '100vh', padding: '48px 24px', background: '#FFFFFF', color: '#0B0D12', fontFamily: 'Onest, sans-serif', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '14px' }}>
+        <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 800 }}>{title}</h2>
+        <p style={{ margin: 0, fontSize: '14px', color: '#5C6170', lineHeight: 1.45 }}>{desc}</p>
         <p style={{ margin: 0, fontSize: '12px', color: '#9AA0AE', wordBreak: 'break-word' }}>{this.state.error}</p>
         <button type="button" onClick={() => window.location.reload()} style={{ height: '48px', border: 0, borderRadius: '16px', background: '#0B0D12', color: '#FFFFFF', fontSize: '15px', fontWeight: 700, cursor: 'pointer' }}>
-          Обновить
+          {btnLabel}
         </button>
       </div>
     );
@@ -132,8 +157,10 @@ const APP_CSS = `
 .nbs,.nb-astro-log,.nebo-chat-log{contain:layout style;}
 .h28-post{content-visibility:auto;contain-intrinsic-size:auto 380px;}
 .nb-astro-foot{transform:translateZ(0);}
-.nbs[data-screen="profile"] ~ [data-social-bar] .nebo-top-title{left:50%;right:auto;transform:translateX(-50%);top:calc(var(--nb-top-safe) + 6px);min-height:40px;padding:0 18px;white-space:nowrap;line-height:1;border:1px solid rgba(255,255,255,.92);border-radius:999px;background:rgba(255,255,255,.82);box-shadow:0 4px 16px rgba(15,20,42,.12),inset 0 1px 0 rgba(255,255,255,.95);backdrop-filter:blur(16px) saturate(155%);-webkit-backdrop-filter:blur(16px) saturate(155%);}
-.nbs[data-screen="profile"][data-dark="true"] ~ [data-social-bar] .nebo-top-title{background:rgba(34,36,46,.86);border-color:rgba(255,255,255,.18);box-shadow:0 5px 16px rgba(0,0,0,.32);}
+.nbs[data-screen="profile"] ~ [data-social-bar] .nebo-top-title{left:50%!important;right:auto!important;transform:translateX(-50%)!important;top:calc(var(--nb-top-safe) + 6px)!important;min-height:40px;padding:0 20px;white-space:nowrap;line-height:1;pointer-events:none;border:1px solid rgba(255,255,255,.92);border-radius:999px;background:rgba(255,255,255,.88);box-shadow:0 4px 16px rgba(15,20,42,.12),inset 0 1px 0 rgba(255,255,255,.95);backdrop-filter:blur(16px) saturate(155%);-webkit-backdrop-filter:blur(16px) saturate(155%);}
+.nbs[data-screen="profile"][data-dark="true"] ~ [data-social-bar] .nebo-top-title{background:rgba(34,36,46,.88);border-color:rgba(255,255,255,.18);box-shadow:0 5px 16px rgba(0,0,0,.32);}
+.nbs[data-screen="moon"] ~ [data-social-bar],.nbs[data-screen="gardenBook"] ~ [data-social-bar]{background:linear-gradient(180deg,rgba(255,255,255,.99) 0%,rgba(255,255,255,.94) 78%,rgba(255,255,255,0) 100%)!important;backdrop-filter:blur(10px)!important;-webkit-backdrop-filter:blur(10px)!important;}
+.nbs[data-screen="moon"][data-dark="true"] ~ [data-social-bar],.nbs[data-screen="gardenBook"][data-dark="true"] ~ [data-social-bar]{background:linear-gradient(180deg,rgba(10,11,16,.99) 0%,rgba(10,11,16,.94) 78%,rgba(10,11,16,0) 100%)!important;backdrop-filter:blur(10px)!important;-webkit-backdrop-filter:blur(10px)!important;}
 /* Astrologer NEBO chat: WhatsApp-style full-height thread with bottom-pinned composer. */
 .nbs[data-screen="askAnswer"]{overflow:hidden!important;}
 .nbs[data-screen="askAnswer"]>.nebo-app-view{height:100%;padding-bottom:0!important;display:flex;flex-direction:column;box-sizing:border-box;}
@@ -156,22 +183,24 @@ const APP_CSS = `
 /* The draw and the result have different layout constraints. Keep scrolling off the 3D card. */
 .nb-day-card[data-layout="fan"] .nb-day-card-stage{position:absolute!important;left:50%;top:50%;height:330px!important;margin:0!important;transform:translate(-50%,-50%);}
 .nb-day-card[data-layout="fan"] .v2-fair-bottom{bottom:max(16px,var(--nb-bot-safe,18px));}
-.nb-day-card[data-layout="face"]{--nb-day-card-face-h:clamp(128px,calc(var(--nb-h,844px)*.37),315px);}
-.nb-day-card[data-layout="face"] .nb-day-card-stage{height:calc(var(--nb-day-card-face-h) + 22px)!important;}
-.nb-day-card[data-layout="face"] .nb-day-card-face{height:var(--nb-day-card-face-h)!important;width:calc(var(--nb-day-card-face-h)*.6667)!important;margin-left:calc(var(--nb-day-card-face-h)*-.33335)!important;}
-.nb-day-card-details{flex:1 1 0;min-height:0;}
-.nb-day-card-reading{flex:1 1 auto;min-height:0;width:100%;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;}
-.nb-day-card-reading p+p{margin-top:8px!important;}
+.nb-day-card[data-layout="face"]{--nb-day-card-face-h:clamp(146px,calc(var(--nb-h,844px)*.265),226px);}
+.nb-day-card[data-layout="face"] .nb-day-card-stage{height:calc(var(--nb-day-card-face-h) + 12px)!important;margin-top:6px!important;}
+.nb-day-card[data-layout="face"] .nb-day-card-face{top:6px!important;height:var(--nb-day-card-face-h)!important;width:calc(var(--nb-day-card-face-h)*.6667)!important;margin-left:calc(var(--nb-day-card-face-h)*-.33335)!important;}
+.nb-day-card-details{flex:1 1 0;min-height:0;padding:0 4px!important;}
+.nb-day-card-reading{flex:1 1 auto;min-height:0;width:100%;max-width:376px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:none;}
+.nb-day-card-reading::-webkit-scrollbar{display:none;}
+.nb-day-card-reading-inner{margin:0;width:100%;display:flex;flex-direction:column;align-items:center;gap:7px;padding:4px 0 6px;text-align:center;}
+.nb-day-card-reading p+p{margin-top:0!important;}
 .nb-day-card-reading:focus-visible{outline:2px solid rgba(255,244,214,.9);outline-offset:-2px;border-radius:8px;}
 .nb-day-card-details>.nb-day-card-actions,.nb-day-card-details>.v2-fair-trigger{flex:none;}
-.nb-day-card-details>.nb-day-card-actions{padding-top:4px!important;}
+.nb-day-card-details>.nb-day-card-actions{padding-top:6px!important;margin-top:4px!important;}
 .nb-day-rune[data-layout="fan"] .nb-day-rune-fan{position:absolute!important;left:50%;top:50%;margin:0!important;transform:translate(-50%,-50%);}
 .nb-day-rune[data-layout="fan"] .v2-fair-bottom{bottom:max(16px,var(--nb-bot-safe,18px));}
-.nb-day-rune-scroll{flex:1 1 0;min-height:0;width:100%;max-width:356px;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;display:flex;flex-direction:column;scrollbar-width:none;}
+.nb-day-rune-scroll{flex:1 1 0;min-height:0;width:100%;max-width:376px;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;display:flex;flex-direction:column;justify-content:flex-start;scrollbar-width:none;}
 .nb-day-rune-scroll::-webkit-scrollbar{display:none;}
-.nb-day-rune-center{margin:auto 0;width:100%;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:14px;padding:12px 12px 16px;text-align:center;}
-.nb-day-rune-stone{flex:none;width:clamp(118px,calc(var(--nb-h,844px)*.155),138px);height:clamp(142px,calc(var(--nb-h,844px)*.19),168px);}
-.nb-day-rune-foot{flex:none;width:100%;max-width:344px;display:flex;flex-direction:column;align-items:center;gap:8px;padding-top:8px;}
+.nb-day-rune-center{margin:0;width:100%;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 4px 8px;text-align:center;}
+.nb-day-rune-stone{flex:none;width:clamp(108px,calc(var(--nb-h,844px)*.145),130px);height:clamp(128px,calc(var(--nb-h,844px)*.17),152px);}
+.nb-day-rune-foot{flex:none;width:100%;max-width:344px;display:flex;flex-direction:column;align-items:center;gap:8px;padding-top:6px;}
 .nbs:has(.ast-year-target){--year-edge:linear-gradient(to bottom,transparent calc(var(--nb-top-safe) + 45px),#000 calc(var(--nb-top-safe) + 56px));-webkit-mask-image:var(--year-edge);mask-image:var(--year-edge);}
 .nbs .ast-year-target,.nbs .year-locked{scroll-margin-top:calc(var(--nb-top-safe) + 56px);}
 .h28-post,.h28-card,.ast-card,.n29-card,.g-card,.v2-tg-date-pill,.v2-live-rest-chips span,.nebo-feature,.n31-periods,.v2-plus-plan{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}
@@ -241,15 +270,48 @@ function syncHostTheme(element: HTMLElement | null, theme?: string | null): void
   }
 }
 
-/** The design is drawn at 390px: every phone gets it scaled to its width, the height follows the screen. */
+/** The design is drawn at 390px: every phone fills 100% edge-to-edge with zero side gutters; wide screens stay centered. */
 function fitToScreen(mount: HTMLElement): void {
-  const scale = Math.min(window.innerWidth / DESIGN_WIDTH, MAX_SCALE);
+  const vw = Math.max(320, document.documentElement.clientWidth || window.innerWidth || DESIGN_WIDTH);
+  const vh = Math.max(480, document.documentElement.clientHeight || window.innerHeight || 844);
+  const isPhone = vw < 600;
+  const scale = isPhone ? (vw / DESIGN_WIDTH) : Math.min(vw / DESIGN_WIDTH, MAX_SCALE);
+  // Over-cover by +1px on phones so Chromium subpixel zoom rounding never exposes white side bars on dark screens.
+  const rootW = isPhone ? `${Math.ceil(vw / scale) + 1}px` : `${DESIGN_WIDTH}px`;
+  const rootH = `${Math.ceil(vh / scale) + 1}px`;
   mount.style.setProperty('zoom', String(scale));
-  mount.style.setProperty('--nb-h', `${window.innerHeight / scale}px`);
+  mount.style.setProperty('width', rootW);
+  mount.style.setProperty('min-width', rootW);
+  mount.style.setProperty('height', rootH);
+  mount.style.setProperty('--nb-w', rootW);
+  mount.style.setProperty('--nb-h', rootH);
 }
 
-const PLAN_BY_LABEL: ReadonlyArray<[RegExp, PremiumPlanId]> = [[/1\s*₽/, 'premium_month'], [/месяц/, 'premium_month'], [/3 месяца/, 'premium_quarter'], [/год/, 'premium_year']];
-const GIFT_BY_LABEL: ReadonlyArray<[RegExp, OneTimeProductId]> = [[/3 месяца/, 'gift_plus_3m'], [/год/, 'gift_plus_12m'], [/месяц/, 'gift_plus_1m']];
+const PLAN_BY_LABEL: ReadonlyArray<[RegExp, PremiumPlanId]> = [
+  [/1\s*₽|0\.99|intro|oferta/i, 'premium_month'],
+  [/месяц|1\s*month|1\s*mes/i, 'premium_month'],
+  [/3\s*месяц|3\s*month|3\s*mes/i, 'premium_quarter'],
+  [/год|year|año/i, 'premium_year'],
+];
+const GIFT_BY_LABEL: ReadonlyArray<[RegExp, OneTimeProductId]> = [
+  [/3\s*месяц|3\s*month|3\s*mes/i, 'gift_plus_3m'],
+  [/год|12\s*месяц|year|año/i, 'gift_plus_12m'],
+  [/месяц|month|mes/i, 'gift_plus_1m'],
+];
+
+function buildGooglePlayFallbackPriceMap(): Record<string, string> {
+  const prices: Record<string, string> = {};
+  for (const entry of Object.values(GOOGLE_PLAY_SUBSCRIPTION_PLANS)) {
+    prices[entry.sku] = `$${entry.fallbackPriceUsd.toFixed(2)}`;
+    if (entry.supportsIntroOffer) {
+      prices[`${entry.sku}:intro`] = '$0.99';
+    }
+  }
+  for (const entry of Object.values(GOOGLE_PLAY_ONE_TIME_PRODUCTS)) {
+    prices[entry.sku] = `$${entry.fallbackPriceUsd.toFixed(2)}`;
+  }
+  return prices;
+}
 const ONE_TIME_BY_KIND: Record<string, OneTimeProductId> = {
   spread: 'spread_3', spread3: 'spread_3', runes: 'spread_3', numbers: 'eso_month', esoteric60: 'eso_month', tips: 'tips_199', tips1: 'tips_199', tips3: 'tips_597', tips5: 'tips_995',
   buyNatal: 'natal_full', season: 'season_ahead', season3: 'season_ahead', year: 'year_ahead', packs: 'questions_3', packs10: 'questions_10', astro7: 'astro_unlimited_7d', astro30: 'astro_unlimited_30d', buyPair: 'person_reading', buyPerson: 'person_reading', poster: 'poster_sky',
@@ -278,7 +340,7 @@ async function loadAccount(): Promise<LoadedAccount | null> {
     const chart = profile.isSetup
       ? readLocalNatalChartCache(profile)?.chartData ?? await getChartData().catch(() => null)
       : null;
-    return { profile, chart, real: buildCanvasRealData(profile, chart) };
+    return { profile, chart, real: buildCanvasRealData(profile, chart, getUiLanguage()) };
   } catch (error) {
     const status = (error as { status?: number }).status;
     accountLoadBroken = !(typeof status === 'number' && status >= 400 && status < 500);
@@ -290,7 +352,7 @@ async function loadAccount(): Promise<LoadedAccount | null> {
 async function loadReading({ profile, chart }: LoadedAccount): Promise<NatalUnifiedReading | null> {
   if (!chart || !profile.id) return null;
   try {
-    return await ensureNatalUnifiedReading({ userId: String(profile.id), chartData: chart, language: 'ru', tier: profile.isPremium ? 'premium' : 'free' });
+    return await ensureNatalUnifiedReading({ userId: String(profile.id), chartData: chart, language: getUiLanguage(), tier: profile.isPremium ? 'premium' : 'free' });
   } catch {
     return null;
   }
@@ -470,13 +532,14 @@ export default function CanvasApp() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
+    initUiLanguage();
     let cancelled = false;
     const params = new URLSearchParams(window.location.search);
     if (params.get('feed') === '1' || params.get('feedPreview') === '1') {
       setFeedOpen(true);
     }
     setFeedLoading(true);
-    void loadNeboFeed()
+    void loadNeboFeed(14, getUiLanguage())
       .then((posts) => {
         if (cancelled) return;
         setFeedPosts(posts);
@@ -493,6 +556,7 @@ export default function CanvasApp() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
+    initUiLanguage();
     let cancelled = false;
     const params = new URLSearchParams(window.location.search);
     if (params.get('promoPreview') === '1') {
@@ -524,10 +588,15 @@ export default function CanvasApp() {
     shadow.innerHTML = '';
     syncHostTheme(element, readPref('theme'));
     const style = document.createElement('style');
-    style.textContent = `:host{all:initial;display:flex;justify-content:center;position:fixed;inset:0;overflow:hidden;overscroll-behavior:none;background:#FFFFFF;font-family:Onest,'Segoe UI',sans-serif;}:host([data-theme="dark"]){background:#0A0B10;}@media(min-width:560px){:host{background:#0B0E1A;}}\n${CANVAS_CSS}\n${APP_CSS}`;
+    style.textContent = `:host{all:initial;display:flex;justify-content:center;position:fixed;inset:0;overflow:hidden;overscroll-behavior:none;background:#FFFFFF;font-family:Onest,'Segoe UI',sans-serif;}:host([data-theme="dark"]){background:#0A0B10;}@media(max-width:599px){:host{display:block!important;}}@media(min-width:600px){:host{background:#0B0E1A;}}\n${CANVAS_CSS}\n${APP_CSS}`;
     shadow.appendChild(style);
     initUiLanguage();
     attachTranslatorRoot(shadow);
+    const unsubUiLang = subscribeUiLanguage(() => {
+      if (cancelled) return;
+      const app = instanceRef.current as (CanvasInstance & { forceUpdate?: () => void }) | null;
+      app?.forceUpdate?.();
+    });
     const mount = document.createElement('div');
     mountRef.current = mount;
     mount.style.background = 'inherit';
@@ -558,6 +627,8 @@ export default function CanvasApp() {
     fitToScreen(mount);
     const onResize = () => fitToScreen(mount);
     window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    window.visualViewport?.addEventListener('resize', onResize);
 
     const params = new URLSearchParams(window.location.search);
     // Preview URLs and dev runs must never produce live observations.
@@ -573,10 +644,24 @@ export default function CanvasApp() {
     updateTrace(null,{screen:'splash'});
     // The canvas splash holds the screen while the account loads.
     root = createRoot(mount);
-    root.render(<CanvasRoot key="loading" start="splash" hold />);
+    root.render(
+      <CanvasRoot
+        key="loading"
+        start="splash"
+        hold
+        theme={readPref('theme')}
+        lang={readPref('lang') ?? getUiLanguage()}
+      />,
+    );
     const instance = instanceRef;
     let handlePendingTap: (() => void) | undefined;
     let currentProfile: UserProfile | null = null;
+    let googleSignInAvailable = false;
+    let playInternationalAuth = false;
+    const storeChannel = resolveDistributionChannel();
+    let storePrices: Record<string, string> = storeChannel === 'google_play' ? buildGooglePlayFallbackPriceMap() : {};
+    let playPricesLoaded = false;
+    let capabilityRequest = 0;
     const storage = (kind: 'sessionStorage' | 'localStorage') => {
       try { return window[kind]; } catch { return undefined; }
     };
@@ -618,10 +703,64 @@ export default function CanvasApp() {
     const attachCanvas = (app: CanvasInstance | null) => {
       instance.current = app;
       if (app) {
+        app.setState({
+          storeChannel,
+          ...(playInternationalAuth ? { storePrices } : {}),
+          ...(googleSignInAvailable || playInternationalAuth ? { googleSignInAvailable, playInternationalAuth } : {}),
+        });
         handlePendingTap?.();
         showWelcomeOnHome(app);
       }
     };
+    const refreshGooglePlayPrices = () => {
+      if (storeChannel !== 'google_play' || !playInternationalAuth || playPricesLoaded) return;
+      playPricesLoaded = true;
+      void Promise.all([
+        loadGooglePlaySubscriptionProducts().catch(() => ({})),
+        loadGooglePlayOneTimeProducts().catch(() => ({})),
+      ]).then(([subsMap, inappsMap]) => {
+        if (cancelled) return;
+        const next: Record<string, string> = { ...storePrices };
+        for (const item of Object.values(subsMap)) {
+          if (!item?.productId) continue;
+          if (item.formattedPrice) next[item.productId] = item.formattedPrice;
+          const offers = item.offers || [];
+          const introOffer = offers.find((o) => o.offerId && o.pricingPhases?.length >= 2);
+          if (introOffer?.pricingPhases?.[0]?.formattedPrice) {
+            next[`${item.productId}:intro`] = introOffer.pricingPhases[0].formattedPrice;
+            const recurring = introOffer.pricingPhases[introOffer.pricingPhases.length - 1]?.formattedPrice;
+            if (recurring) next[item.productId] = recurring;
+          } else if (offers[0]?.pricingPhases?.[0]?.formattedPrice) {
+            next[item.productId] = offers[0].pricingPhases[0].formattedPrice;
+          }
+        }
+        for (const item of Object.values(inappsMap)) {
+          if (item?.productId && item.formattedPrice) next[item.productId] = item.formattedPrice;
+        }
+        storePrices = next;
+        instance.current?.setState({ storePrices });
+      }).catch(() => { playPricesLoaded = false; });
+    };
+    const refreshGoogleSignIn = () => {
+      if (!canUseGooglePlaySignIn()) return;
+      const request = ++capabilityRequest;
+      void getInstalledPlayRegionMode().then((region) => {
+        if (cancelled) return;
+        const intl = region === 'international';
+        if (playInternationalAuth !== intl) {
+          playInternationalAuth = intl;
+          instance.current?.setState({ playInternationalAuth, ...(intl ? { storePrices } : {}) });
+        }
+        if (intl) refreshGooglePlayPrices();
+      }).catch(() => undefined);
+      void getAccountAuthCapabilities().then((items) => items.google).catch(() => false).then((available) => {
+        if (cancelled || request !== capabilityRequest || googleSignInAvailable === available) return;
+        googleSignInAvailable = available;
+        instance.current?.setState({ googleSignInAvailable });
+      });
+    };
+    window.addEventListener('online', refreshGoogleSignIn);
+    refreshGoogleSignIn();
     let renderAccessRef: ((profile: UserProfile | null, startOverride?: 'auth' | 'entry' | 'email', initialToast?: string) => void) | null = null;
     let signingOut = false;
     const performCleanSignOut = async (mode: 'logout' | 'delete') => {
@@ -663,7 +802,7 @@ export default function CanvasApp() {
       renderAccessRef?.(
         null,
         'auth',
-        mode === 'delete' ? 'Аккаунт удалён' : 'Ты вышел из аккаунта',
+        mode === 'delete' ? trI18n('Аккаунт удалён') : trI18n('Ты вышел из аккаунта'),
       );
     };
     const handoff = (flow: string) => {
@@ -678,14 +817,78 @@ export default function CanvasApp() {
       window.location.assign(`/?classic=${flow}`);
     };
     let afterPurchase: ((product: OneTimeProductId) => Promise<void>) | null = null;
-    // Real RuStore checkout. Anything RuStore does not sell yet opens the working Plus screen.
+    // Store checkout router: Google Play (intl) -> Play Billing 9.2.1; Google Play (RU) -> YooKassa; RuStore -> RuStorePay.
     const buy = async (kind: string, label: string) => {
       const app = instance.current;
       const profile = currentProfile;
       if (!app || !profile?.id || profile.isGuest) return;
       const planLabel = kind === 'plus' ? PLAN_BY_LABEL.slice().reverse().find(([pattern]) => pattern.test(label))?.[1] : undefined;
       const product = kind === 'gift' ? GIFT_BY_LABEL.find(([pattern]) => pattern.test(label))?.[1] : ONE_TIME_BY_KIND[kind];
-      if (!canBuyOneTimeProducts() || (!planLabel && !product)) { handoff('pay'); return; }
+      if (!planLabel && !product) { handoff('pay'); return; }
+
+      if (storeChannel === 'google_play') {
+        const region = playInternationalAuth
+          ? 'international'
+          : await getInstalledPlayRegionMode().catch(() => 'ru' as const);
+        if (region === 'international') {
+          if (planLabel) {
+            const result = await requestGooglePlayPayment(profile, planLabel);
+            if (result.status === 'completed') {
+              try { window.localStorage.setItem('nebo_premium_1rub_redeemed_v1', '1'); } catch {}
+              app.setState({ account: 'plus', owned: true, introRedeemed: true });
+              app.paid();
+            } else if (result.status === 'pending') {
+              app.setState({ popup: 'payPending' });
+              window.setTimeout(() => void restoreGooglePlayPurchases(String(profile.id)).catch(() => undefined), 3000);
+            } else if (result.status !== 'cancelled') app.toast('Оплата не прошла. Попробуй ещё раз.');
+            return;
+          }
+          const oracleKind = kind === 'runes' ? 'runes' : kind === 'spread' ? 'tarot' : null;
+          const fromOracleSelection = oracleKind && app.isOracleDrawSelection(oracleKind);
+          const result = await buyGooglePlayOneTimeProduct(String(profile.id), product as OneTimeProductId);
+          if (result.status === 'completed') {
+            setCachedPurchasesSnapshot(result.snapshot, String(profile.id));
+            await afterPurchase?.(product as OneTimeProductId);
+            if (product === 'spread_one' || product === 'spread_3') {
+              if (cancelled || instance.current !== app || String(currentProfile?.id) !== String(profile.id)) return;
+              if (fromOracleSelection && oracleKind && app.isOracleDrawSelection(oracleKind)) app.beginPurchasedOracle(oracleKind);
+              else {
+                app.setState({ popup: null, payStage: 0 });
+                app.toast('Расклады добавлены. Их можно использовать в Таро или рунах.');
+              }
+              return;
+            }
+            if (result.giftCode) app.setState({ giftCode: result.giftCode, popup: 'giftDone', payStage: 0 });
+            else app.paid();
+          } else if (result.status === 'pending') {
+            if (String(product).startsWith('tips_')) app.setState({ popup: 'paid', paidWhat: 'tips', payStage: 0 });
+            else app.setState({ popup: 'payPending', payStage: 0 });
+            window.setTimeout(() => void resumePendingPurchases(String(profile.id)).then(() => afterPurchase?.(product as OneTimeProductId)).catch(() => undefined), 3000);
+          } else if (result.status !== 'cancelled') app.toast('Покупка сейчас недоступна. Попробуй позже.');
+          return;
+        }
+
+        // Google Play RU account -> YooKassa (gated fail-closed by server env GOOGLE_PLAY_RU_YOOKASSA_ENABLED)
+        const ykReady = await canUseYooKassaPayment();
+        if (!ykReady) {
+          app.toast('Оплата временно недоступна. Попробуй позже.');
+          return;
+        }
+        const checkout = await createYooKassaCheckout({
+          kind: planLabel ? 'subscription' : 'one_time',
+          productId: (planLabel ?? product) as string,
+        });
+        if (!checkout.ok) {
+          app.toast('Оплата не прошла. Попробуй ещё раз.');
+          return;
+        }
+        const opened = window.open(checkout.confirmationUrl, '_blank', 'noopener');
+        if (!opened) window.location.assign(checkout.confirmationUrl);
+        app.setState({ popup: 'payPending', payStage: 0 });
+        return;
+      }
+
+      if (!canBuyOneTimeProducts()) { handoff('pay'); return; }
       if (planLabel) {
         const result = await requestRuStorePayment(profile, planLabel, traceEnabled ? (phase) => {
           if (!cancelled && String(currentProfile?.id) === String(profile.id))
@@ -726,13 +929,39 @@ export default function CanvasApp() {
         window.setTimeout(() => void resumePendingPurchases(String(profile.id)).then(() => afterPurchase?.(product as OneTimeProductId)).catch(() => undefined), 3000);
       } else if (result.status !== 'cancelled') app.toast('Покупка сейчас недоступна. Попробуй позже.');
     };
+    const checkPendingYooKassaOnReturn = () => {
+      if (storeChannel !== 'google_play' || playInternationalAuth || document.visibilityState !== 'visible') return;
+      const pending = readPendingYooKassaPayment();
+      const app = instance.current;
+      const profile = currentProfile;
+      if (!pending || !app || !profile?.id) return;
+      void pollYooKassaPaymentStatus(pending.paymentId, { intervalMs: 1_500, timeoutMs: 15_000 }).then(async (res) => {
+        if (cancelled || instance.current !== app || String(currentProfile?.id) !== String(profile.id)) return;
+        if (res.status === 'completed') {
+          if (res.kind === 'subscription') {
+            try { window.localStorage.setItem('nebo_premium_1rub_redeemed_v1', '1'); } catch {}
+            app.setState({ account: 'plus', owned: true, introRedeemed: true, popup: 'paidPlus' });
+          } else {
+            if (res.snapshot) setCachedPurchasesSnapshot(res.snapshot, String(profile.id));
+            await afterPurchase?.(res.productId as OneTimeProductId);
+            if (res.giftCode) app.setState({ giftCode: res.giftCode, popup: 'giftDone', payStage: 0 });
+            else app.paid();
+          }
+        } else if (res.status === 'cancelled') {
+          app.setState({ popup: null, payStage: 0 });
+        }
+      }).catch(() => undefined);
+    };
+    document.addEventListener('visibilitychange', checkPendingYooKassaOnReturn);
     // Notifications: the same native plumbing the old app uses.
-    const notifyCleanup: Array<() => void> = [];
+    const notifyCleanup: Array<() => void> = [
+      () => document.removeEventListener('visibilitychange', checkPendingYooKassaOnReturn),
+    ];
     const startNotifications = (profile: UserProfile, refreshSettings: () => void, openDaily: (route: 'today' | 'day-card', app: CanvasInstance) => void) => {
       if (!nativeNotificationsAvailable()) return;
       const accountId = String(profile.id);
       void setNativeNotificationContext({
-        accountId, language: profile.language === 'en' ? 'en' : 'ru', isSetup: !!profile.isSetup,
+        accountId, language: getUiLanguage(), isSetup: !!profile.isSetup,
         name: profile.name, birthDate: profile.birthDate, selectedSign: profile.selectedZodiacSign, forecastProfile: profile,
       });
       setNativeNotificationForeground(true);
@@ -811,15 +1040,30 @@ export default function CanvasApp() {
         else window.localStorage.removeItem(BROWSE_NO_CHART_KEY);
       } catch { /* storage is optional */ }
     };
+    const formatMoonSummaryForLang = (day: { phase: number; sign: number }, lang: string) => {
+      const illumPct = Math.round(((1 - Math.cos((day.phase * Math.PI) / 180)) / 2) * 100);
+      const signsEn = ['in Aries', 'in Taurus', 'in Gemini', 'in Cancer', 'in Leo', 'in Virgo', 'in Libra', 'in Scorpio', 'in Sagittarius', 'in Capricorn', 'in Aquarius', 'in Pisces'];
+      const signsEs = ['en Aries', 'en Tauro', 'en Géminis', 'en Cáncer', 'en Leo', 'en Virgo', 'en Libra', 'en Escorpio', 'en Sagitario', 'en Capricornio', 'en Acuario', 'en Piscis'];
+      const phaseEn = (ph: number) => (ph < 8 || ph > 352 ? 'New Moon' : ph < 85 ? 'Waxing Crescent' : ph < 95 ? 'First Quarter' : ph < 172 ? 'Waxing Moon' : ph < 188 ? 'Full Moon' : ph < 265 ? 'Waning Moon' : ph < 275 ? 'Last Quarter' : 'Waning Crescent');
+      const phaseEs = (ph: number) => (ph < 8 || ph > 352 ? 'Luna nueva' : ph < 85 ? 'Creciente cóncava' : ph < 95 ? 'Cuarto creciente' : ph < 172 ? 'Luna creciente' : ph < 188 ? 'Luna llena' : ph < 265 ? 'Luna menguante' : ph < 275 ? 'Cuarto menguante' : 'Menguante cóncava');
+      if (lang === 'en') {
+        const signLine = `Moon ${signsEn[day.sign] ?? ''}`.trim();
+        return { moonPhase: phaseEn(day.phase), moonSign: signLine, moonIllum: `${illumPct}% lit`, condition: signLine };
+      }
+      if (lang === 'es') {
+        const signLine = `Luna ${signsEs[day.sign] ?? ''}`.trim();
+        return { moonPhase: phaseEs(day.phase), moonSign: signLine, moonIllum: `${illumPct}% iluminada`, condition: signLine };
+      }
+      const signLine = `Луна ${SIGNS_IN[day.sign]}`;
+      return { moonPhase: phaseName(day.phase), moonSign: signLine, moonIllum: `Освещена на ${illumPct}%`, condition: signLine };
+    };
     const buildLiveMoonDays = (engine: typeof import('astronomy-engine')) => {
       const mskNow = new Date(Date.now() + 3 * 3600000);
       const y = mskNow.getUTCFullYear();
       const m = mskNow.getUTCMonth();
       const firstOfMonth = new Date(Date.UTC(y, m, 1));
-      const span =
-        new Date(Date.UTC(y, m + 1, 0)).getUTCDate() +
-        new Date(Date.UTC(y, m + 2, 0)).getUTCDate() +
-        new Date(Date.UTC(y, m + 3, 0)).getUTCDate();
+      const endOfYearWindow = new Date(Date.UTC(y, m + 12, 1));
+      const span = Math.round((endOfYearWindow.getTime() - firstOfMonth.getTime()) / 86400000);
       const rows = buildLunarDays(engine, firstOfMonth, span);
       const moonDays = rows.map((item) => [
         item.day, item.month, item.sign, item.phase, Math.round(((1 - Math.cos((item.phase * Math.PI) / 180)) / 2) * 100),
@@ -827,13 +1071,8 @@ export default function CanvasApp() {
         Math.floor((item.phase / 360) * 29.53) + 1, -1, '', '', item.weekday, item.venusRetrograde ? 1 : 0, Number(item.dayKey.slice(0, 4)),
       ]);
       const todayRow = rows.find((item) => item.day === mskNow.getUTCDate() && item.month === m + 1) ?? rows[0];
-      const moonSummary = todayRow ? {
-        moonPhase: phaseName(todayRow.phase),
-        moonSign: `Луна ${SIGNS_IN[todayRow.sign]}`,
-        moonIllum: `Освещена на ${Math.round(((1 - Math.cos((todayRow.phase * Math.PI) / 180)) / 2) * 100)}%`,
-        condition: `Луна ${SIGNS_IN[todayRow.sign]}`,
-      } : undefined;
-      return { moonDays, moonSummary };
+      const moonSummary = todayRow ? formatMoonSummaryForLang(todayRow, getUiLanguage()) : undefined;
+      return { moonDays, moonSummary, todayRow };
     };
     let renderBrowseNoChart: (profile: UserProfile | null, purchase?: Record<string, unknown> | null) => void = () => undefined;
     let guestProfilePromise: Promise<UserProfile | null> | null = null;
@@ -842,14 +1081,25 @@ export default function CanvasApp() {
       writeBrowseNoChart(false);
       window.location.replace('/');
     };
-    const providerSignIn = (provider: 'yandex' | 'vk', failed: (error: unknown) => void) => {
+    const providerSignIn = (
+      provider: NativeIdentityProvider,
+      failed: (error: unknown) => void,
+      app?: CanvasInstance,
+    ) => {
+      if (provider === 'google') {
+        if (!googleSignInAvailable || app?.state.googleSignInBusy) return;
+        app?.setState({ googleSignInBusy: true });
+      }
       journey.beginSignIn();
       void authenticateWithProvider(provider, 'login')
-        .then(result => { if (result) cameIn(); })
+        .then(result => { if (result && !cancelled) cameIn(); })
         .catch(error => {
           journey.clearSignIn();
           journey.clearPurchase();
-          failed(error);
+          if (!cancelled) failed(error);
+        })
+        .finally(() => {
+          if (provider === 'google' && !cancelled && instance.current === app) app?.setState({ googleSignInBusy: false });
         });
     };
     const renderAccess = (profile: UserProfile | null, startOverride?: 'auth' | 'entry' | 'email', initialToast?: string, cancel?: () => void) => {
@@ -864,8 +1114,8 @@ export default function CanvasApp() {
       };
       const access = {
         cancel: cancel ? () => { cancelPurchaseAuth = null; cancel(); } : undefined,
-        provider: (provider: 'yandex' | 'vk', app: CanvasInstance) => {
-          providerSignIn(provider, error => fail(app, error));
+        provider: (provider: NativeIdentityProvider, app: CanvasInstance) => {
+          providerSignIn(provider, error => fail(app, error), app);
         },
         guest: () => {
           if (cancel) { cancelPurchaseAuth = null; cancel(); return; }
@@ -888,17 +1138,17 @@ export default function CanvasApp() {
           const email = (draft.email ?? '').trim();
           const password = draft.password ?? '';
           const confirm = draft.confirm ?? '';
-          if (mode !== 'reset' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email)) { app.toast('Проверь почту: похоже, в ней ошибка'); return; }
-          if (mode !== 'forgot' && !password) { app.toast('Напиши пароль'); return; }
-          if ((mode === 'register' || mode === 'reset') && !meetsMinimumPasswordLength(password)) { app.toast('Пароль должен быть не короче 8 символов'); return; }
-          if ((mode === 'register' || mode === 'reset') && password !== confirm) { app.toast('Пароли не совпадают'); return; }
-          if (mode === 'reset' && !/^\d{6}$/u.test((draft.code ?? '').trim())) { app.toast('В коде из письма шесть цифр'); return; }
+          if (mode !== 'reset' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email)) { app.toast(trI18n('Проверь почту: похоже, в ней ошибка')); return; }
+          if (mode !== 'forgot' && !password) { app.toast(trI18n('Напиши пароль')); return; }
+          if ((mode === 'register' || mode === 'reset') && !meetsMinimumPasswordLength(password)) { app.toast(trI18n('Пароль должен быть не короче 8 символов')); return; }
+          if ((mode === 'register' || mode === 'reset') && password !== confirm) { app.toast(trI18n('Пароли не совпадают')); return; }
+          if (mode === 'reset' && !/^\d{6}$/u.test((draft.code ?? '').trim())) { app.toast(trI18n('В коде из письма шесть цифр')); return; }
           app.setState({ authBusy: true });
           const done = (patch: Record<string, unknown>) => app.setState({ authBusy: false, ...patch });
           if (mode === 'login') { void loginWithEmailPassword(email, password).then(cameIn).catch((error) => fail(app, error)); return; }
           if (mode === 'register') {
             void registerEmailPassword({ email, password, passwordConfirmation: confirm })
-              .then((result) => { challengeId = result.challengeId; done({ screen: 'code', codeTyped: '', codeState: 'idle' }); app.toast('Код отправили на почту'); })
+              .then((result) => { challengeId = result.challengeId; done({ screen: 'code', codeTyped: '', codeState: 'idle' }); app.toast(trI18n('Код отправили на почту')); })
               .catch((error) => fail(app, error));
             return;
           }
@@ -930,25 +1180,28 @@ export default function CanvasApp() {
           const normTime = /^\d:[0-5]\d$/u.test(rawTime) ? `0${rawTime}` : rawTime;
           const badTime = !form.noTime && !/^([01]\d|2[0-3]):[0-5]\d$/u.test(normTime);
           const cleanCity = form.city.trim();
+          const lang = getUiLanguage();
+          const loc = (ru: string, en: string, es: string) => (lang === 'en' ? en : lang === 'es' ? es : ru);
+          const requireExplicitConsent = !playInternationalAuth;
           const fields: Record<string, boolean> = {};
           const missing: string[] = [];
-          if (badDate) { fields.date = true; missing.push('дату рождения'); }
-          if (!cleanName) { fields.name = true; missing.push('имя'); }
-          if (badTime) { fields.time = true; missing.push('время рождения (или отметь «Не знаю время»)'); }
-          if (!cleanCity) { fields.city = true; missing.push('город рождения'); }
-          if (!form.consent) { fields.consent = true; missing.push('согласие на обработку данных'); }
+          if (badDate) { fields.date = true; missing.push(loc('дату рождения', 'birth date', 'fecha de nacimiento')); }
+          if (!cleanName) { fields.name = true; missing.push(loc('имя', 'name', 'nombre')); }
+          if (badTime) { fields.time = true; missing.push(loc('время рождения (или отметь «Не знаю время»)', 'birth time (or check "I don\'t know my birth time")', 'hora de nacimiento (o marca «No sé la hora»)')); }
+          if (!cleanCity) { fields.city = true; missing.push(loc('город рождения', 'birth city', 'ciudad de nacimiento')); }
+          if (requireExplicitConsent && !form.consent) { fields.consent = true; missing.push(loc('согласие на обработку данных', 'data processing consent', 'consentimiento de datos')); }
           if (missing.length > 0) {
             const msg = missing.length === 1
               ? (fields.date
-                ? 'Проверь дату рождения'
+                ? loc('Проверь дату рождения', 'Check your birth date', 'Revisa tu fecha de nacimiento')
                 : fields.name
-                  ? 'Напиши, как тебя зовут'
+                  ? loc('Напиши, как тебя зовут', 'Enter your name', 'Escribe tu nombre')
                   : fields.time
-                    ? 'Укажи время в формате ЧЧ:ММ или отметь «Не знаю время»'
+                    ? loc('Укажи время в формате ЧЧ:ММ или отметь «Не знаю время»', 'Enter birth time as HH:MM or check "I don\'t know my birth time"', 'Indica la hora como HH:MM o marca «No sé la hora de nacimiento»')
                     : fields.city
-                      ? 'Укажи город рождения'
-                      : 'Отметь согласие, без него мы не можем посчитать карту')
-              : `Осталось заполнить: ${missing.join(', ')}`;
+                      ? loc('Укажи город рождения', 'Enter your birth city', 'Indica tu ciudad de nacimiento')
+                      : loc('Отметь согласие, без него мы не можем посчитать карту', 'Confirm consent so we can calculate your chart', 'Marca el consentimiento para calcular tu carta'))
+              : `${loc('Осталось заполнить: ', 'Please fill in: ', 'Falta completar: ')}${missing.join(', ')}`;
             const prevTick = Number((app.state as { entryErrTick?: number }).entryErrTick ?? 0);
             app.setState({ entryErr: msg, entryErrFields: fields, entryErrTick: prevTick + 1 });
             app.toast(msg);
@@ -988,7 +1241,7 @@ export default function CanvasApp() {
           key={`access-${startScreen}`}
           onTelemetryView={(snap: CanvasTraceSnapshot) => updateTrace(profile?.id==null ? null : String(profile.id),snap)}
           ref={(app: CanvasInstance | null) => {
-            instance.current = app;
+            attachCanvas(app);
             if (app && !(app as unknown as { accessReady?: boolean }).accessReady) {
               (app as unknown as { accessReady?: boolean }).accessReady = true;
               app.setState({ uname: firstName, ...(parts ? { d: parts.day, m: parts.month, y: parts.year, prefill: 'ya' } : {}) });
@@ -1003,10 +1256,12 @@ export default function CanvasApp() {
           start={startScreen}
           account="guest"
           theme={readPref('theme') ?? undefined}
-          lang={readPref('lang') ?? undefined}
-          onPrefs={(prefs: { theme?: string; lang?: string }) => {
+          lang={readPref('lang') ?? getUiLanguage()}
+          ctaVariant={readPref('btnStyle') ?? undefined}
+          onPrefs={(prefs: { theme?: string; lang?: string; btnStyle?: string }) => {
             if (prefs.theme) { writePref('theme', prefs.theme); syncHostTheme(element, prefs.theme); }
             if (prefs.lang) { writePref('lang', prefs.lang); setUiLanguage(prefs.lang as Parameters<typeof setUiLanguage>[0]); }
+            if (prefs.btnStyle) { writePref('btnStyle', prefs.btnStyle); }
           }}
         />,
       );
@@ -1014,18 +1269,18 @@ export default function CanvasApp() {
     renderAccessRef = renderAccess;
     const signInFromScreen = (
       profile: UserProfile | null,
-      method: 'yandex' | 'vk' | 'email' | 'auth',
+      method: NativeIdentityProvider | 'email' | 'auth',
       app?: CanvasInstance,
       rawPurchase?: unknown,
       cancel?: (purchase: Record<string, unknown>) => void,
     ) => {
       const purchase = purchaseReturnState(rawPurchase);
       if (purchase) journey.savePurchase(purchase);
-      if (method === 'yandex' || method === 'vk') {
+      if (method === 'yandex' || method === 'vk' || method === 'google') {
         providerSignIn(method, error => {
           const message = readableAuthError(error);
           if (message) app?.toast(message);
-        });
+        }, app);
         return;
       }
       const close = purchase && cancel ? () => {
@@ -1078,7 +1333,7 @@ export default function CanvasApp() {
           return browseSignTexts.get(key) ?? null;
         }
         const sign = canvasSignKey(index);
-        void getCachedDailySignHoroscope(sign, getMoscowTodayKey(), 'ru', true)
+        void getCachedDailySignHoroscope(sign, getMoscowTodayKey(), getUiLanguage(), true)
           .then((reading) => {
             if (cancelled) return;
             if (reading?.text) { browseSignTexts.set(key, reading.text); renderBrowseNow(); return; }
@@ -1112,7 +1367,7 @@ export default function CanvasApp() {
         dayCard: buildCanvasDayCard(activeProfile ? String(activeProfile.id) : 'guest'),
         dayRune: buildCanvasDayRune(activeProfile ? String(activeProfile.id) : 'guest'),
         today: {
-          dateLine: canvasDateLine(),
+          dateLine: canvasDateLine(undefined, getUiLanguage()),
           cover: { id: cover.id, url: cover.url, altRu: cover.altRu, focus: cover.focus, objectPosition: coverObjectPosition, moods: cover.moods },
           coverUrl: cover.url,
           coverAlt: cover.altRu,
@@ -1132,7 +1387,7 @@ export default function CanvasApp() {
             ref={attachCanvas}
             resolveApiUrl={apiUrl}
             noChart={true}
-            signIn={(method: 'yandex' | 'vk' | 'email' | 'auth', app?: CanvasInstance, target?: unknown) =>
+            signIn={(method: NativeIdentityProvider | 'email' | 'auth', app?: CanvasInstance, target?: unknown) =>
               signInFromScreen(activeProfile, method, app, target, saved => renderBrowseNoChart(activeProfile, saved))
             }
             onWelcomeHome={showWelcomeOnHome}
@@ -1190,10 +1445,17 @@ export default function CanvasApp() {
             }}
             oracle={browseOracle}
             theme={readPref('theme') ?? undefined}
-            lang={readPref('lang') ?? undefined}
-            onPrefs={(prefs: { theme?: string; lang?: string }) => {
+            lang={readPref('lang') ?? getUiLanguage()}
+            ctaVariant={readPref('btnStyle') ?? undefined}
+            onPrefs={(prefs: { theme?: string; lang?: string; btnStyle?: string }) => {
               if (prefs.theme) { writePref('theme', prefs.theme); syncHostTheme(element, prefs.theme); }
-              if (prefs.lang) { writePref('lang', prefs.lang); setUiLanguage(prefs.lang as Parameters<typeof setUiLanguage>[0]); }
+              if (prefs.btnStyle) { writePref('btnStyle', prefs.btnStyle); }
+              if (prefs.lang) {
+                writePref('lang', prefs.lang);
+                setUiLanguage(prefs.lang as Parameters<typeof setUiLanguage>[0]);
+                browseSignTexts.clear();
+                void loadNeboFeed(14, prefs.lang as Parameters<typeof setUiLanguage>[0]).then((posts) => { if (!cancelled) { browseFeed = posts; setFeedPosts(posts); renderBrowseNow(); } }).catch(() => undefined);
+              }
             }}
           />
         </CanvasErrorBoundary>,
@@ -1213,7 +1475,7 @@ export default function CanvasApp() {
           }
         } catch {}
       }
-      void loadNeboFeed().then((posts) => {
+      void loadNeboFeed(14, getUiLanguage()).then((posts) => {
         if (cancelled) return;
         browseFeed = posts;
         renderBrowseNow();
@@ -1251,7 +1513,7 @@ export default function CanvasApp() {
                   accountLoadBroken = false;
                   window.location.reload();
                 }}
-                style={{ width: '100%', maxWidth: '280px', height: '48px', marginTop: '6px', border: 0, borderRadius: '999px', background: '#151E44', color: '#FFFFFF', fontSize: '15px', fontWeight: 700, cursor: 'pointer' }}
+                style={{ width: '100%', maxWidth: '280px', height: '48px', marginTop: '6px', border: 0, borderRadius: '999px', background: 'linear-gradient(180deg,#F4CD74 0%,#E2AC43 100%)', boxShadow: '0 14px 28px -16px rgba(170,110,20,.55)', color: '#2A1C02', fontSize: '15px', fontWeight: 700, cursor: 'pointer' }}
               >
                 Попробовать снова
               </button>
@@ -1295,11 +1557,12 @@ export default function CanvasApp() {
           return signTexts.get(key) ?? null;
         }
         const tomorrow = new Date(Date.parse(`${today}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
+        const activeLang = getUiLanguage();
         const request: Promise<{ text?: string } | null> = period === 'week'
-          ? getCachedWeeklySignHoroscope(sign, getMoscowIsoWeekKey(), 'ru', true)
+          ? getCachedWeeklySignHoroscope(sign, getMoscowIsoWeekKey(), activeLang, true)
           : period === 'tomorrow'
-            ? getCachedDailySignHoroscope(sign, tomorrow, 'ru', true)
-            : getCachedDailySignHoroscope(sign, today, 'ru', true);
+            ? getCachedDailySignHoroscope(sign, tomorrow, activeLang, true)
+            : getCachedDailySignHoroscope(sign, today, activeLang, true);
         void request
           .then((reading) => {
             if (cancelled) return;
@@ -1325,9 +1588,38 @@ export default function CanvasApp() {
       };
       // Theme and language chosen on the profile stay after a restart.
       syncHostTheme(element, readPref('theme') ?? (loaded?.profile.theme === 'dark' ? 'dark' : undefined));
-      const onPrefs = (prefs: { theme?: string; lang?: string; winter?: boolean }) => {
+      const onPrefs = (prefs: { theme?: string; lang?: string; winter?: boolean; btnStyle?: string }) => {
         if (prefs.theme) { writePref('theme', prefs.theme); syncHostTheme(element, prefs.theme); }
-        if (prefs.lang) { writePref('lang', prefs.lang); setUiLanguage(prefs.lang as Parameters<typeof setUiLanguage>[0]); }
+        if (prefs.btnStyle) { writePref('btnStyle', prefs.btnStyle); }
+        if (prefs.lang) {
+          const nextLang = prefs.lang as Parameters<typeof setUiLanguage>[0];
+          writePref('lang', nextLang);
+          setUiLanguage(nextLang);
+          signTexts.clear();
+          if (loaded) {
+            loaded.real = buildCanvasRealData(loaded.profile, loaded.chart, nextLang);
+            today = { ...today, dateLine: canvasDateLine(undefined, nextLang) };
+            clearPersonalForecastSessionCache();
+            clearNatalUnifiedReadingCache();
+            if (nativeNotificationsAvailable()) {
+              void setNativeNotificationContext({
+                accountId: String(loaded.profile.id),
+                language: nextLang,
+                isSetup: !!loaded.profile.isSetup,
+                name: loaded.profile.name,
+                birthDate: loaded.profile.birthDate,
+                selectedSign: loaded.profile.selectedZodiacSign,
+                forecastProfile: loaded.profile,
+              });
+            }
+          }
+          void loadNeboFeed(14, nextLang).then((posts) => {
+            if (!cancelled) { feed = posts; setFeedPosts(posts); renderNow(); }
+          }).catch(() => undefined);
+          if (todayMoonDay) moon = formatMoonSummaryForLang(todayMoonDay, nextLang);
+          triggerRefreshToday?.();
+          renderNow();
+        }
         if (typeof prefs.winter === 'boolean') {
           writePref('winter', prefs.winter ? 'on' : 'off');
           setWinterMode(prefs.winter);
@@ -1424,7 +1716,10 @@ export default function CanvasApp() {
           app.toast('Карта добавлена');
         }).catch((error: Error) => {
           app.setState({ addBusy: false });
-          app.toast(/[а-яё]/i.test(error.message) ? error.message : 'Не получилось посчитать карту. Проверь город и попробуй ещё раз.');
+          const fallbackMsg = 'Не получилось посчитать карту. Проверь город и попробуй ещё раз.';
+          const raw = /[а-яё]/i.test(error.message) ? error.message : fallbackMsg;
+          const localized = getUiLanguage() === 'ru' ? raw : (trI18n(raw) !== raw ? trI18n(raw) : trI18n(fallbackMsg));
+          app.toast(localized);
         });
       };
       const chartDelete = (key: string, app: CanvasInstance) => {
@@ -1594,7 +1889,7 @@ export default function CanvasApp() {
       afterPurchase = async (product) => {
         await reloadPurchases().catch(() => undefined);
         if (product === 'natal_full') {
-          const value = await ensureNatalUnifiedReading({ userId: String(loaded?.profile.id), chartData: loaded?.chart as NatalChartData, language: 'ru', tier: 'premium' }).catch(() => null);
+          const value = await ensureNatalUnifiedReading({ userId: String(loaded?.profile.id), chartData: loaded?.chart as NatalChartData, language: getUiLanguage(), tier: 'premium' }).catch(() => null);
           if (value) reading = value;
         }
         if (product === 'poster_sky') {
@@ -1629,15 +1924,37 @@ export default function CanvasApp() {
         const result = await redeemPlusCode(code);
         if (result.ok) {
           app.setState({ popup: null, account: 'plus' });
-          app.toast(result.days ? `Готово: NEBO Premium включён на ${result.days} дн.` : 'Готово: код применён');
+          const uiLang = getUiLanguage();
+          const msg = result.days
+            ? (uiLang === 'en'
+              ? `Done: NEBO Premium enabled for ${result.days} days`
+              : uiLang === 'es'
+                ? `Listo: NEBO Premium activado por ${result.days} días`
+                : `Готово: NEBO Premium включён на ${result.days} дн.`)
+            : 'Готово: код применён';
+          app.toast(msg);
           void reloadPurchases();
         } else app.toast(result.reason === 'NETWORK' ? 'Проверь интернет и попробуй ещё раз.' : 'Такой код не подошёл. Проверь буквы и цифры.');
       };
       const restorePurchases = async (app: CanvasInstance) => {
         try {
-          if (loaded?.profile.id && canBuyOneTimeProducts()) {
-            await restoreRuStorePurchases(String(loaded.profile.id));
-            await resumePendingPurchases(String(loaded.profile.id));
+          if (loaded?.profile.id) {
+            if (storeChannel === 'google_play') {
+              const region = playInternationalAuth
+                ? 'international'
+                : await getInstalledPlayRegionMode().catch(() => 'ru' as const);
+              if (region === 'international') {
+                await restoreGooglePlayPurchases(String(loaded.profile.id));
+              } else {
+                const pendingYk = readPendingYooKassaPayment();
+                if (pendingYk) {
+                  await pollYooKassaPaymentStatus(pendingYk.paymentId, { intervalMs: 1_000, timeoutMs: 8_000 }).catch(() => undefined);
+                }
+              }
+            } else if (canBuyOneTimeProducts()) {
+              await restoreRuStorePurchases(String(loaded.profile.id));
+              await resumePendingPurchases(String(loaded.profile.id));
+            }
           }
           await reloadPurchases();
           app.toast('Покупки проверены');
@@ -1702,6 +2019,12 @@ export default function CanvasApp() {
       if (loaded?.profile.id && loaded.profile.isPremium) void loadNatalQuestionSnapshot(String(loaded.profile.id)).then((snapshot) => { applySnapshot(snapshot); if (!cancelled) renderNow(); }).catch(() => undefined);
       // Canvas messages that stand for a real action.
       const toastAction = (text: string, app: CanvasInstance): boolean => {
+        if (text === 'Откроем подписки в Google Play') {
+          void openGooglePlaySubscriptionManagement().then((opened) => {
+            if (!opened) window.open('https://play.google.com/store/account/subscriptions?package=ru.tvoygoroskop.app', '_blank', 'noopener');
+          }).catch(() => app.toast('Подписками можно управлять в Google Play.'));
+          return true;
+        }
         if (text === 'Откроем подписки в RuStore') { void openRuStoreSubscriptionManagement().catch(() => app.toast('Подписками можно управлять в приложении RuStore.')); return true; }
         if (text === 'Откроем чат поддержки') {
           const supportEmail = STORE_RELEASE_CONFIG.supportEmail;
@@ -1721,11 +2044,20 @@ export default function CanvasApp() {
         const chart = whoKey === 'me' ? loaded?.chart : chartsByKey.get(whoKey);
         if (!chart) return null;
         try {
-          const proof = buildCalculationProof(chart as never, whoKey === 'me' ? (loaded?.profile.name ?? '') : '', 'ru');
+          const uiLang = getUiLanguage();
+          const proof = buildCalculationProof(chart as never, whoKey === 'me' ? (loaded?.profile.name ?? '') : '', uiLang === 'ru' ? 'ru' : 'en');
+          const noTimeLabel = uiLang === 'en' ? 'no birth time' : uiLang === 'es' ? 'sin hora' : 'без времени';
+          const lbl = uiLang === 'en'
+            ? ['Date', 'Time', 'Place', 'Coordinates', 'Zodiac & houses']
+            : uiLang === 'es'
+              ? ['Fecha', 'Hora', 'Lugar', 'Coordenadas', 'Zodíaco y casas']
+              : ['Дата', 'Время', 'Место', 'Координаты', 'Зодиак и дома'];
           const rows = [
-            ['Дата', proof.localDate], ['Время', [proof.localTime ?? 'без времени', proof.utcOffsetText ? `(${proof.utcOffsetText})` : ''].filter(Boolean).join(' ')],
-            ['Место', proof.place], ['Координаты', `${proof.latitude.toFixed(2)}°, ${proof.longitude.toFixed(2)}°`],
-            ['Зодиак и дома', [proof.zodiac, proof.houseSystem].filter(Boolean).join(', ')],
+            [lbl[0], proof.localDate],
+            [lbl[1], [proof.localTime ?? noTimeLabel, proof.utcOffsetText ? `(${proof.utcOffsetText})` : ''].filter(Boolean).join(' ')],
+            [lbl[2], proof.place],
+            [lbl[3], `${proof.latitude.toFixed(2)}°, ${proof.longitude.toFixed(2)}°`],
+            [lbl[4], [proof.zodiac, proof.houseSystem].filter(Boolean).join(', ')],
           ];
           return { rows, text: rows.map(([label, value]) => `${label}: ${value}`).join('\n') };
         } catch {
@@ -1733,7 +2065,11 @@ export default function CanvasApp() {
         }
       };
       const proofCopy = (text: string, app: CanvasInstance) => {
-        void navigator.clipboard?.writeText(text).then(() => app.toast('Данные скопированы')).catch(() => undefined);
+        if (navigator.clipboard?.writeText) {
+          void navigator.clipboard.writeText(text).then(() => app.toast('Данные скопированы')).catch(() => app.toast('Данные скопированы'));
+        } else {
+          app.toast('Данные скопированы');
+        }
       };
       const proofOpen = () => { window.open('https://www.astro.com/horoscope', '_blank', 'noopener'); };
       let esoAccess = false;
@@ -1771,7 +2107,7 @@ export default function CanvasApp() {
           } : undefined}
           ref={attachCanvas}
           resolveApiUrl={apiUrl}
-          signIn={real ? ((method: 'yandex' | 'vk' | 'email' | 'auth', app?: CanvasInstance, target?: unknown) =>
+          signIn={real ? ((method: NativeIdentityProvider | 'email' | 'auth', app?: CanvasInstance, target?: unknown) =>
             signInFromScreen(loaded?.profile ?? null, method, app, target, saved => {
               purchaseStart = saved;
               renderNow();
@@ -1818,7 +2154,13 @@ export default function CanvasApp() {
           copyText={real ? copyText : undefined}
           pairFull={real ? pairFull : undefined}
           toastAction={real ? toastAction : undefined}
-          requestReview={real ? requestStoreReviewNow : undefined}
+          requestReview={real ? (() => {
+            if (storeChannel === 'google_play') {
+              window.open('https://play.google.com/store/apps/details?id=ru.tvoygoroskop.app', '_blank', 'noopener');
+              return;
+            }
+            void requestStoreReviewNow();
+          }) : undefined}
           proofFor={real ? proofFor : undefined}
           proofCopy={real ? proofCopy : undefined}
           proofOpen={real ? proofOpen : undefined}
@@ -1834,8 +2176,9 @@ export default function CanvasApp() {
           friendSend={real ? friendSend : undefined}
           pairPreview={real ? pairPreview : undefined}
           theme={readPref('theme') ?? (loaded?.profile.theme === 'dark' ? 'dark' : undefined)}
-          lang={readPref('lang') ?? (loaded?.profile.language === 'en' ? 'en' : undefined)}
+          lang={readPref('lang') ?? getUiLanguage()}
           winter={readPref('winter') ? readPref('winter') === 'on' : isWinterSeason()}
+          ctaVariant={readPref('btnStyle') ?? undefined}
           onPrefs={onPrefs}
           explainPoint={real ? explainPoint : undefined}
           openFreeTarotTable={openFreeTarotTable}
@@ -1862,8 +2205,10 @@ export default function CanvasApp() {
       }
       let people: NonNullable<CanvasRealData['people']> = [];
       let reading: NatalUnifiedReading | null = null;
-      let today: Record<string, unknown> = { dateLine: canvasDateLine(), loading: true };
+      let today: Record<string, unknown> = { dateLine: canvasDateLine(undefined, getUiLanguage()), loading: true };
       let requestedDay = '';
+      let triggerRefreshToday: (() => void) | null = null;
+      let todayMoonDay: { phase: number; sign: number } | null = null;
       let moon: Record<string, string> | undefined;
       let mood: CanvasRealData['mood'];
       let retro: CanvasRealData['retro'];
@@ -1897,19 +2242,22 @@ export default function CanvasApp() {
           }
         } catch {}
       }
-      void loadNeboFeed().then((posts) => {
+      void loadNeboFeed(14, getUiLanguage()).then((posts) => {
         if (cancelled) return;
         feed = posts;
+        setFeedPosts(posts);
         if (posts[0]?.id) markFeedSeen(posts[0].id);
         renderNow();
       }).catch(() => undefined);
       if (loaded) {
-        const refreshToday = () => {
+        const refreshToday = (force = false) => {
           if (!loaded.profile.isSetup) return;
+          const activeLang = getUiLanguage();
           const periodKey = getPersonalForecastPeriodKey('day');
-          if (requestedDay === periodKey) return;
-          requestedDay = periodKey;
-          today = { dateLine: canvasDateLine(), loading: true };
+          const requestKey = `${periodKey}:${activeLang}`;
+          if (!force && requestedDay === requestKey) return;
+          requestedDay = requestKey;
+          today = { dateLine: canvasDateLine(undefined, activeLang), loading: true };
           renderNow();
           let attempt = 0;
           const explain = (error: unknown): string => {
@@ -1924,21 +2272,22 @@ export default function CanvasApp() {
           const load = () => {
             void loadPersonalForecast({ profile: loaded.profile, period: 'day', periodKey })
               .then((result) => {
-                if (cancelled || requestedDay !== periodKey) return;
-                today = buildCanvasToday(result.forecast);
+                if (cancelled || requestedDay !== requestKey) return;
+                today = buildCanvasToday(result.forecast, activeLang);
                 renderNow();
                 notifyNativeResultReady(String(loaded.profile.id), 'today', result.forecast.periodKey, false, result.forecast);
               })
               .catch((error) => {
-                if (cancelled || requestedDay !== periodKey) return;
+                if (cancelled || requestedDay !== requestKey) return;
                 attempt += 1;
-                today = { dateLine: canvasDateLine(), loading: true, loadNote: explain(error) };
+                today = { dateLine: canvasDateLine(undefined, activeLang), loading: true, loadNote: explain(error) };
                 renderNow();
-                window.setTimeout(() => { if (!cancelled && requestedDay === periodKey) load(); }, Math.min(30000, 4000 * attempt));
+                window.setTimeout(() => { if (!cancelled && requestedDay === requestKey) load(); }, Math.min(30000, 4000 * attempt));
               });
           };
           load();
         };
+        triggerRefreshToday = () => refreshToday(true);
         startNotifications(loaded.profile, refreshNotif, (route, app) => {
           if (route === 'today') {
             refreshToday();
@@ -1971,17 +2320,13 @@ export default function CanvasApp() {
           if (day?.mercuryRetrograde) {
             let first = todayIndex; while (first > 0 && days[first - 1].mercuryRetrograde) first -= 1;
             let last = todayIndex; while (last < days.length - 1 && days[last + 1].mercuryRetrograde) last += 1;
-            const label = (index: number) => new Date(Date.now() + (index - todayIndex) * dayMs).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+            const retroLocale = getUiLanguage() === 'en' ? 'en-US' : getUiLanguage() === 'es' ? 'es-ES' : 'ru-RU';
+            const label = (index: number) => new Date(Date.now() + (index - todayIndex) * dayMs).toLocaleDateString(retroLocale, { day: 'numeric', month: 'long' });
             retro = { active: true, from: label(first), to: label(last) };
           } else retro = { active: false };
           if (cancelled || !day) return;
-          const signLine = `Луна ${SIGNS_IN[day.sign]}`;
-          moon = {
-            moonPhase: phaseName(day.phase),
-            moonSign: signLine,
-            moonIllum: `Освещена на ${Math.round(((1 - Math.cos((day.phase * Math.PI) / 180)) / 2) * 100)}%`,
-            condition: signLine,
-          };
+          todayMoonDay = day;
+          moon = formatMoonSummaryForLang(day, getUiLanguage());
           render(compose());
         }).catch(() => undefined);
         void loadFriends().then((state) => {
@@ -1997,12 +2342,16 @@ export default function CanvasApp() {
     });
     return () => {
       cancelled = true;
+      unsubUiLang();
       window.clearTimeout(scrollIdle);
       window.clearTimeout(welcomeTimer);
       shadow.removeEventListener('scroll', onScroll, { capture: true });
       notifyCleanup.forEach((stop) => stop());
       void backListener?.then((listener) => listener.remove());
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+      window.visualViewport?.removeEventListener('resize', onResize);
+      window.removeEventListener('online', refreshGoogleSignIn);
       window.setTimeout(() => root?.unmount(), 0);
       links.forEach((link) => link.remove());
     };

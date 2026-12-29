@@ -1,5 +1,4 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import type { Language } from '../../../../types';
 import { getMoscowTodayKey } from '../../../../lib/date-utils';
 import { AdminAuthError, handleAdminError } from '../../../../lib/adminAuth';
 import { requireAppUser, type AppUserContext } from '../../../../lib/auth/appAuth';
@@ -9,9 +8,14 @@ import {
   getSignDailyHoroscopeSnapshot,
   normalizeZodiacKey,
 } from '../../../../lib/horoscope/signDaily';
+import {
+  ensureOnDemandSignHoroscope,
+  isOnDemandSignLanguage,
+} from '../../../../lib/horoscope/signOnDemand';
 import { projectSignHoroscopeForWire } from '../../../../lib/horoscope/signWireCompatibility';
 import { resolveSignHoroscopeRequestVersion } from '../../../../lib/horoscope/signClientCompatibility';
 import { withRequestTelemetry } from '../../../../lib/requestTelemetry';
+import { resolveRequestLanguage } from '../../../../lib/requestLanguage';
 
 export const config = { maxDuration: 90 };
 
@@ -20,9 +24,9 @@ function readDate(req: NextApiRequest): string {
   return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : getMoscowTodayKey();
 }
 
-function readLanguage(req: NextApiRequest): Language {
-  const raw = String((req.method === 'GET' ? req.query.language : req.body?.language) || '').trim();
-  return raw === 'en' ? 'en' : 'ru';
+function readLanguage(req: NextApiRequest) {
+  const explicit = req.method === 'GET' ? (req.query.language ?? req.query.lang) : (req.body?.language ?? req.body?.lang);
+  return resolveRequestLanguage(req, explicit);
 }
 
 function nextMoscowDayKey(todayKey: string): string {
@@ -79,6 +83,21 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 
   if (isTomorrow) {
+    if (isOnDemandSignLanguage(language)) {
+      const onDemand = await ensureOnDemandSignHoroscope('day', sign, date, language).catch((err) => {
+        console.warn('[sign-daily] on-demand tomorrow generation failed:', err instanceof Error ? err.message : err);
+        return null;
+      });
+      if (onDemand) {
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.status(200).json({
+          reading: projectSignHoroscopeForWire(onDemand.reading, userAgent, schemaVersion),
+          source: onDemand.source,
+          stale: false,
+        });
+      }
+      return res.status(404).json({ error: 'NOT_FOUND', code: 'SIGN_HOROSCOPE_NOT_READY' });
+    }
     const reading = await getCachedSignDailyHoroscope(sign, date, language);
     if (!reading) {
       return res.status(404).json({ error: 'NOT_FOUND', code: 'SIGN_HOROSCOPE_NOT_READY' });
@@ -89,6 +108,20 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       source: 'cache',
       stale: false,
     });
+  }
+
+  if (isOnDemandSignLanguage(language)) {
+    const onDemand = await ensureOnDemandSignHoroscope('day', sign, date, language).catch((err) => {
+      console.warn('[sign-daily] on-demand generation failed:', err instanceof Error ? err.message : err);
+      return null;
+    });
+    if (onDemand) {
+      return res.status(200).json({
+        reading: projectSignHoroscopeForWire(onDemand.reading, userAgent, schemaVersion),
+        source: onDemand.source,
+        stale: false,
+      });
+    }
   }
 
   const snapshot = await getSignDailyHoroscopeSnapshot(sign, date, language);

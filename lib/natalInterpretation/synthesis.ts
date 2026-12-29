@@ -1,4 +1,5 @@
-import { TOPIC_TITLES_RU } from './meanings';
+import { topicTitleForLanguage } from './meanings';
+import type { RequestLanguage } from '../requestLanguage';
 import type { NatalMeaning, NatalMeaningTopic, NatalTopicPlan } from './types';
 
 const TOPIC_ORDER: readonly NatalMeaningTopic[] = [
@@ -24,7 +25,10 @@ export function buildNatalStoryMeaningIds(meanings: readonly NatalMeaning[]): st
   return selected.sort((a, b) => TOPIC_ORDER.indexOf(a.topics[0]) - TOPIC_ORDER.indexOf(b.topics[0]))
     .map(meaning => meaning.id);
 }
-export function buildNatalTopicPlans(meanings: readonly NatalMeaning[]): NatalTopicPlan[] {
+export function buildNatalTopicPlans(
+  meanings: readonly NatalMeaning[],
+  language: RequestLanguage = 'ru',
+): NatalTopicPlan[] {
   const available = ranked(meanings);
   return TOPIC_ORDER.flatMap(key => {
     if (key === 'general') return [];
@@ -33,7 +37,7 @@ export function buildNatalTopicPlans(meanings: readonly NatalMeaning[]): NatalTo
       .sort((a, b) => Number(Boolean(b.topicText?.[key])) - Number(Boolean(a.topicText?.[key])))
       .slice(0, 8);
     if (!selected.length) return [];
-    return [{ key, title: TOPIC_TITLES_RU[key], meaningIds: selected.map(meaning => meaning.id),
+    return [{ key, title: topicTitleForLanguage(key, language), meaningIds: selected.map(meaning => meaning.id),
       evidenceIds: [...new Set(selected.flatMap(meaning => meaning.evidenceIds))] }];
   });
 }

@@ -19,6 +19,7 @@ import { LIFE_PATH, lifePathNumber, parseBirthDate, PERSONAL_YEAR, personalDayNu
 import { buildBigThree, buildChartMoments, SIGN_NOMINATIVE_RU } from '../natalMoments';
 import type { PersonalForecastPackage } from '../personalForecastContract';
 import { forecastCoverObjectPosition, pickForecastCover } from '../forecastCovers';
+import { getUiLanguage, t, type UiLanguage } from '../i18n';
 
 type CanvasYearView = { rows: string[][]; best: string[][] };
 
@@ -73,10 +74,50 @@ export type CanvasRealData = {
   people?: Array<{ key: string; signIdx: number; birth?: [number, number, number]; who: Record<string, unknown> }>;
 };
 
-const BODIES: ReadonlyArray<[string, string]> = [
-  ['sun', 'Солнце'], ['moon', 'Луна'], ['mercury', 'Меркурий'], ['venus', 'Венера'], ['mars', 'Марс'],
-  ['jupiter', 'Юпитер'], ['saturn', 'Сатурн'], ['uranus', 'Уран'], ['neptune', 'Нептун'], ['pluto', 'Плутон'],
-];
+const LOCALE_BY_LANG: Record<UiLanguage, string> = {
+  ru: 'ru-RU',
+  en: 'en-US',
+  es: 'es-ES',
+};
+
+const SIGN_NOMINATIVE_EN: Record<string, string> = {
+  Aries: 'Aries', Taurus: 'Taurus', Gemini: 'Gemini', Cancer: 'Cancer',
+  Leo: 'Leo', Virgo: 'Virgo', Libra: 'Libra', Scorpio: 'Scorpio',
+  Sagittarius: 'Sagittarius', Capricorn: 'Capricorn', Aquarius: 'Aquarius', Pisces: 'Pisces',
+};
+
+const SIGN_NOMINATIVE_ES: Record<string, string> = {
+  Aries: 'Aries', Taurus: 'Tauro', Gemini: 'Géminis', Cancer: 'Cáncer',
+  Leo: 'Leo', Virgo: 'Virgo', Libra: 'Libra', Scorpio: 'Escorpio',
+  Sagittarius: 'Sagitario', Capricorn: 'Capricornio', Aquarius: 'Acuario', Pisces: 'Piscis',
+};
+
+export function localizedSignName(sign: string, lang: UiLanguage = 'ru'): string {
+  if (lang === 'en') return SIGN_NOMINATIVE_EN[sign] ?? sign;
+  if (lang === 'es') return SIGN_NOMINATIVE_ES[sign] ?? sign;
+  return SIGN_NOMINATIVE_RU[sign] ?? sign;
+}
+
+const BODIES_BY_LANG: Record<UiLanguage, ReadonlyArray<[string, string]>> = {
+  ru: [
+    ['sun', 'Солнце'], ['moon', 'Луна'], ['mercury', 'Меркурий'], ['venus', 'Венера'], ['mars', 'Марс'],
+    ['jupiter', 'Юпитер'], ['saturn', 'Сатурн'], ['uranus', 'Уран'], ['neptune', 'Нептун'], ['pluto', 'Плутон'],
+  ],
+  en: [
+    ['sun', 'Sun'], ['moon', 'Moon'], ['mercury', 'Mercury'], ['venus', 'Venus'], ['mars', 'Mars'],
+    ['jupiter', 'Jupiter'], ['saturn', 'Saturn'], ['uranus', 'Uranus'], ['neptune', 'Neptune'], ['pluto', 'Pluto'],
+  ],
+  es: [
+    ['sun', 'Sol'], ['moon', 'Luna'], ['mercury', 'Mercurio'], ['venus', 'Venus'], ['mars', 'Marte'],
+    ['jupiter', 'Júpiter'], ['saturn', 'Saturno'], ['uranus', 'Urano'], ['neptune', 'Neptuno'], ['pluto', 'Plutón'],
+  ],
+};
+
+function houseLabel(house: number, lang: UiLanguage = 'ru'): string {
+  if (lang === 'en') return `House ${house}`;
+  if (lang === 'es') return `Casa ${house}`;
+  return `${house} дом`;
+}
 
 function degreeLabel(value: number): string {
   const inSign = ((value % 30) + 30) % 30;
@@ -86,11 +127,11 @@ function degreeLabel(value: number): string {
 
 const signRu = (sign: string): string => SIGN_NOMINATIVE_RU[sign] ?? sign;
 
-function chartFields(chart: NatalChartDataV2): Record<string, unknown> {
-  const nat = BODIES.flatMap(([key, label]) => {
+function chartFields(chart: NatalChartDataV2, lang: UiLanguage = 'ru'): Record<string, unknown> {
+  const nat = BODIES_BY_LANG[lang].flatMap(([key, label]) => {
     const position = chart.positions[key as keyof typeof chart.positions];
     if (!position) return [];
-    return [[key, position.longitude, label, signRu(position.sign), degreeLabel(position.degree), position.house ? `${position.house} дом` : '']];
+    return [[key, position.longitude, label, localizedSignName(position.sign, lang), degreeLabel(position.degree), position.house ? houseLabel(position.house, lang) : '']];
   });
   const ascendant = chart.angles.ascendant;
   const houses = [...(chart.houses ?? [])].sort((a, b) => a.house - b.house).map((house) => house.longitude);
@@ -102,9 +143,11 @@ function chartFields(chart: NatalChartDataV2): Record<string, unknown> {
   const big3 = ['sun', 'moon', 'ascendant'].map((key) => {
     const tile = tiles.find((item) => item.key === key);
     if (!tile) return ['', ''];
+    const signKey = key === 'ascendant' ? ascendant?.sign : chart.positions[key as 'sun' | 'moon']?.sign;
+    const signLabel = lang === 'ru' ? tile.signLabel : (signKey ? localizedSignName(signKey, lang) : tile.signLabel);
     const house = key === 'ascendant' ? null : chart.positions[key as 'sun' | 'moon']?.house;
-    const detail = key === 'ascendant' ? (ascendant ? degreeLabel(ascendant.degree) : '') : house ? `${house} дом` : '';
-    return [tile.signLabel, detail];
+    const detail = key === 'ascendant' ? (ascendant ? degreeLabel(ascendant.degree) : '') : house ? houseLabel(house, lang) : '';
+    return [signLabel, detail];
   });
   return {
     nat,
@@ -143,15 +186,23 @@ export function buildCanvasDayRune(accountId: string) {
   return { slug: choices[1].slug, choices, proof };
 }
 
-export function buildCanvasRealData(profile: UserProfile, chart: NatalChartData | null): CanvasRealData {
+export function buildCanvasRealData(profile: UserProfile, chart: NatalChartData | null, lang: UiLanguage = 'ru'): CanvasRealData {
   const canonical = chart && isCanonicalNatalChart(chart) ? (chart as unknown as NatalChartDataV2) : null;
-  const name = profile.name?.trim() || 'Ты';
+  const fallbackSelf = lang === 'en' ? 'You' : lang === 'es' ? 'Tú' : 'Ты';
+  const name = profile.name?.trim() || fallbackSelf;
+  const locale = LOCALE_BY_LANG[lang];
+  const birthDateFormatted = profile.birthDate
+    ? (lang === 'ru'
+      ? formatDisplayDate(profile.birthDate, 'ru').replace(/(\d{4}) г\./, '$1')
+      : new Date(`${profile.birthDate}T12:00:00Z`).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }))
+    : '';
   const birth = [
-    profile.birthDate ? formatDisplayDate(profile.birthDate, 'ru').replace(/(\d{4}) г\./, '$1') : '',
+    birthDateFormatted,
     profile.birthTime,
     profile.birthPlace,
   ].filter(Boolean).join(' · ');
-  const sunSign = canonical?.positions.sun ? signRu(canonical.positions.sun.sign) : '';
+  const sunSign = canonical?.positions.sun ? localizedSignName(canonical.positions.sun.sign, lang) : '';
+  const buyLabel = lang === 'en' ? 'Unlock full chart' : lang === 'es' ? 'Abrir toda la carta' : 'Открыть всю карту';
   return {
     account: profile.isPremium ? 'plus' : 'free',
     signIdx: canonical?.positions.sun ? signIndexOf(canonical.positions.sun.sign) : -1,
@@ -163,21 +214,21 @@ export function buildCanvasRealData(profile: UserProfile, chart: NatalChartData 
     dayCard: buildCanvasDayCard(String(profile.id ?? '')),
     dayRune: buildCanvasDayRune(String(profile.id ?? '')),
     runeSlug: runeOfTheDay(String(profile.id ?? ''), getMoscowTodayKey()).slug,
-    dayShort: new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' }),
-    plusUntil: profile.premiumUntil ? new Date(profile.premiumUntil).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) : undefined,
+    dayShort: new Date().toLocaleDateString(locale, { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' }),
+    plusUntil: profile.premiumUntil ? new Date(profile.premiumUntil).toLocaleDateString(locale, { day: 'numeric', month: 'long' }) : undefined,
     birthParts: (() => { const parts = parseBirthDate(profile.birthDate); return parts ? [parts.day, parts.month, parts.year] as [number, number, number] : undefined; })(),
     birthShort: profile.birthDate ? profile.birthDate.split('-').reverse().join('.') : undefined,
     birthFull: [profile.birthDate ? profile.birthDate.split('-').reverse().join('.') : '', profile.birthTime, profile.birthPlace].filter(Boolean).join(', '),
     me: {
       name,
       sex: profile.gender === 'female' ? 'f' : 'm',
-      buyLabel: 'Открыть всю карту',
+      buyLabel,
       price: '99 ₽',
       sub: birth,
       over: [name, sunSign].filter(Boolean).join(' · '),
       // Without a chart nothing from the examples may stay on screen.
-      ...(canonical ? chartFields(canonical) : { nat: [], big3: [['', ''], ['', ''], ['', '']], highlights: [], chartMissing: true }),
-      ...(profile.birthDate ? dateFields(profile.birthDate) : {}),
+      ...(canonical ? chartFields(canonical, lang) : { nat: [], big3: [['', ''], ['', ''], ['', '']], highlights: [], chartMissing: true }),
+      ...(profile.birthDate ? dateFields(profile.birthDate, new Date(), lang) : {}),
     },
   };
 }
@@ -187,12 +238,15 @@ export { buildCanvasChapters, type CanvasChapter } from './natalChapters';
 const firstSentence = (text: string): string => text.split(/(?<=[.!?])\s/)[0]?.replace(/[.!]$/, '').trim() ?? '';
 
 /** «Сегодня» from the day's personal forecast: its title, text, what to do and what to avoid. */
-export function canvasDateLine(now = new Date()): string {
-  const date = now.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' });
+export function canvasDateLine(nowOrLang?: Date | UiLanguage, lang?: UiLanguage): string {
+  const now = nowOrLang instanceof Date ? nowOrLang : new Date();
+  const resolvedLang: UiLanguage = typeof nowOrLang === 'string' ? nowOrLang : (lang ?? 'ru');
+  const locale = LOCALE_BY_LANG[resolvedLang];
+  const date = now.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' });
   return date.charAt(0).toUpperCase() + date.slice(1);
 }
 
-export function buildCanvasToday(forecast: PersonalForecastPackage): Record<string, unknown> {
+export function buildCanvasToday(forecast: PersonalForecastPackage, lang: UiLanguage = 'ru'): Record<string, unknown> {
   const blocks = [forecast.overview, ...forecast.sections].filter((section) => section.status === 'ready').flatMap((section) => section.contentBlocks ?? []);
   const pick = (role: string) => [...new Set(blocks.filter((block) => block.role === role).map((block) => firstSentence(block.text)))].filter((text) => text.length > 0 && text.length <= 90).slice(0, 4);
   const actions = [forecast.overview, ...forecast.sections].filter((section) => section.status === 'ready' && section.actionText);
@@ -206,9 +260,10 @@ export function buildCanvasToday(forecast: PersonalForecastPackage): Record<stri
   const coverObjectPosition = forecastCoverObjectPosition(cover);
   const derivedYes = noted(notes?.do, [...new Set([...actions.filter((section) => section.actionType !== 'stop').map((section) => firstSentence(String(section.actionText))), ...pick('action')])].slice(0, 4));
   const derivedNo = noted(notes?.dont, [...new Set([...actions.filter((section) => section.actionType === 'stop').map((section) => firstSentence(String(section.actionText))), ...pick('risk')])].slice(0, 4));
+  const defaultTitle = lang === 'en' ? 'Personal horoscope' : lang === 'es' ? 'Horóscopo personal' : 'Личный гороскоп';
   return {
-    dateLine: canvasDateLine(),
-    dayTitle: forecast.overview.title?.trim() || (forecast.overview.text.trim() ? 'Личный гороскоп' : ''),
+    dateLine: canvasDateLine(new Date(), lang),
+    dayTitle: forecast.overview.title?.trim() || (forecast.overview.text.trim() ? defaultTitle : ''),
     condition: '',
     horoText: paragraphs.length > 1 ? paragraphs.slice(0, -1).join('\n\n') : forecast.overview.text,
     closing: paragraphs.length > 1 ? paragraphs[paragraphs.length - 1] : '',
@@ -235,8 +290,8 @@ const digitsOf = (value: number | string): number[] => String(value).split('').m
 const sumLine = (values: number[]): string => values.join(' + ');
 
 /** Matrix and numbers: both come from the birth date alone. */
-function dateFields(birthDate: string, now = new Date()): Record<string, unknown> {
-  const matrix = computeMatrix(birthDate, 'ru');
+function dateFields(birthDate: string, now = new Date(), lang: UiLanguage = 'ru'): Record<string, unknown> {
+  const matrix = computeMatrix(birthDate, lang === 'ru' ? 'ru' : 'en');
   const birth = parseBirthDate(birthDate);
   if (!matrix || !birth) return {};
   const position = (key: string) => matrix.positions.find((item) => item.key === key)?.arcana ?? 0;
@@ -250,7 +305,9 @@ function dateFields(birthDate: string, now = new Date()): Record<string, unknown
   const money = area('money'); const love = area('love');
   const arcana = getArcana(center);
   const arcanaText = (...values: number[]) => [...new Set(values)].map((value) => { const item = getArcana(value); return `${value}, ${item.name}. ${cap(item.essence)}`; }).join('\n\n');
-  const dateText = formatDisplayDate(birthDate, 'ru').replace(/\s*\d{4}.*$/, '');
+  const dateText = lang === 'ru'
+    ? formatDisplayDate(birthDate, 'ru').replace(/\s*\d{4}.*$/, '')
+    : new Date(`${birthDate}T12:00:00Z`).toLocaleDateString(LOCALE_BY_LANG[lang], { day: 'numeric', month: 'long', timeZone: 'UTC' });
   const age = now.getFullYear() - birth.year - (now.getMonth() + 1 < birth.month || (now.getMonth() + 1 === birth.month && now.getDate() < birth.day) ? 1 : 0);
 
   const lifePath = lifePathNumber(birth);
@@ -260,28 +317,84 @@ function dateFields(birthDate: string, now = new Date()): Record<string, unknown
   const square = pythagorasSquare(birth);
   const thisYear = now.getFullYear();
   const personalYear = personalYearNumber(birth, thisYear);
+
+  const steps = lang === 'en' ? [
+    [`Calculated from ${dateText} ${birth.year}`, 'Starting with your birthday'],
+    ['Step 1 · Day', `Left point: ${day}`],
+    ['Step 2 · Month', `Top point: ${month}`],
+    ['Step 3 · Year', `${sumLine(digitsOf(birth.year))} → ${year}`],
+    ['Step 4 · Sum', `${sumLine([day, month, year])} → ${base}`],
+    ['Step 5 · Center', `${sumLine([day, month, year, base])} → ${center}`],
+    ['Done · classic method', 'Tap any section to read'],
+  ] : lang === 'es' ? [
+    [`Calculado para ${dateText} de ${birth.year}`, 'Empezamos con tu día de nacimiento'],
+    ['Paso 1 · Día', `Punto izquierdo: ${day}`],
+    ['Paso 2 · Mes', `Punto superior: ${month}`],
+    ['Paso 3 · Año', `${sumLine(digitsOf(birth.year))} → ${year}`],
+    ['Paso 4 · Suma', `${sumLine([day, month, year])} → ${base}`],
+    ['Paso 5 · Centro', `${sumLine([day, month, year, base])} → ${center}`],
+    ['Listo · método clásico', 'Toca cualquier sección para leerla'],
+  ] : [
+    [`Считаем по дате ${dateText} ${birth.year}`, 'Начинаем с дня рождения'],
+    ['Шаг 1 · День', `Точка слева: ${day}`],
+    ['Шаг 2 · Месяц', `Точка сверху: ${month}`],
+    ['Шаг 3 · Год', `${sumLine(digitsOf(birth.year))} → ${year}`],
+    ['Шаг 4 · Сумма', `${sumLine([day, month, year])} → ${base}`],
+    ['Шаг 5 · Центр', `${sumLine([day, month, year, base])} → ${center}`],
+    ['Готово · классическая методика', 'Нажми на любой раздел, чтобы прочитать'],
+  ];
+
+  const mxs = lang === 'en' ? [
+    [String(center), 'Character', 'Who you are when nobody is watching', false, arcanaText(center)],
+    [`${personal}·${social}·${purpose}`, 'Purpose', 'Goals for yourself, for others, and overall', false, arcanaText(personal, social, purpose)],
+    [`${month}·${talents}`, 'Talents', 'What comes easier to you than to others', true, arcanaText(month, talents)],
+    [String(money), 'Money', 'How it comes in and what gets in the way', true, arcanaText(money)],
+    [String(love), 'Love', 'What your partner is like', true, arcanaText(love)],
+    [`${past}·${habit}`, 'Carried from the past', 'Habits that keep repeating', true, arcanaText(past, habit)],
+    [`${year}·${base}`, 'Family line', 'What was passed down through your family', true, arcanaText(year, base)],
+    ['0-80', 'Years of life', `What matters most for you now, at age ${age}`, true, arcanaText(reduceToArcana(age))],
+  ] : lang === 'es' ? [
+    [String(center), 'Carácter', 'Quién eres cuando nadie te mira', false, arcanaText(center)],
+    [`${personal}·${social}·${purpose}`, 'Propósito', 'Metas para ti, para los demás y en conjunto', false, arcanaText(personal, social, purpose)],
+    [`${month}·${talents}`, 'Talentos', 'Lo que se te da mejor que a otros', true, arcanaText(month, talents)],
+    [String(money), 'Dinero', 'Por dónde llega y qué lo frena', true, arcanaText(money)],
+    [String(love), 'Amor', 'Cómo encaja tu persona ideal', true, arcanaText(love)],
+    [`${past}·${habit}`, 'Lo que viene del pasado', 'Hábitos que se repiten', true, arcanaText(past, habit)],
+    [`${year}·${base}`, 'Linaje', 'Lo que heredaste de tu familia', true, arcanaText(year, base)],
+    ['0-80', 'Años de vida', `Qué es lo principal para ti ahora, a los ${age} años`, true, arcanaText(reduceToArcana(age))],
+  ] : [
+    [String(center), 'Характер', 'Кто ты, когда никто не смотрит', false, arcanaText(center)],
+    [`${personal}·${social}·${purpose}`, 'Предназначение', 'Цели: для себя, для людей и общая', false, arcanaText(personal, social, purpose)],
+    [`${month}·${talents}`, 'Таланты', 'Что даётся легче, чем другим', true, arcanaText(month, talents)],
+    [String(money), 'Деньги', 'Через что приходят и что мешает', true, arcanaText(money)],
+    [String(love), 'Любовь', 'Каким должен быть твой человек', true, arcanaText(love)],
+    [`${past}·${habit}`, 'Что тянется из прошлого', 'Привычки, которые повторяются', true, arcanaText(past, habit)],
+    [`${year}·${base}`, 'Род', 'Что передалось по роду', true, arcanaText(year, base)],
+    ['0-80', 'Годы жизни', `Что для тебя главное сейчас, в ${age} лет`, true, arcanaText(reduceToArcana(age))],
+  ];
+
+  const centerOver = lang === 'en'
+    ? `Center · ${center} · arcana ${arcana.name}`
+    : lang === 'es'
+      ? `Centro · ${center} · arcano ${arcana.name}`
+      : `Центр · ${center} · аркан ${arcana.name}`;
+  const yearOver = lang === 'en'
+    ? `Your ${thisYear} · personal year`
+    : lang === 'es'
+      ? `Tu ${thisYear} · año personal`
+      : `Твой ${thisYear} · личный год`;
+  const yearTitle = lang === 'en'
+    ? `Personal year ${personalYear}`
+    : lang === 'es'
+      ? `Año personal ${personalYear}`
+      : `Личный год ${personalYear}`;
+  const emptyCell = lang === 'en' ? 'none' : lang === 'es' ? 'no' : 'нет';
+
   return {
     mxV: [day, month, year, base, center, personal, talents, social, past, habit, purpose, money, love],
-    steps: [
-      [`Считаем по дате ${dateText} ${birth.year}`, 'Начинаем с дня рождения'],
-      ['Шаг 1 · День', `Точка слева: ${day}`],
-      ['Шаг 2 · Месяц', `Точка сверху: ${month}`],
-      ['Шаг 3 · Год', `${sumLine(digitsOf(birth.year))} → ${year}`],
-      ['Шаг 4 · Сумма', `${sumLine([day, month, year])} → ${base}`],
-      ['Шаг 5 · Центр', `${sumLine([day, month, year, base])} → ${center}`],
-      ['Готово · классическая методика', 'Нажми на любой раздел, чтобы прочитать'],
-    ],
-    mxs: [
-      [String(center), 'Характер', 'Кто ты, когда никто не смотрит', false, arcanaText(center)],
-      [`${personal}·${social}·${purpose}`, 'Предназначение', 'Цели: для себя, для людей и общая', false, arcanaText(personal, social, purpose)],
-      [`${month}·${talents}`, 'Таланты', 'Что даётся легче, чем другим', true, arcanaText(month, talents)],
-      [String(money), 'Деньги', 'Через что приходят и что мешает', true, arcanaText(money)],
-      [String(love), 'Любовь', 'Каким должен быть твой человек', true, arcanaText(love)],
-      [`${past}·${habit}`, 'Что тянется из прошлого', 'Привычки, которые повторяются', true, arcanaText(past, habit)],
-      [`${year}·${base}`, 'Род', 'Что передалось по роду', true, arcanaText(year, base)],
-      ['0-80', 'Годы жизни', `Что для тебя главное сейчас, в ${age} лет`, true, arcanaText(reduceToArcana(age))],
-    ],
-    mxCenter: { over: `Центр · ${center} · аркан ${arcana.name}`, title: cap(arcana.keyword), text: cap(arcana.essence) },
+    steps,
+    mxs,
+    mxCenter: { over: centerOver, title: cap(arcana.keyword), text: cap(arcana.essence) },
     num: {
       lp: String(lifePath),
       lpTitle: lifeMeaning?.title ?? '',
@@ -291,11 +404,11 @@ function dateFields(birthDate: string, now = new Date()): Record<string, unknown
       pyNums: square.working.join(' · '),
       pySummary: squareSummary(square),
       year: String(personalYear),
-      yearOver: `Твой ${thisYear} · личный год`,
-      yearTitle: `Личный год ${personalYear}`,
+      yearOver,
+      yearTitle,
       yearText: PERSONAL_YEAR[personalYear] ?? '',
     },
-    py: square.cells.map((cell) => [cell.count ? cell.digits : 'нет', SQUARE_CELLS[cell.n]?.title ?? '', cell.count]),
+    py: square.cells.map((cell) => [cell.count ? cell.digits : emptyCell, SQUARE_CELLS[cell.n]?.title ?? '', cell.count]),
   };
 }
 
@@ -307,25 +420,37 @@ function signIndexOf(sign: string): number {
 }
 
 /** People from «Мои карты», in the shape the canvas keeps for a chart. */
-export function buildCanvasPeople(charts: readonly ChartListItem[]): NonNullable<CanvasRealData['people']> {
+export function buildCanvasPeople(charts: readonly ChartListItem[], lang: UiLanguage = getUiLanguage()): NonNullable<CanvasRealData['people']> {
+  const locale = LOCALE_BY_LANG[lang];
   return charts
     .filter((chart) => (chart.subject_type === 'saved_person' || !chart.is_primary) && !chart.archived_at)
     .map((chart) => {
       const canonical = isCanonicalNatalChart(chart.chart_data) ? (chart.chart_data as unknown as NatalChartDataV2) : null;
       const sunSign = canonical?.positions.sun?.sign ?? '';
-      const name = chart.name?.trim() || 'Человек';
-      const birth = [chart.birth_date ? formatDisplayDate(chart.birth_date, 'ru').replace(/(\d{4}) г\./, '$1') : '', chart.birth_time, chart.birth_place].filter(Boolean).join(' · ');
+      const fallbackPerson = lang === 'en' ? 'Person' : lang === 'es' ? 'Persona' : 'Человек';
+      const name = chart.name?.trim() || fallbackPerson;
+      const birthDateFormatted = chart.birth_date
+        ? (lang === 'ru'
+          ? formatDisplayDate(chart.birth_date, 'ru').replace(/(\d{4}) г\./, '$1')
+          : new Date(`${chart.birth_date}T12:00:00Z`).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }))
+        : '';
+      const birth = [birthDateFormatted, chart.birth_time, chart.birth_place].filter(Boolean).join(' · ');
+      const about = lang === 'en' ? `about: ${name}` : lang === 'es' ? `sobre: ${name}` : `про: ${name}`;
+      const title = lang === 'en' ? `Chart: ${name}` : lang === 'es' ? `Carta: ${name}` : `Карта: ${name}`;
+      const storyTitle = lang === 'en' ? `Story: ${name}` : lang === 'es' ? `Historia: ${name}` : `Рассказ: ${name}`;
+      const buyLabel = lang === 'en' ? 'Unlock with NEBO Premium' : lang === 'es' ? 'Abrir con NEBO Premium' : 'Открыть с NEBO Premium';
+      const fullStoryLabel = lang === 'en' ? 'Full story' : lang === 'es' ? 'Historia completa' : 'Весь рассказ';
       return {
         key: `chart${chart.id}`,
         birth: (() => { const parts = parseBirthDate(chart.birth_date); return parts ? [parts.day, parts.month, parts.year] as [number, number, number] : undefined; })(),
         signIdx: sunSign ? signIndexOf(sunSign) : -1,
         who: {
-          other: true, name, gen: name, acc: name, about: `про: ${name}`, sub: birth,
-          over: [name, sunSign ? signRu(sunSign) : ''].filter(Boolean).join(' · '),
-          title: `Карта: ${name}`, storyTitle: `Рассказ: ${name}`, buyLabel: 'Открыть с NEBO Premium', price: '', note: '',
-          chReal: { story: [{ title: 'Весь рассказ', sub: '', locked: true, paras: [] }], topics: [] },
-          ...(canonical ? chartFields(canonical) : { nat: [], big3: [['', ''], ['', ''], ['', '']], highlights: [] }),
-          ...(chart.birth_date ? dateFields(chart.birth_date) : {}),
+          other: true, name, gen: name, acc: name, about, sub: birth,
+          over: [name, sunSign ? localizedSignName(sunSign, lang) : ''].filter(Boolean).join(' · '),
+          title, storyTitle, buyLabel, price: '', note: '',
+          chReal: { story: [{ title: fullStoryLabel, sub: '', locked: true, paras: [] }], topics: [] },
+          ...(canonical ? chartFields(canonical, lang) : { nat: [], big3: [['', ''], ['', ''], ['', '']], highlights: [] }),
+          ...(chart.birth_date ? dateFields(chart.birth_date, new Date(), lang) : {}),
           // The highlights speak to «ты»: they belong to the person's own chart.
           highlights: [],
         },
@@ -406,19 +531,22 @@ export function buildCanvasOracle(openAccess: () => boolean) {
 }
 
 /** «Покупки»: what this person really owns. */
-export function buildCanvasPurchases(profile: UserProfile, snapshot: PurchasesSnapshot): string[][] {
-  const dayText = (value: string) => new Date(value).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+export function buildCanvasPurchases(profile: UserProfile, snapshot: PurchasesSnapshot, lang: UiLanguage = getUiLanguage()): string[][] {
+  const dayText = (value: string) => new Date(value).toLocaleDateString(LOCALE_BY_LANG[lang], { day: 'numeric', month: 'long' });
+  const until = (value: string) => lang === 'en' ? `until ${dayText(value)}` : lang === 'es' ? `hasta ${dayText(value)}` : `до ${dayText(value)}`;
+  const left = (count: number) => lang === 'en' ? `left: ${count}` : lang === 'es' ? `quedan: ${count}` : `осталось: ${count}`;
+  const giftTitle = (months: number) => lang === 'en' ? `Premium Gift · ${months} mo.` : lang === 'es' ? `Regalo Premium · ${months} meses` : `Подарок Premium · ${months} мес.`;
   const rows: string[][] = [];
-  if (profile.isPremium) rows.push(['plus', 'NEBO Premium', 'подписка', profile.premiumUntil ? `до ${dayText(profile.premiumUntil)}` : '']);
-  if (snapshot.esoUntil && Date.parse(snapshot.esoUntil) > Date.now()) rows.push(['tarot', 'Таро, руны и числа на год', 'эзотерика', `до ${dayText(snapshot.esoUntil)}`]);
-  if (snapshot.astroUntil && Date.parse(snapshot.astroUntil) > Date.now()) rows.push(['chats', 'Безлимит Астролога NEBO', 'чат без ограничений', `до ${dayText(snapshot.astroUntil)}`]);
+  if (profile.isPremium) rows.push(['plus', 'NEBO Premium', 'подписка', profile.premiumUntil ? until(profile.premiumUntil) : '']);
+  if (snapshot.esoUntil && Date.parse(snapshot.esoUntil) > Date.now()) rows.push(['tarot', 'Таро, руны и числа на год', 'эзотерика', until(snapshot.esoUntil)]);
+  if (snapshot.astroUntil && Date.parse(snapshot.astroUntil) > Date.now()) rows.push(['chats', 'Безлимит Астролога NEBO', 'чат без ограничений', until(snapshot.astroUntil)]);
   if (snapshot.natalFull) rows.push(['natal', 'Натальная карта целиком', 'навсегда', 'открыта']);
   if (snapshot.yearAhead) rows.push(['calendar', 'Год вперёд', 'навсегда', 'открыт']);
-  if (snapshot.questionCredits) rows.push(['chats', 'Вопросы о карте', 'не сгорают', `осталось: ${snapshot.questionCredits}`]);
-  if (snapshot.personCredits) rows.push(['people', 'Разбор пары', 'не сгорает', `осталось: ${snapshot.personCredits}`]);
-  if (snapshot.posterCredits) rows.push(['poster', 'Постер', 'можно сделать', `осталось: ${snapshot.posterCredits}`]);
-  if (snapshot.spreadCredits > 0) rows.push(['tarot', 'Расклады таро и рун', 'не сгорают', `осталось: ${snapshot.spreadCredits}`]);
-  snapshot.giftCodes.forEach((gift) => rows.push(['gift', `Подарок Premium · ${gift.months} мес.`, gift.code, gift.redeemed ? 'использован' : 'не использован']));
+  if (snapshot.questionCredits) rows.push(['chats', 'Вопросы о карте', 'не сгорают', left(snapshot.questionCredits)]);
+  if (snapshot.personCredits) rows.push(['people', 'Разбор пары', 'не сгорает', left(snapshot.personCredits)]);
+  if (snapshot.posterCredits) rows.push(['poster', 'Постер', 'можно сделать', left(snapshot.posterCredits)]);
+  if (snapshot.spreadCredits > 0) rows.push(['tarot', 'Расклады таро и рун', 'не сгорают', left(snapshot.spreadCredits)]);
+  snapshot.giftCodes.forEach((gift) => rows.push(['gift', giftTitle(gift.months), gift.code, gift.redeemed ? 'использован' : 'не использован']));
   return rows;
 }
 
@@ -433,14 +561,33 @@ export type CanvasPeriod = {
   text: Record<string, string>;
 };
 
-const WEEK_DOWS = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
-const MONTH_SHORT = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
-const MONTH_NOM = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+const WEEK_DOWS_BY_LANG: Record<UiLanguage, readonly string[]> = {
+  ru: ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'],
+  en: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+  es: ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'],
+};
+const MONTH_SHORT_BY_LANG: Record<UiLanguage, readonly string[]> = {
+  ru: ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'],
+  en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+  es: ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'],
+};
+const MONTH_NOM_BY_LANG: Record<UiLanguage, readonly string[]> = {
+  ru: ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'],
+  en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+  es: ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'],
+};
+const WEEK_DOWS = WEEK_DOWS_BY_LANG.ru;
+const MONTH_SHORT = MONTH_SHORT_BY_LANG.ru;
+const MONTH_NOM = MONTH_NOM_BY_LANG.ru;
 const dayKeyLocal = (date: Date): string => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-const longDate = (key: string): string => new Date(`${key}T12:00:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+const longDate = (key: string, lang: UiLanguage = 'ru'): string => new Date(`${key}T12:00:00`).toLocaleDateString(LOCALE_BY_LANG[lang], { day: 'numeric', month: 'long' });
+
+export function localizedMonthLabel(month: number, year: number, lang: UiLanguage = 'ru'): string {
+  return `${MONTH_NOM_BY_LANG[lang][month - 1]} ${year}`;
+}
 
 /** Week and month from the same calendar as the old screens: transits to this person's chart and the real sky. */
-export function buildCanvasPeriod(engine: typeof import('astronomy-engine'), profile: UserProfile, chart: NatalChartData | null): CanvasPeriod | null {
+export function buildCanvasPeriod(engine: typeof import('astronomy-engine'), profile: UserProfile, chart: NatalChartData | null, lang: UiLanguage = 'ru'): CanvasPeriod | null {
   const now = new Date();
   const todayKey = dayKeyLocal(now);
   const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
@@ -461,52 +608,79 @@ export function buildCanvasPeriod(engine: typeof import('astronomy-engine'), pro
   const todayIndex = days.findIndex((day) => day.dayKey === todayKey);
   const eased = days.map((day, index) => Math.round(((dayEase(day, lunar[index], sunIndex >= 0 ? sunIndex : null) + 1.5) / 3) * 100));
   const weekDays = days.slice(0, 7);
-  const teaser = buildWeekTeaser({ days: weekDays, fromKey: todayKey, toKey: weekDays[6].dayKey, hasNatal: Boolean(natal), language: 'ru' });
+  const teaser = buildWeekTeaser({ days: weekDays, fromKey: todayKey, toKey: weekDays[6].dayKey, hasNatal: Boolean(natal), language: lang === 'ru' ? 'ru' : 'en' });
   const monthOf = (key: string) => Number(key.slice(5, 7)) - 1;
   const firstMonth = monthOf(days[0].dayKey);
   const lastMonth = monthOf(days[34].dayKey);
-  const shortLabel = (key: string, withMonth: boolean) => `${Number(key.slice(8, 10))}${withMonth ? ` ${MONTH_SHORT[monthOf(key)]}` : ''}`;
+  const monthShort = MONTH_SHORT_BY_LANG[lang];
+  const monthNom = MONTH_NOM_BY_LANG[lang];
+  const weekDows = WEEK_DOWS_BY_LANG[lang];
+  const shortLabel = (key: string, withMonth: boolean) => `${Number(key.slice(8, 10))}${withMonth ? ` ${monthShort[monthOf(key)]}` : ''}`;
   const dayMap: CanvasPeriod['days'] = {};
   days.forEach((day, index) => {
     const face = dayFace(day, lunar[index]);
     const details = [...day.sky, ...day.personal].map((event) => event.body).filter(Boolean);
     const moonLoc = day.moonSignIn ? (day.moonSignIn === 'Льве' ? 'во Льве' : `в ${day.moonSignIn}`) : '';
+    const calmFallback = lang === 'en'
+      ? 'The Moon sets a calm, gentle tone: a good day for warm talks, comfort, and moving at your own pace.'
+      : lang === 'es'
+        ? 'La Luna marca un tono tranquilo y suave: buen día para charlas cercanas, calma y planes a tu ritmo.'
+        : `Луна ${moonLoc} задаёт спокойный, мягкий тон: день хорошо подходит для душевного общения, уюта и планов в своём комфортном ритме.`;
     dayMap[day.dayKey] = {
-      date: longDate(day.dayKey),
+      date: longDate(day.dayKey, lang),
       title: face.title,
-      text: details.join(' ') || `Луна ${moonLoc} задаёт спокойный, мягкий тон: день хорошо подходит для душевного общения, уюта и планов в своём комфортном ритме.`,
+      text: details.join(' ') || calmFallback,
     };
   });
   const events: string[][] = [];
   for (const day of days) {
     if (day.dayKey < todayKey) continue;
-    for (const event of [...day.sky, ...day.personal]) events.push([String(Number(day.dayKey.slice(8, 10))), MONTH_SHORT[monthOf(day.dayKey)], event.headline, event.body]);
+    for (const event of [...day.sky, ...day.personal]) events.push([String(Number(day.dayKey.slice(8, 10))), monthShort[monthOf(day.dayKey)], event.headline, event.body]);
   }
+  const periodCopy = lang === 'en' ? {
+    weekTitle: teaser[0] ?? 'Your week',
+    weekLock: 'more in Premium',
+    remind: `Remind on ${longDate(todayKey, lang)}`,
+    weekMood: 'Mood is calculated from transits to your chart and the Moon.',
+    monthMood: 'See which days are easier and which are heavier.',
+  } : lang === 'es' ? {
+    weekTitle: teaser[0] ?? 'Tu semana',
+    weekLock: 'más en Premium',
+    remind: `Recordar el ${longDate(todayKey, lang)}`,
+    weekMood: 'El ánimo se calcula según los tránsitos a tu carta y la Luna.',
+    monthMood: 'Mira qué días son más ligeros y cuáles más intensos.',
+  } : {
+    weekTitle: teaser[0] ?? 'Твоя неделя',
+    weekLock: 'дальше в Premium',
+    remind: `Напомнить ${longDate(todayKey, 'ru')}`,
+    weekMood: 'Настроение посчитано по транзитам к твоей карте и Луне.',
+    monthMood: 'Видно, какие дни легче, а какие труднее.',
+  };
   return {
     todayIndex,
     mood: eased,
     ticks: [0, 7, 14, 21, 28].map((index) => [index, shortLabel(days[index].dayKey, index === 0 || monthOf(days[index].dayKey) !== monthOf(days[index - 7].dayKey))]),
     week: weekDays.map((day, index) => {
       const face = dayFace(day, lunar[index]);
-      return { dow: WEEK_DOWS[index], num: Number(day.dayKey.slice(8, 10)), icon: face.icon, text: face.title, state: day.dayKey < todayKey ? 'past' : day.dayKey === todayKey ? 'today' : 'future' };
+      return { dow: weekDows[index], num: Number(day.dayKey.slice(8, 10)), icon: face.icon, text: face.title, state: day.dayKey < todayKey ? 'past' : day.dayKey === todayKey ? 'today' : 'future' };
     }),
     cells: days.map((day) => ({ key: day.dayKey, d: Number(day.dayKey.slice(8, 10)), good: day.tone === 'good', rx: day.mercuryRetrograde, quarter: day.moonQuarter ?? null, today: day.dayKey === todayKey })),
     events: events.slice(0, 12),
     days: dayMap,
     text: {
-      weekRange: `${longDate(weekDays[0].dayKey).split(' ')[0]} - ${longDate(weekDays[6].dayKey)}`,
-      weekTitle: teaser[0] ?? 'Твоя неделя',
+      weekRange: `${longDate(weekDays[0].dayKey, lang).split(' ')[0]} - ${longDate(weekDays[6].dayKey, lang)}`,
+      weekTitle: periodCopy.weekTitle,
       weekText: teaser.slice(1).join(' '),
-      monthTitle: firstMonth === lastMonth ? MONTH_NOM[firstMonth] : `${MONTH_NOM[firstMonth]} - ${MONTH_NOM[lastMonth].toLowerCase()}`,
-      weekLock: 'дальше в Premium',
-      remind: `Напомнить ${longDate(todayKey)}`,
-      weekMood: 'Настроение посчитано по транзитам к твоей карте и Луне.',
-      monthMood: 'Видно, какие дни легче, а какие труднее.',
+      monthTitle: firstMonth === lastMonth ? monthNom[firstMonth] : `${monthNom[firstMonth]} - ${monthNom[lastMonth].toLowerCase()}`,
+      weekLock: periodCopy.weekLock,
+      remind: periodCopy.remind,
+      weekMood: periodCopy.weekMood,
+      monthMood: periodCopy.monthMood,
     },
   };
 }
 
-const MONTH_LABEL = (month: number, year: number): string => `${MONTH_NOM[month - 1]} ${year}`;
+const MONTH_LABEL = (month: number, year: number, lang: UiLanguage = 'ru'): string => `${MONTH_NOM_BY_LANG[lang][month - 1]} ${year}`;
 
 const MONTH_GEN_RU = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 
@@ -819,32 +993,160 @@ const CALM_MONTH_FALLBACKS: ReadonlyArray<YearMonthTemplate> = [
   },
 ];
 
+const YEAR_PLANET_BY_LANG: Record<UiLanguage, Record<string, string>> = {
+  ru: YEAR_PLANET_RU,
+  en: { Sun: 'Sun', Venus: 'Venus', Mars: 'Mars', Jupiter: 'Jupiter', Saturn: 'Saturn' },
+  es: { Sun: 'el Sol', Venus: 'Venus', Mars: 'Marte', Jupiter: 'Júpiter', Saturn: 'Saturno' },
+};
+
+const YEAR_POINT_BY_LANG: Record<UiLanguage, Record<string, string>> = {
+  ru: YEAR_POINT_GEN,
+  en: {
+    sun: 'your Sun (confidence and personal goals)',
+    moon: 'your Moon (mood, home, and loved ones)',
+    venus: 'your Venus (love, taste, and money)',
+    mars: 'your Mars (energy, drive, and action)',
+    ascendant: 'your Ascendant (how others see you)',
+  },
+  es: {
+    sun: 'tu Sol (confianza y metas personales)',
+    moon: 'tu Luna (ánimo, hogar y seres queridos)',
+    venus: 'tu Venus (amor, gusto y dinero)',
+    mars: 'tu Marte (energía, empuje y acción)',
+    ascendant: 'tu Ascendente (cómo te ven los demás)',
+  },
+};
+
+const YEAR_ASPECT_WHY_BY_LANG: Record<UiLanguage, Record<number, { good: string; hard: string }>> = {
+  ru: YEAR_ASPECT_WHY,
+  en: {
+    0: {
+      good: 'forms an exact conjunction, lighting up this area of your life',
+      hard: 'forms a tight conjunction, bringing noticeably more events and emotions here than usual',
+    },
+    60: {
+      good: 'opens a favorable window of opportunity: take the first step and events will carry you forward',
+      hard: 'nudges you toward changes that feel bothersome at first but pay off quickly',
+    },
+    120: {
+      good: 'offers strong support, so things fall into place easily without extra struggle',
+      hard: 'amplifies the current backdrop and asks you not to leave key matters to chance',
+    },
+    90: {
+      good: 'adds healthy drive and helps move forward what has long been postponed',
+      hard: 'tests your patience: old habits stall here, while a calm adjustment brings real growth',
+    },
+    180: {
+      good: 'highlights important choices through other people and partners',
+      hard: 'tests the balance between your wishes and others expectations, so rushing or pushing will not help',
+    },
+  },
+  es: {
+    0: {
+      good: 'forma una conjunción exacta, activando con fuerza esta área de tu vida',
+      hard: 'forma una conjunción estrecha, trayendo más sucesos y emociones de lo habitual',
+    },
+    60: {
+      good: 'abre una ventana favorable de oportunidades: da el primer paso y las circunstancias te impulsarán',
+      hard: 'te empuja hacia cambios que al principio parecen molestos, pero compensan pronto',
+    },
+    120: {
+      good: 'brinda un apoyo sólido, así que todo fluye con facilidad y sin esfuerzo extra',
+      hard: 'intensifica el ambiente actual y pide no dejar los asuntos importantes al azar',
+    },
+    90: {
+      good: 'aporta impulso sano y ayuda a destrabar lo que llevabas tiempo posponiendo',
+      hard: 'pone a prueba tu paciencia: los viejos métodos se atascan, pero un ajuste sereno trae crecimiento',
+    },
+    180: {
+      good: 'pone el foco en decisiones clave a través de otras personas y socios',
+      hard: 'pone a prueba el equilibrio entre tus deseos y las expectativas ajenas, así que no conviene apresurarse ni presionar',
+    },
+  },
+};
+
+const SKY_EVENT_LOCALIZED: Record<string, { en: [string, string]; es: [string, string] }> = {
+  'Полное лунное затмение': {
+    en: ['total lunar eclipse', 'strong emotions and unexpected outcomes, avoid rushed decisions'],
+    es: ['eclipse lunar total', 'emociones intensas y resultados inesperados, evita decisiones bruscas'],
+  },
+  'Частичное лунное затмение': {
+    en: ['partial lunar eclipse', 'strong emotions and unexpected outcomes, avoid rushed decisions'],
+    es: ['eclipse lunar parcial', 'emociones intensas y resultados inesperados, evita decisiones bruscas'],
+  },
+  'Полное солнечное затмение': {
+    en: ['total solar eclipse', 'a good time to close an old chapter and start fresh'],
+    es: ['eclipse solar total', 'buen momento para cerrar lo viejo y empezar desde cero'],
+  },
+  'Кольцеобразное солнечное затмение': {
+    en: ['annular solar eclipse', 'a good time to close an old chapter and start fresh'],
+    es: ['eclipse solar anular', 'buen momento para cerrar lo viejo y empezar desde cero'],
+  },
+  'Частичное солнечное затмение': {
+    en: ['partial solar eclipse', 'a good time to close an old chapter and start fresh'],
+    es: ['eclipse solar parcial', 'buen momento para cerrar lo viejo y empezar desde cero'],
+  },
+  'Начинается ретроградный Меркурий': {
+    en: ['Mercury retrograde begins', 'double-check agreements, tickets, and messages before sending'],
+    es: ['comienza Mercurio retrógrado', 'revisa bien acuerdos, billetes y mensajes antes de enviarlos'],
+  },
+  'Меркурий снова идёт прямо': {
+    en: ['Mercury turns direct again', 'a good moment to return to major agreements and big purchases'],
+    es: ['Mercurio vuelve a ir directo', 'buen momento para retomar contratos importantes y compras grandes'],
+  },
+};
+
+function formatLocalizedDayMonth(dayNum: number, month: number, lang: UiLanguage): string {
+  if (lang === 'en') return `${MONTH_NOM_BY_LANG.en[month - 1]} ${dayNum}`;
+  if (lang === 'es') return `${dayNum} de ${MONTH_NOM_BY_LANG.es[month - 1].toLowerCase()}`;
+  return `${dayNum} ${MONTH_GEN_RU[month - 1]}`;
+}
+
 function describeYearCause(
   lead: CalendarDay['personal'][number] | undefined,
   secondary: CalendarDay['personal'][number] | undefined,
-  monthGen: string,
+  month: number,
+  lang: UiLanguage,
 ): string {
+  // Structural prefix "Что влияет и почему: " is parsed and stripped by canvasLogic.js parseYearText.
   if (!lead) {
+    if (lang === 'en') return 'Что влияет и почему: There are no sharp or tense transits to your birth chart this month, so nothing from outside throws off your natural rhythm.';
+    if (lang === 'es') return 'Что влияет и почему: Este mes no hay tránsitos bruscos ni tensos hacia tu carta natal, así que nada externo altera tu propio ritmo.';
     return 'Что влияет и почему: В этом месяце к твоей натальной карте нет резких или напряжённых транзитов, поэтому ничего со стороны не сбивает твой собственный ритм.';
   }
   const dayNum = Number(lead.dayKey.slice(8, 10));
-  const planetName = YEAR_PLANET_RU[lead.planet] || lead.planet;
-  const pointText = YEAR_POINT_GEN[lead.point] || 'твоей карты';
-  const whyText = YEAR_ASPECT_WHY[lead.aspect]?.[lead.tone] || 'заметно влияет на фон месяца';
-  let line = `Что влияет и почему: Около ${dayNum} ${monthGen} ${planetName} касается ${pointText} и ${whyText}.`;
+  const planetName = YEAR_PLANET_BY_LANG[lang][lead.planet] || lead.planet;
+  const pointText = YEAR_POINT_BY_LANG[lang][lead.point] || (lang === 'en' ? 'your chart' : lang === 'es' ? 'tu carta' : 'твоей карты');
+  const whyText = YEAR_ASPECT_WHY_BY_LANG[lang][lead.aspect]?.[lead.tone]
+    || (lang === 'en' ? 'noticeably shapes the tone of the month' : lang === 'es' ? 'influye de forma notable en el tono del mes' : 'заметно влияет на фон месяца');
+  const dateLabel = formatLocalizedDayMonth(dayNum, month, lang);
+  let line = lang === 'en'
+    ? `Что влияет и почему: Around ${dateLabel}, ${planetName} touches ${pointText} and ${whyText}.`
+    : lang === 'es'
+      ? `Что влияет и почему: Alrededor del ${dateLabel}, ${planetName} activa ${pointText} y ${whyText}.`
+      : `Что влияет и почему: Около ${dateLabel} ${planetName} касается ${pointText} и ${whyText}.`;
   if (secondary && secondary.planet !== lead.planet) {
     const secDay = Number(secondary.dayKey.slice(8, 10));
-    const secPlanet = YEAR_PLANET_RU[secondary.planet] || secondary.planet;
-    const secMood = secondary.tone === 'good'
-      ? 'дополнительно поддерживает твои планы'
-      : 'просит чуть больше внимательности в мелочах';
-    line += ` А около ${secDay} ${monthGen} подключается ${secPlanet} и ${secMood}.`;
+    const secDate = formatLocalizedDayMonth(secDay, month, lang);
+    const secPlanet = YEAR_PLANET_BY_LANG[lang][secondary.planet] || secondary.planet;
+    if (lang === 'en') {
+      const secMood = secondary.tone === 'good' ? 'gives your plans an extra boost' : 'asks for a bit more care with the details';
+      line += ` Around ${secDate}, ${secPlanet} also steps in and ${secMood}.`;
+    } else if (lang === 'es') {
+      const secMood = secondary.tone === 'good' ? 'da un apoyo adicional a tus planes' : 'pide un poco más de atención a los detalles';
+      line += ` Hacia el ${secDate}, ${secPlanet} también se suma y ${secMood}.`;
+    } else {
+      const secMood = secondary.tone === 'good'
+        ? 'дополнительно поддерживает твои планы'
+        : 'просит чуть больше внимательности в мелочах';
+      line += ` А около ${secDate} подключается ${secPlanet} и ${secMood}.`;
+    }
   }
   return line;
 }
 
 /** «Год вперёд»: twelve months from the same calendar of transits to this person's chart. */
-export function buildCanvasYear(engine: typeof import('astronomy-engine'), profile: Pick<UserProfile, 'birthTimezone'>, chart: NatalChartData | null, now = new Date()) {
+export function buildCanvasYear(engine: typeof import('astronomy-engine'), profile: Pick<UserProfile, 'birthTimezone'>, chart: NatalChartData | null, now = new Date(), lang: UiLanguage = getUiLanguage()) {
   const natal = natalPointsFromChart(chart);
   // Pre-build each calendar year cleanly in Jan..Dec order so rolling and calendar-year views share the exact same month objects with zero repeated titles!
   type MonthEntry = { row: string[]; label: string; love: number; work: number; money: number; hard: number };
@@ -873,27 +1175,42 @@ export function buildCanvasYear(engine: typeof import('astronomy-engine'), profi
         if (fresh) deep = fresh;
       }
       usedTitles.add(deep.title);
-      const causeLine = describeYearCause(lead, secondary, monthGen);
+      const causeLine = describeYearCause(lead, secondary, month, lang);
       const keyNums = Array.from(new Set([
         ...days.filter((d) => d.personal.some((e) => e.tone === 'good')).slice(0, 3).map((d) => Number(d.dayKey.slice(8, 10))),
         ...days.filter((d) => d.eclipse).slice(0, 1).map((d) => Number(d.dayKey.slice(8, 10))),
       ])).sort((a, b) => a - b).slice(0, 3);
       const keyDatesLine = keyNums.length
-        ? `Важные дни месяца: ${keyNums.join(', ')} ${monthGen}.`
+        ? (lang === 'en'
+          ? `Важные дни месяца: ${keyNums.join(', ')} ${MONTH_NOM_BY_LANG.en[month - 1]}.`
+          : lang === 'es'
+            ? `Важные дни месяца: ${keyNums.join(', ')} de ${MONTH_NOM_BY_LANG.es[month - 1].toLowerCase()}.`
+            : `Важные дни месяца: ${keyNums.join(', ')} ${monthGen}.`)
         : '';
       const skyHeadline = skyLead
         ? skyLead.headline.replace(/^([А-ЯЁ])/u, (ch) =>
             /^(Меркурий|Венера|Марс|Юпитер|Сатурн|Уран|Нептун|Плутон|Солнце|Луна)/u.test(skyLead.headline) ? ch : ch.toLowerCase(),
           )
         : '';
-      const skyNote = skyLead
-        ? `На общем небе ${Number(skyLead.dayKey.slice(8, 10))} ${monthGen}: ${skyHeadline} - ${skyLead.body.charAt(0).toLowerCase()}${skyLead.body.slice(1).replace(/\.$/, '')}.`
-        : '';
-      const fullBody = [deep.body, causeLine, deep.actions, skyNote, keyDatesLine].filter(Boolean).join('\n\n');
+      let skyNote = '';
+      if (skyLead) {
+        const skyDay = Number(skyLead.dayKey.slice(8, 10));
+        const localizedSky = lang === 'ru' ? null : SKY_EVENT_LOCALIZED[skyLead.headline]?.[lang];
+        if (localizedSky) {
+          const [locHead, locBody] = localizedSky;
+          skyNote = lang === 'en'
+            ? `In the wider sky on ${formatLocalizedDayMonth(skyDay, month, 'en')}: ${locHead} - ${locBody}.`
+            : `En el cielo general el ${formatLocalizedDayMonth(skyDay, month, 'es')}: ${locHead} - ${locBody}.`;
+        } else {
+          skyNote = `На общем небе ${skyDay} ${monthGen}: ${skyHeadline} - ${skyLead.body.charAt(0).toLowerCase()}${skyLead.body.slice(1).replace(/\.$/, '')}.`;
+        }
+      }
+      const bodyText = lang === 'ru' ? deep.body : t(deep.body);
+      const fullBody = [bodyText, causeLine, deep.actions, skyNote, keyDatesLine].filter(Boolean).join('\n\n');
       const tone = good > hard + 2 ? 'good' : hard > good + 2 ? 'hard' : good + hard === 0 ? 'calm' : 'mix';
       byYearMonth.set(`${calYear}-${String(month).padStart(2, '0')}`, {
         row: [MONTH_LABEL(month, calYear), deep.title, fullBody, tone],
-        label: MONTH_NOM[month - 1].toLowerCase(),
+        label: lang === 'en' ? MONTH_NOM_BY_LANG.en[month - 1] : MONTH_NOM_BY_LANG[lang][month - 1].toLowerCase(),
         love: personal.filter(event => event.planet === 'Venus' && event.tone === 'good').length,
         work: personal.filter(event => event.planet === 'Mars' && event.tone === 'good').length,
         money: personal.filter(event => event.planet === 'Jupiter' && event.tone === 'good').length,
@@ -925,8 +1242,9 @@ export function buildCanvasYear(engine: typeof import('astronomy-engine'), profi
         .slice(0, 2)
         .sort((a, b) => a.idx - b.idx)
         .map((x) => x.m.label);
-      if (!picked.length) return 'ровный год';
-      return picked.length === 2 ? `${picked[0]} и ${picked[1]}` : picked[0];
+      if (!picked.length) return lang === 'en' ? 'steady year' : lang === 'es' ? 'año parejo' : 'ровный год';
+      const joiner = lang === 'en' ? ' and ' : lang === 'es' ? ' y ' : ' и ';
+      return picked.length === 2 ? `${picked[0]}${joiner}${picked[1]}` : picked[0];
     };
     const result = {
       rows: entries.map(m => m.row),
@@ -947,7 +1265,7 @@ const MOOD_ASPECTS: ReadonlyArray<[number, number]> = [[0, 0.6], [60, 0.8], [90,
 const MOOD_WEIGHTS: Record<string, number> = { sun: 1, moon: 1.3, mercury: 0.6, venus: 0.9, mars: 1.1, jupiter: 0.7, saturn: 1 };
 
 /** The mood of the day: the Moon hour by hour against this person's own planets. */
-export function buildCanvasMood(engine: typeof import('astronomy-engine'), chart: NatalChartData | null): NonNullable<CanvasRealData['mood']> | null {
+export function buildCanvasMood(engine: typeof import('astronomy-engine'), chart: NatalChartData | null, lang: UiLanguage = getUiLanguage()): NonNullable<CanvasRealData['mood']> | null {
   if (!chart || !isCanonicalNatalChart(chart)) return null;
   const canonical = chart as unknown as NatalChartDataV2;
   const now = new Date();
@@ -969,15 +1287,31 @@ export function buildCanvasMood(engine: typeof import('astronomy-engine'), chart
   });
   const mean = (from: number, to: number) => hours.slice(from, to).reduce((sum, value) => sum + value, 0) / (to - from);
   const level = (value: number) => (value >= 62 ? 'hi' : value >= 44 ? 'mid' : 'low');
-  const word = (value: number) => (value >= 62 ? 'легко' : value >= 44 ? 'ровно' : 'напряжённее');
-  const parts: Array<[string, number]> = [['Утро', mean(0, 5)], ['День', mean(5, 11)], ['Вечер', mean(11, 15)], ['Ночь', mean(15, 18)]];
+  const word = (value: number) => {
+    if (lang === 'en') return value >= 62 ? 'easy' : value >= 44 ? 'steady' : 'tenser';
+    if (lang === 'es') return value >= 62 ? 'ligero' : value >= 44 ? 'estable' : 'más tenso';
+    return value >= 62 ? 'легко' : value >= 44 ? 'ровно' : 'напряжённее';
+  };
+  const labels = lang === 'en'
+    ? ['Morning', 'Day', 'Evening', 'Night']
+    : lang === 'es'
+      ? ['Mañana', 'Día', 'Tarde', 'Noche']
+      : ['Утро', 'День', 'Вечер', 'Ночь'];
+  const parts: Array<[string, number]> = [[labels[0], mean(0, 5)], [labels[1], mean(5, 11)], [labels[2], mean(11, 15)], [labels[3], mean(15, 18)]];
   const hour = now.getHours();
+  const w0 = word(parts[0][1]);
+  const w1 = word(parts[1][1]);
+  const w2 = word(parts[2][1]);
+  const sameAllDay = w0 === w1 && w1 === w2;
+  const text = lang === 'en'
+    ? (sameAllDay ? `All day feels ${w0}, with no sharp swings` : `Morning: ${w0}, afternoon: ${w1}, evening: ${w2}`)
+    : lang === 'es'
+      ? (sameAllDay ? `Todo el día se siente ${w0}, sin cambios bruscos` : `Mañana: ${w0}, tarde: ${w1}, noche: ${w2}`)
+      : (sameAllDay ? `Весь день ${w0}, без резких перепадов` : `Утром ${w0}, днём ${w1}, вечером ${w2}`);
   return {
     hours,
     faces: parts.map(([label, value]) => [label, word(value), level(value)]),
     nowFace: hour < 12 ? 0 : hour < 18 ? 1 : hour < 22 ? 2 : 3,
-    text: word(parts[0][1]) === word(parts[1][1]) && word(parts[1][1]) === word(parts[2][1])
-      ? `Весь день ${word(parts[0][1])}, без резких перепадов`
-      : `Утром ${word(parts[0][1])}, днём ${word(parts[1][1])}, вечером ${word(parts[2][1])}`,
+    text,
   };
 }

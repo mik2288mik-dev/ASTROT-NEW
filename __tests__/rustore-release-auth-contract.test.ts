@@ -79,11 +79,11 @@ describe('RuStore account-auth release contract', () => {
 
   it('does not report missing Google credentials in the RuStore auth contract', () => {
     const env = releaseEnvironment('rustore');
-    delete env.GOOGLE_AUTH_CLIENT_ID;
+    delete env.GOOGLE_AUTH_WEB_CLIENT_ID;
     delete env.GOOGLE_AUTH_CLIENT_SECRET;
 
     const result = validateRelease(env);
-    expect(`${result.stdout}\n${result.stderr}`).not.toContain('GOOGLE_AUTH_CLIENT_ID is required');
+    expect(`${result.stdout}\n${result.stderr}`).not.toContain('GOOGLE_AUTH_WEB_CLIENT_ID is required');
     expect(`${result.stdout}\n${result.stderr}`).not.toContain('GOOGLE_AUTH_CLIENT_SECRET is required');
     expect(result.stderr).not.toContain(
       'NEXT_PUBLIC_RUSTORE_PAYMENTS_ENABLED must be enabled for a RuStore release with subscriptions',
@@ -100,20 +100,21 @@ describe('RuStore account-auth release contract', () => {
     expect(getAccountAuthCapabilities('native')).toMatchObject({ vk: false });
   });
 
-  it('keeps Google credentials mandatory for the future Google Play release branch', () => {
+  it('requires a Web Client ID, never a Google secret, for the Google Play bundle', () => {
     const env = releaseEnvironment('google_play');
-    delete env.GOOGLE_AUTH_CLIENT_ID;
+    env.NEBO_PLAY_GOOGLE_IDENTITY = '1';
+    delete env.GOOGLE_AUTH_WEB_CLIENT_ID;
     delete env.GOOGLE_AUTH_CLIENT_SECRET;
 
     const result = validateRelease(env);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('GOOGLE_AUTH_CLIENT_ID is required');
-    expect(result.stderr).toContain('GOOGLE_AUTH_CLIENT_SECRET is required');
+    expect(result.stderr).toContain('GOOGLE_AUTH_WEB_CLIENT_ID is required');
+    expect(result.stderr).not.toContain('GOOGLE_AUTH_CLIENT_SECRET');
   });
 
   it('rejects a release when OTP HMAC and rate-limit secrets are the same value', () => {
     const env = releaseEnvironment('rustore');
-    env.GOOGLE_AUTH_CLIENT_ID = 'google-web-client.apps.googleusercontent.com';
+    env.GOOGLE_AUTH_WEB_CLIENT_ID = 'google-web-client.apps.googleusercontent.com';
     env.GOOGLE_AUTH_CLIENT_SECRET = 'google-server-secret';
     env.AUTH_RATE_LIMIT_SECRET = env.EMAIL_OTP_HASH_SECRET;
 
@@ -151,7 +152,7 @@ describe('RuStore account-auth release contract', () => {
   it('reports Google unavailable to RuStore clients even when Google credentials exist', () => {
     (process.env as Record<string, string | undefined>).NODE_ENV = 'production';
     process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL = 'rustore';
-    process.env.GOOGLE_AUTH_CLIENT_ID = 'google-web-client.apps.googleusercontent.com';
+    process.env.GOOGLE_AUTH_WEB_CLIENT_ID = 'google-web-client.apps.googleusercontent.com';
     process.env.GOOGLE_AUTH_CLIENT_SECRET = 'google-server-secret';
     process.env.APP_SESSION_SECRET = 'app-session-secret-that-is-at-least-32-bytes';
     process.env.AUTH_RATE_LIMIT_SECRET = 'rate-limit-secret-that-is-at-least-32-bytes';
@@ -159,6 +160,7 @@ describe('RuStore account-auth release contract', () => {
     process.env.EMAIL_OTP_DELIVERY_URL = 'https://mailer.example.test/auth-code';
     process.env.EMAIL_OTP_DELIVERY_SECRET = 'email-delivery-secret';
 
+    process.env.GOOGLE_PLAY_NATIVE_AUTH_ENABLED = '1';
     expect(getAccountAuthCapabilities('native')).toMatchObject({ google: false });
 
     process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL = 'google_play';
@@ -168,7 +170,7 @@ describe('RuStore account-auth release contract', () => {
   it('fails closed for Google when a production distribution channel is missing', () => {
     (process.env as Record<string, string | undefined>).NODE_ENV = 'production';
     delete process.env.NEXT_PUBLIC_DISTRIBUTION_CHANNEL;
-    process.env.GOOGLE_AUTH_CLIENT_ID = 'google-web-client.apps.googleusercontent.com';
+    process.env.GOOGLE_AUTH_WEB_CLIENT_ID = 'google-web-client.apps.googleusercontent.com';
     process.env.GOOGLE_AUTH_CLIENT_SECRET = 'google-server-secret';
 
     expect(() => getAccountAuthCapabilities('native')).toThrow('Unsupported distribution channel');
@@ -179,11 +181,9 @@ describe('RuStore account-auth release contract', () => {
     const oauth = read('lib/auth/accountIdentity.ts');
     const capabilities = read('pages/api/auth/capabilities.ts');
 
-    expect(native.match(/canUseAccountAuthProvider\(input\.provider, resolveDistributionChannel\(\)\)/g))
-      .toHaveLength(2);
-    expect(oauth.match(/canUseAccountAuthProvider\(input\.provider, resolveDistributionChannel\(\)\)/g))
-      .toHaveLength(3);
-    expect(capabilities).toContain('const channel = resolveDistributionChannel()');
+    expect(native.match(/assertNativeProviderAuthAllowed\(input\.provider, input\.clientChannel\)/g)).toHaveLength(2);
+    expect(oauth.match(/if \(input\.provider === 'google'\)/g)).toHaveLength(3);
+    expect(capabilities).toContain('const serverChannel = resolveDistributionChannel()');
     expect(capabilities).not.toContain('resolveDistributionChannel(requestedChannel)');
   });
 
@@ -206,12 +206,15 @@ describe('RuStore account-auth release contract', () => {
   it('keeps Google native code and dependencies out of the RuStore variant', () => {
     const gradle = read('android/app/build.gradle');
     const plugin = read('android/app/src/main/java/ru/tvoygoroskop/app/auth/NativeIdentityAuthPlugin.java');
-    const googleHandler = read('android/app/src/googleAuth/java/ru/tvoygoroskop/app/auth/GoogleIdentityAuthHandler.java');
+    const googleHandler = read('android/google_identity/src/main/java/ru/tvoygoroskop/app/auth/GoogleIdentityAuthHandler.java');
     const googleCase = plugin.slice(plugin.indexOf('case "google"'), plugin.indexOf('case "yandex"'));
 
-    expect(gradle).toContain("googlePlayImplementation 'androidx.credentials:credentials:1.6.0'");
-    expect(gradle).toContain("googlePlayImplementation 'androidx.credentials:credentials-play-services-auth:1.6.0'");
-    expect(gradle).toContain("googlePlayImplementation 'com.google.android.libraries.identity.googleid:googleid:1.2.0'");
+    expect(gradle).not.toContain('androidx.credentials:credentials:1.6.0');
+    expect(read('android/google_identity/build.gradle')).toContain('androidx.credentials:credentials:1.6.0');
+    expect(gradle).not.toContain('androidx.credentials:credentials-play-services-auth:1.6.0');
+    expect(read('android/google_identity/build.gradle')).toContain('androidx.credentials:credentials-play-services-auth:1.6.0');
+    expect(gradle).not.toContain('com.google.android.libraries.identity.googleid:googleid:1.2.0');
+    expect(read('android/google_identity/build.gradle')).toContain('com.google.android.libraries.identity.googleid:googleid:1.2.0');
     expect(gradle).not.toMatch(/^\s*implementation\s+'(?:androidx\.credentials|com\.google\.android\.libraries\.identity\.googleid)/m);
     expect(googleCase).toContain('BuildConfig.DISTRIBUTION_CHANNEL');
     expect(googleCase).toContain('google_play');

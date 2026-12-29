@@ -1,26 +1,69 @@
 import * as engine from 'astronomy-engine';
-import type { NatalChartData, UserProfile } from '../types';
+import type { UserProfile } from '../types';
 import { createLunaStructuredResponse, type StrictJsonSchema } from './openaiResponses';
 import { buildFutureMonth, natalPointsFromChart } from './futureCalendar';
 import { withoutLongDash } from './voice/punctuation';
+import { normalizeRequestLanguage, type RequestLanguage } from './requestLanguage';
 
 export const YEAR_AHEAD_PROMPT_VERSION = 'year-ahead-oneshot-v2';
 
-const MONTH_NOM = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
-const MONTH_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
-const PLANET_RU: Record<string, string> = {
-  Sun: 'Солнце', Moon: 'Луна', Mercury: 'Меркурий', Venus: 'Венера', Mars: 'Марс',
-  Jupiter: 'Юпитер', Saturn: 'Сатурн', Uranus: 'Уран', Neptune: 'Нептун', Pluto: 'Плутон',
+const MONTH_NOM_BY_LANG: Record<RequestLanguage, readonly string[]> = {
+  ru: ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'],
+  en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+  es: ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'],
 };
-const POINT_RU: Record<string, string> = {
-  sun: 'твоё Солнце', moon: 'твоя Луна', mercury: 'твой Меркурий', venus: 'твоя Венера',
-  mars: 'твой Марс', ascendant: 'твой Асцендент', mc: 'вершина карты',
+const MONTH_GEN_BY_LANG: Record<RequestLanguage, readonly string[]> = {
+  ru: ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'],
+  en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+  es: ['de enero', 'de febrero', 'de marzo', 'de abril', 'de mayo', 'de junio', 'de julio', 'de agosto', 'de septiembre', 'de octubre', 'de noviembre', 'de diciembre'],
 };
-const ASPECT_RU: Record<string, string> = {
-  '0': 'соединение', '60': 'секстиль (удачный шанс)', '90': 'квадрат (проверка и рывок)',
-  '120': 'трин (лёгкая поддержка)', '180': 'оппозиция (нужен баланс)',
-  conjunction: 'соединение', trine: 'трин (лёгкая поддержка)', sextile: 'секстиль (удачный шанс)',
-  square: 'квадрат (проверка и рывок)', opposition: 'оппозиция (нужен баланс)',
+const PLANET_BY_LANG: Record<RequestLanguage, Record<string, string>> = {
+  ru: {
+    Sun: 'Солнце', Moon: 'Луна', Mercury: 'Меркурий', Venus: 'Венера', Mars: 'Марс',
+    Jupiter: 'Юпитер', Saturn: 'Сатурн', Uranus: 'Уран', Neptune: 'Нептун', Pluto: 'Плутон',
+  },
+  en: {
+    Sun: 'Sun', Moon: 'Moon', Mercury: 'Mercury', Venus: 'Venus', Mars: 'Mars',
+    Jupiter: 'Jupiter', Saturn: 'Saturn', Uranus: 'Uranus', Neptune: 'Neptune', Pluto: 'Pluto',
+  },
+  es: {
+    Sun: 'Sol', Moon: 'Luna', Mercury: 'Mercurio', Venus: 'Venus', Mars: 'Marte',
+    Jupiter: 'Júpiter', Saturn: 'Saturno', Uranus: 'Urano', Neptune: 'Neptuno', Pluto: 'Plutón',
+  },
+};
+const POINT_BY_LANG: Record<RequestLanguage, Record<string, string>> = {
+  ru: {
+    sun: 'твоё Солнце', moon: 'твоя Луна', mercury: 'твой Меркурий', venus: 'твоя Венера',
+    mars: 'твой Марс', ascendant: 'твой Асцендент', mc: 'вершина карты',
+  },
+  en: {
+    sun: 'your Sun', moon: 'your Moon', mercury: 'your Mercury', venus: 'your Venus',
+    mars: 'your Mars', ascendant: 'your Ascendant', mc: 'your Midheaven',
+  },
+  es: {
+    sun: 'tu Sol', moon: 'tu Luna', mercury: 'tu Mercurio', venus: 'tu Venus',
+    mars: 'tu Marte', ascendant: 'tu Ascendente', mc: 'tu Medio Cielo',
+  },
+};
+const ASPECT_BY_LANG: Record<RequestLanguage, Record<string, string>> = {
+  ru: {
+    '0': 'соединение', '60': 'секстиль (удачный шанс)', '90': 'квадрат (проверка и рывок)',
+    '120': 'трин (лёгкая поддержка)', '180': 'оппозиция (нужен баланс)',
+    conjunction: 'соединение', trine: 'трин (лёгкая поддержка)', sextile: 'секстиль (удачный шанс)',
+    square: 'квадрат (проверка и рывок)', opposition: 'оппозиция (нужен баланс)',
+  },
+  en: {
+    '0': 'conjunction', '60': 'sextile (helpful opening)', '90': 'square (push and test)',
+    '120': 'trine (easy support)', '180': 'opposition (needs balance)',
+    conjunction: 'conjunction', trine: 'trine (easy support)', sextile: 'sextile (helpful opening)',
+    square: 'square (push and test)', opposition: 'opposition (needs balance)',
+  },
+  es: {
+    '0': 'conjunción', '60': 'sextil (buena apertura)', '90': 'cuadratura (empuje y prueba)',
+    '120': 'trígono (apoyo fluido)', '180': 'oposición (pide equilibrio)',
+    conjunction: 'conjunción', trine: 'trígono (apoyo fluido)', sextile: 'sextil (buena apertura)',
+    square: 'cuadratura (empuje y prueba)', opposition: 'oposición (pide equilibrio)',
+  },
 };
 
 export type YearAheadMonthCalc = {
@@ -48,21 +91,41 @@ export type YearAheadAiMonth = {
 
 export type YearAheadGeneratedPayload = {
   year: number;
+  language?: RequestLanguage;
   version: string;
   generatedAt: string;
   rows: Array<[string, string, string, string]>;
   best: Array<[string, string]>;
 };
 
+export function buildYearAheadCacheKey(year: number, language: RequestLanguage = 'ru'): string {
+  const lang = normalizeRequestLanguage(language) ?? 'ru';
+  return lang === 'ru'
+    ? `year_ahead:${year}:${YEAR_AHEAD_PROMPT_VERSION}`
+    : `year_ahead:${year}:${lang}:${YEAR_AHEAD_PROMPT_VERSION}`;
+}
+
+function formatDayMonth(dayNum: number, monthGen: string, language: RequestLanguage): string {
+  if (language === 'en') return `${monthGen} ${dayNum}`;
+  return `${dayNum} ${monthGen}`;
+}
+
 export function calculateYearAheadTransits(
   chart: unknown,
   calYear: number,
   timezone = 'Europe/Moscow',
+  language: RequestLanguage = 'ru',
 ): YearAheadMonthCalc[] {
+  const lang = normalizeRequestLanguage(language) ?? 'ru';
+  const monthNom = MONTH_NOM_BY_LANG[lang];
+  const monthGenList = MONTH_GEN_BY_LANG[lang];
+  const planets = PLANET_BY_LANG[lang];
+  const points = POINT_BY_LANG[lang];
+  const aspects = ASPECT_BY_LANG[lang];
   const natal = natalPointsFromChart(chart);
   const out: YearAheadMonthCalc[] = [];
   for (let month = 1; month <= 12; month += 1) {
-    const monthGen = MONTH_GEN[month - 1];
+    const monthGen = monthGenList[month - 1];
     const days = buildFutureMonth(engine, calYear, month, natal, timezone).days;
     const personal = days.flatMap((d) => d.personal);
     const sky = days.flatMap((d) => d.sky);
@@ -78,10 +141,17 @@ export function calculateYearAheadTransits(
       if (seen.has(k)) continue;
       seen.add(k);
       const dayNum = Number(ev.dayKey.slice(8, 10));
-      const pName = PLANET_RU[ev.planet] || ev.planet;
-      const ptName = POINT_RU[ev.point] || ev.point;
-      const aspName = ASPECT_RU[String(ev.aspect)] || String(ev.aspect);
-      transits.push(`около ${dayNum} ${monthGen}: ${pName} делает ${aspName} к ${ptName} (${ev.tone === 'good' ? 'плюс' : 'внимание'})`);
+      const pName = planets[ev.planet] || ev.planet;
+      const ptName = points[ev.point] || ev.point;
+      const aspName = aspects[String(ev.aspect)] || String(ev.aspect);
+      const formattedDate = formatDayMonth(dayNum, monthGen, lang);
+      if (lang === 'en') {
+        transits.push(`around ${formattedDate}: ${pName} forms a ${aspName} to ${ptName} (${ev.tone === 'good' ? 'supportive' : 'watchful'})`);
+      } else if (lang === 'es') {
+        transits.push(`alrededor del ${formattedDate}: ${pName} hace ${aspName} con ${ptName} (${ev.tone === 'good' ? 'a favor' : 'atención'})`);
+      } else {
+        transits.push(`около ${formattedDate}: ${pName} делает ${aspName} к ${ptName} (${ev.tone === 'good' ? 'плюс' : 'внимание'})`);
+      }
       if (transits.length >= 3) break;
     }
 
@@ -89,7 +159,7 @@ export function calculateYearAheadTransits(
     for (const sk of sky) {
       if (sk.kind === 'moon') continue;
       const dayNum = Number(sk.dayKey.slice(8, 10));
-      skyEvents.push(`${dayNum} ${monthGen}: ${sk.headline}`);
+      skyEvents.push(`${formatDayMonth(dayNum, monthGen, lang)}: ${sk.headline}`);
       if (skyEvents.length >= 2) break;
     }
 
@@ -100,7 +170,7 @@ export function calculateYearAheadTransits(
 
     out.push({
       month,
-      label: `${MONTH_NOM[month - 1]} ${calYear}`,
+      label: `${monthNom[month - 1]} ${calYear}`,
       monthGen,
       tone,
       goodDays: good,
@@ -108,7 +178,7 @@ export function calculateYearAheadTransits(
       loveCount: personal.filter((e) => e.planet === 'Venus' && e.tone === 'good').length,
       workCount: personal.filter((e) => e.planet === 'Mars' && e.tone === 'good').length,
       moneyCount: personal.filter((e) => e.planet === 'Jupiter' && e.tone === 'good').length,
-      keyDates: keyNums.map((n) => `${n} ${monthGen}`),
+      keyDates: keyNums.map((n) => formatDayMonth(n, monthGen, lang)),
       transits,
       skyEvents,
     });
@@ -139,14 +209,43 @@ const YEAR_SCHEMA: StrictJsonSchema = {
   },
 };
 
-export async function generateYearAheadOneShot(input: {
-  profile: Pick<UserProfile, 'name' | 'gender' | 'birthDate' | 'birthTimezone'>;
-  chart: unknown;
-  year: number;
-}): Promise<YearAheadGeneratedPayload> {
-  const calcs = calculateYearAheadTransits(input.chart, input.year, input.profile.birthTimezone || 'Europe/Moscow');
+function yearAheadInstructions(year: number, language: RequestLanguage): string {
+  if (language === 'en') {
+    return `You are NEBO, a warm, perceptive, human personal astrologer. You are given the real astronomical calculation for all 12 months of ${year} for one specific person's birth chart.
+Write one cohesive, warm, genuinely engaging 12-month overview - one block per month (month: 1..12).
 
-  const instructions = `Ты живой, добрый, чуткий астролог NEBO. Тебе дан реальный астрономический расчёт всех 12 месяцев ${input.year} года по натальной карте конкретного человека.
+HOW NEBO WRITES:
+- Natural, warm, direct everyday English addressing the reader as "you" - enjoyable to read from January to December.
+- Normal sentence case. No ALL CAPS.
+- Because you write the whole year in one pass, never repeat titles, openings, or advice between months. Each month has its own fresh angle.
+- No corporate filler, no mystical fog, no coaching cliches ("energy of the month", "hold focus", "close loose ends", "resource", "mindfulness", "unlock your potential"), and no scary predictions.
+- Em-dashes are strictly forbidden - use only a short hyphen -, comma, colon, or period.
+
+STRICT FIELD RULES FOR EACH MONTH (1..12):
+- title: warm, lively, human month title (2-4 ordinary words), unique per month.
+- summary: overall cohesive picture of the month (3-4 lively sentences) covering mood, work, conversations, and relationships. STRICTLY NO SPECIFIC DATES OR DAY NUMBERS and no astrology terminology.
+- action: one warm, plain-language tip for living this month well (1-2 natural sentences), also WITHOUT specific dates or coaching cliches.
+- why: short, clear explanation (1-2 sentences) shown when the reader expands "Why this forecast": name the real planets and approximate dates from months_calculation and immediately explain in plain words why they shape that tone.`;
+  }
+  if (language === 'es') {
+    return `Eres NEBO, un astrólogo personal cercano, cálido y observador. Recibes el cálculo astronómico real de los 12 meses de ${year} para la carta natal de una persona concreta.
+Escribe un recorrido coherente, humano y agradable de todo el año - un bloque por cada uno de los 12 meses (month: 1..12).
+
+CÓMO ESCRIBE NEBO:
+- Español natural, cercano y directo tuteando al lector, para que dé gusto leer su año de enero a diciembre.
+- Mayúsculas normales al inicio de frase. Nada de TODO MAYÚSCULAS.
+- Escribes los 12 meses de una vez: nunca repitas títulos, arranques ni consejos entre meses. Cada mes tiene su propio pulso.
+- Ten en cuenta gender para concordar bien el género en español.
+- Nada de lenguaje robótico, niebla mística ni clichés de coaching ("energía del mes", "mantener el foco", "cerrar ciclos", "recurso interior", "consciencia", "potencial") ni predicciones alarmistas.
+- La raya larga está estrictamente prohibida - usa solo guion corto -, coma, dos puntos o punto.
+
+REGLAS ESTRICTAS POR CAMPO PARA CADA MES (1..12):
+- title: título vivo, cálido y humano del mes (2-4 palabras cotidianas), único para cada mes.
+- summary: relato general del mes en conjunto (3-4 frases vivas) sobre el ánimo, las tareas, las charlas y los vínculos. ESTRICTAMENTE SIN FECHAS CONCRETAS NI NÚMEROS DE DÍA y sin jerga astrológica.
+- action: consejo cercano y claro para vivir mejor ese mes (1-2 frases naturales), también SIN fechas concretas ni clichés de coaching.
+- why: explicación breve y clara (1-2 frases) que el usuario puede desplegar en "Por qué este pronóstico": nombra los planetas reales y las fechas aproximadas de months_calculation y explica enseguida con palabras simples por qué marcan ese clima.`;
+  }
+  return `Ты живой, добрый, чуткий астролог NEBO. Тебе дан реальный астрономический расчёт всех 12 месяцев ${year} года по натальной карте конкретного человека.
 Напиши единый, цельный и по-человечески тёплый разбор на весь год - по одному блоку на каждый из 12 месяцев (month: 1..12).
 
 КАК ПИШЕТ ЖИВОЙ АСТРОЛОГ NEBO (а не сухой робот):
@@ -155,20 +254,33 @@ export async function generateYearAheadOneShot(input: {
 - Ты пишешь весь год сразу одним запросом: не повторяй заголовки, заходы и советы между месяцами. Каждый месяц звучит живо и по-своему.
 - Учитывай пол человека (gender) для правильного рода.
 - Никакого канцелярита, воды («энергия месяца», «ровный фон», «на первый план выходят важные вещи»), роботского коучинга («на что опереться», «закрыть хвосты», «держать фокус», «ресурс», «осознанность», «сбить с курса», «показать свои сильные стороны») и пугающих пророчеств.
-- Длинное тире «—» строго запрещено - только короткий дефис -, запятая, двоеточие или точка.
+- Длинное тире строго запрещено - только короткий дефис -, запятая, двоеточие или точка.
 
 СТРОГИЕ ПРАВИЛА ПО ПОЛЯМ ДЛЯ КАЖДОГО МЕСЯЦА (1..12):
 - title: тёплое, живое, человеческое название месяца (2-4 обычных слова), уникальное для каждого месяца.
 - summary: ОБЩИЙ цельный рассказ о том, каким будет этот месяц в целом (3-4 живых, добрых предложения). Опиши общее настроение месяца, как пойдут дела, общение и отношения. СТРОГО БЕЗ КОНКРЕТНЫХ ЧИСЕЛ И ДАТ (никаких «4 января», «6 января», «10 числа»!) и без астрологических терминов - это живой рассказ про месяц целиком!
 - action: добрый, понятный совет на этот месяц (1-2 простых человеческих предложения) - тоже БЕЗ конкретных дат и без фраз в духе «на что опереться» или «запланируй на 6 число». Просто по-человечески, как лучше прожить этот месяц.
 - why: короткое и понятное объяснение (1-2 предложения), которое пользователь при желании раскроет внизу под стрелочкой «Почему такой прогноз»: назови реальные планеты и примерные даты из months_calculation и сразу простыми словами поясни, почему они задают такой фон.`;
+}
+
+export async function generateYearAheadOneShot(input: {
+  profile: Pick<UserProfile, 'name' | 'gender' | 'birthDate' | 'birthTimezone'>;
+  chart: unknown;
+  year: number;
+  language?: RequestLanguage;
+}): Promise<YearAheadGeneratedPayload> {
+  const language: RequestLanguage = normalizeRequestLanguage(input.language) ?? 'ru';
+  const calcs = calculateYearAheadTransits(input.chart, input.year, input.profile.birthTimezone || 'Europe/Moscow', language);
+  const instructions = yearAheadInstructions(input.year, language);
+  const fallbackReader = language === 'en' ? 'Reader' : language === 'es' ? 'Lector' : 'Читатель';
 
   const chartAny = input.chart as any;
   const response = await createLunaStructuredResponse({
     instructions,
     input: JSON.stringify({
+      language,
       reader: {
-        name: input.profile.name || 'Читатель',
+        name: input.profile.name || fallbackReader,
         gender: input.profile.gender || 'unspecified',
         sun: chartAny?.positions?.sun?.sign || chartAny?.sun?.sign,
         moon: chartAny?.positions?.moon?.sign || chartAny?.moon?.sign,
@@ -209,42 +321,80 @@ export async function generateYearAheadOneShot(input: {
     return clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : '';
   };
 
+  const labels = language === 'en'
+    ? {
+        why: 'What is behind it:',
+        action: 'Best approach:',
+        dates: 'Key days this month:',
+        and: 'and',
+        steady: 'a steady year',
+        bestLove: 'Love and connection',
+        bestWork: 'Work and projects',
+        bestMoney: 'Money and luck',
+        bestSlow: 'Best to take it slow',
+      }
+    : language === 'es'
+      ? {
+          why: 'Qué influye y por qué:',
+          action: 'Qué conviene hacer:',
+          dates: 'Días clave del mes:',
+          and: 'y',
+          steady: 'un año estable',
+          bestLove: 'Amor y encuentros',
+          bestWork: 'Trabajo y proyectos',
+          bestMoney: 'Dinero y suerte',
+          bestSlow: 'Mejor sin prisa',
+        }
+      : {
+          why: 'Что влияет и почему:',
+          action: 'Что лучше делать:',
+          dates: 'Важные дни месяца:',
+          and: 'и',
+          steady: 'ровный год',
+          bestLove: 'Любовь и встречи',
+          bestWork: 'Работа и дела',
+          bestMoney: 'Деньги и удача',
+          bestSlow: 'Лучше не спешить',
+        };
+
   const rows: Array<[string, string, string, string]> = calcs.map((c) => {
     const ai = byMonth.get(c.month)!;
     const summary = cap(ai.summary);
     const why = cap(ai.why);
     const action = cap(ai.action);
-    const datesLine = c.keyDates.length ? `Важные дни месяца: ${c.keyDates.join(', ')}.` : '';
+    const datesLine = c.keyDates.length ? `${labels.dates} ${c.keyDates.join(', ')}.` : '';
     const fullBody = [
       summary,
-      why ? `Что влияет и почему: ${why}` : '',
-      action ? `Что лучше делать: ${action}` : '',
+      why ? `${labels.why} ${why}` : '',
+      action ? `${labels.action} ${action}` : '',
       datesLine,
     ].filter(Boolean).join('\n\n');
     return [c.label, cap(ai.title), fullBody, c.tone];
   });
 
+  const monthNom = MONTH_NOM_BY_LANG[language];
   const bestOf = (key: 'loveCount' | 'workCount' | 'moneyCount' | 'hardDays') => {
     const picked = calcs
       .filter((m) => m[key] > 0)
       .sort((a, b) => b[key] - a[key])
       .slice(0, 2)
       .sort((a, b) => a.month - b.month)
-      .map((m) => MONTH_NOM[m.month - 1].toLowerCase());
-    if (!picked.length) return 'ровный год';
-    return picked.length === 2 ? `${picked[0]} и ${picked[1]}` : picked[0];
+      .map((m) => (language === 'en' ? monthNom[m.month - 1] : monthNom[m.month - 1].toLowerCase()));
+    if (!picked.length) return labels.steady;
+    return picked.length === 2 ? `${picked[0]} ${labels.and} ${picked[1]}` : picked[0];
   };
 
   return {
     year: input.year,
+    language,
     version: YEAR_AHEAD_PROMPT_VERSION,
     generatedAt: new Date().toISOString(),
     rows,
     best: [
-      ['Любовь и встречи', bestOf('loveCount')],
-      ['Работа и дела', bestOf('workCount')],
-      ['Деньги и удача', bestOf('moneyCount')],
-      ['Лучше не спешить', bestOf('hardDays')],
+      [labels.bestLove, bestOf('loveCount')],
+      [labels.bestWork, bestOf('workCount')],
+      [labels.bestMoney, bestOf('moneyCount')],
+      [labels.bestSlow, bestOf('hardDays')],
     ],
   };
 }

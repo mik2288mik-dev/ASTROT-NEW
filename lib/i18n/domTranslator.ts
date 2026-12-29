@@ -13,6 +13,10 @@ type Pattern = { regex: RegExp; template: string; order: number[] };
 const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const normaliseKey = (text: string) => text.replace(/\s+/g, ' ').trim();
 
+const CYRILLIC_RE = /[А-Яа-яЁё]/;
+const CYRILLIC_WORDS_RE = /[А-Яа-яЁё]{2,}/g;
+const NUMERIC_DAY_MONTH_RE = /^\{0\}\s+(?:янв|фев|мар|апр|мая|июн|июл|авг|сен|окт|ноя|дек)/iu;
+
 /** Exact phrases, plus phrases with values inside such as «Осталось {0}». */
 export function buildTranslate(table: Record<string, string>): Translate {
   const exact = new Map<string, string>();
@@ -24,9 +28,14 @@ export function buildTranslate(table: Record<string, string>): Translate {
     }
     const order: number[] = [];
     // A frame with few words of its own («{0} из {1}») must not catch a generated sentence, so its values have to be numbers.
+    // Date patterns like «{0} декабря» must only match numeric day values so they never partially translate «Сегодня, 27 декабря».
+    // Structured labels with explicit separators («{0} · 24 руны», «Совет: {0}») are safe to match text values.
+    const normalizedSource = normaliseKey(source);
     const ownLetters = source.replace(/\{\d+\}/g, '').replace(/[^\p{L}]/gu, '').length;
-    const value = ownLetters < 5 ? '(\\d[\\d\\s.,]*)' : '(.{1,40}?)';
-    const body = normaliseKey(source).split(/(\{\d+\})/).map((part) => {
+    const hasDelimiter = /[·:]/.test(source);
+    const numericOnly = NUMERIC_DAY_MONTH_RE.test(normalizedSource) || (ownLetters < 5 && !hasDelimiter);
+    const value = numericOnly ? '(\\d[\\d\\s.,-]*)' : '(.{1,80}?)';
+    const body = normalizedSource.split(/(\{\d+\})/).map((part) => {
       const slot = part.match(/^\{(\d+)\}$/);
       if (!slot) return escapeRegex(part);
       order.push(Number(slot[1]));
@@ -44,12 +53,26 @@ export function buildTranslate(table: Record<string, string>): Translate {
     for (const { regex, template, order } of patterns) {
       const match = key.match(regex);
       if (!match) continue;
-      return template.replace(/\{(\d+)\}/g, (_, index) => {
+      let rejected = false;
+      const rendered = template.replace(/\{(\d+)\}/g, (_, index) => {
         const at = order.indexOf(Number(index));
         if (at < 0) return '';
+        const rawSlot = match[at + 1];
         // Values inside a phrase can be translated too: «Луна в Деве» is «Луна в {0}» with «Деве».
-        return translate(match[at + 1], depth + 1) ?? match[at + 1];
+        const resolved = translate(rawSlot, depth + 1) ?? rawSlot;
+        // Never produce half-translated Franken-sentences (e.g. «Choose разбор и продолжи читать» or «Она собранная and упорная»).
+        if (CYRILLIC_RE.test(resolved)) {
+          const cyrWords = resolved.match(CYRILLIC_WORDS_RE) || [];
+          if (cyrWords.length >= 2 || resolved.length >= 20) {
+            rejected = true;
+          }
+        }
+        return resolved;
       });
+      if (rejected) continue;
+      return rendered
+        .replace(/\b(for)\s+\1\b/gi, '$1')
+        .replace(/\b(para)\s+\1\b/gi, '$1');
     }
     return null;
   };
@@ -88,6 +111,7 @@ export function startDomTranslator(root: HTMLElement, translate: Translate): { r
   };
 
   const translateAttributes = (element: Element) => {
+    if (element.closest('[data-no-translate]')) return;
     ATTRIBUTES.forEach((name) => {
       const value = element.getAttribute(name);
       if (!value || !translatable(value)) return;

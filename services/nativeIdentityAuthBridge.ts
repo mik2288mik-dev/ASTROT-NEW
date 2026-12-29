@@ -22,6 +22,7 @@ export type NativeProviderCredential = {
 };
 
 interface NativeIdentityAuthBridge {
+  getGoogleSignInConfiguration(): Promise<{ webClientId?: string }>;
   signIn(options: NativeProviderLaunch): Promise<NativeProviderCredential>;
   clearCredentialState(options?: { provider?: NativeIdentityProvider }): Promise<void>;
   getSessionToken(): Promise<{ token?: string | null }>;

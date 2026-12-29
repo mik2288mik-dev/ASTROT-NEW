@@ -1,6 +1,8 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { isNativeAndroidRuntime } from './nativeRuntime';
 import { apiFetch, getApiBaseUrl } from './apiClient';
+import { resolveClientLanguage } from './clientLanguage';
+import type { RequestLanguage } from '../lib/requestLanguage';
 import { primePersonalForecastDayHorizon, readLocalPersonalForecast } from './personalForecastService';
 import { buildPersonalForecastBirthProfileFingerprint, getPersonalForecastDayHorizon, type PersonalForecastPackage } from '../lib/personalForecastContract';
 import { forecastCopy } from '../lib/nativePushCopy';
@@ -14,7 +16,7 @@ import {
 
 type Permission = 'granted' | 'prompt' | 'denied' | 'unavailable';
 type Context = {
-  accountId: string; language: 'ru' | 'en'; isSetup: boolean;
+  accountId: string; language: RequestLanguage; isSetup: boolean;
   name?: string; birthDate?: string; selectedSign?: string | null; forecastProfile?: UserProfile;
 };
 interface NotificationBridge {
@@ -97,7 +99,7 @@ async function registerInbox(current: Context): Promise<boolean> {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      token, language: current.language,
+      token, language: resolveClientLanguage(current.language),
       sign: resolveNotificationSign(current.selectedSign, current.birthDate),
     }),
   });
@@ -206,7 +208,7 @@ async function schedulePlan(current: Context, settings: NativeNotificationSettin
     return state.days[dayKey];
   };
   const planned = planNativeNotifications({
-    ...current, settings, readDate: readDate(current.accountId),
+    ...current, language: resolveClientLanguage(current.language), settings, readDate: readDate(current.accountId),
     lastVisitDay: read(current.accountId, 'last-visit') as string | undefined,
     profile: { sign: resolveNotificationSign(current.selectedSign, current.birthDate), name: current.name, birthDate: current.birthDate },
     skyEvents: normalizeSkyEvents(read(current.accountId, 'sky-events')),
@@ -362,7 +364,7 @@ export function notifyNativeResultReady(accountId: string, route: 'today' | 'nat
   try { localStorage.setItem(key(accountId, 'seen'), JSON.stringify([...seen, resultKey].slice(-16))); } catch { return; }
   if (!eligible || foreground) return;
   const copy = forecast ? forecastCopy(forecast.overview.title ?? '', forecast.overview.text) : undefined;
-  pendingReady = makeNativeReadyNotification({ ...context, route, settings: preferences(accountId), copy: copy ?? undefined });
+  pendingReady = makeNativeReadyNotification({ ...context, language: resolveClientLanguage(context.language), route, settings: preferences(accountId), copy: copy ?? undefined });
   if (!pendingReady) return;
   const version = generation;
   void enqueue(() => sync(version)).catch(() => undefined);

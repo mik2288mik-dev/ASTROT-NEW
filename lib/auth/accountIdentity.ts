@@ -2,7 +2,6 @@ import crypto from 'crypto';
 import type { PoolClient } from 'pg';
 import { getPool } from '../db';
 import { AdminAuthError, getConfiguredOwnerId } from '../adminAuth';
-import { canUseAccountAuthProvider, resolveDistributionChannel } from '../distributionChannel';
 import {
   hashOAuthBrowserExchange,
   oauthBrowserBindingMatches,
@@ -490,7 +489,7 @@ export async function beginOAuth(input: {
   browserBindingHash: string;
   requiredSession?: { userId: string; sessionId: string };
 }): Promise<{ authorizationUrl: string }> {
-  if (!canUseAccountAuthProvider(input.provider, resolveDistributionChannel())) {
+  if (input.provider === 'google') {
     throw new AdminAuthError(403, 'AUTH_PROVIDER_UNAVAILABLE', 'This sign-in provider is unavailable');
   }
   if (!/^[a-f0-9]{64}$/.test(input.browserBindingHash)) {
@@ -664,7 +663,7 @@ export async function finishOAuth(input: {
   deviceId?: string;
   browserBinding: string;
 }): Promise<{ exchangeCode: string; userId: string; redirectUri: string }> {
-  if (!canUseAccountAuthProvider(input.provider, resolveDistributionChannel())) {
+  if (input.provider === 'google') {
     throw new AdminAuthError(403, 'AUTH_PROVIDER_UNAVAILABLE', 'This sign-in provider is unavailable');
   }
   const [challengeId, stateSecret] = input.state.split('.');
@@ -752,7 +751,7 @@ export async function cancelOAuth(input: {
   state: string;
   browserBinding: string;
 }): Promise<void> {
-  if (!canUseAccountAuthProvider(input.provider, resolveDistributionChannel())) {
+  if (input.provider === 'google') {
     throw new AdminAuthError(403, 'AUTH_PROVIDER_UNAVAILABLE', 'This sign-in provider is unavailable');
   }
   const [challengeId, stateSecret] = input.state.split('.');

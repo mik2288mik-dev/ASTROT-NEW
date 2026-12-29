@@ -46,6 +46,7 @@ import {
   recordFeedView,
 } from '../lib/neboFeedCommunity';
 import { NEBO_FEED_COMMUNITY_SCHEMA_SQL } from '../lib/neboFeedCommunitySchema';
+import { getRuneDayTheme, getTarotDayTheme } from '../lib/oracleThemes';
 import type { UserProfile } from '../types';
 
 function loadCanvasComponent() {
@@ -69,7 +70,7 @@ function loadCanvasComponent() {
     'RUNE_BAG_LABEL', 'RUNE_BAG_DETAILS', 'RUNE_SPREAD_DEFS', 'buildDayRuneProof', 'dayRuneTrio', 'dealRuneBag', 'getRuneSpreadDef', 'resolveRuneSpread',
     'CHINESE_PROFILES', 'CHINESE_ELEMENT_DETAIL',
     'getPythCellReading', 'NUM_BDAY_RICH', 'NUM_DAY_RICH', 'NUM_PERS_RICH', 'NUM_SOUL_RICH',
-    'computeNameCompatibility', 'shareNeboCard',
+    'computeNameCompatibility', 'shareNeboCard', 'getRuneDayTheme', 'getTarotDayTheme',
     'window', 'document', 'localStorage', 'navigator',
     code,
   )(
@@ -102,6 +103,8 @@ function loadCanvasComponent() {
     NUM_SOUL_RICH,
     computeNameCompatibility,
     async () => 'shared',
+    getRuneDayTheme,
+    getTarotDayTheme,
     {
       innerWidth: 390,
       innerHeight: 844,

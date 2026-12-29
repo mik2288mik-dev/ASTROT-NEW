@@ -71,6 +71,15 @@ public class NativeIdentityAuthPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getGoogleSignInConfiguration(PluginCall call) {
+        JSObject result = new JSObject();
+        if (getGoogleAuthDelegate() != null) {
+            result.put("webClientId", BuildConfig.GOOGLE_AUTH_SERVER_CLIENT_ID.trim());
+        }
+        call.resolve(result);
+    }
+
+    @PluginMethod
     public void signIn(PluginCall call) {
         if (!signInInFlight.compareAndSet(false, true)) {
             reject(call, AUTH_FAILED);
@@ -392,8 +401,21 @@ public class NativeIdentityAuthPlugin extends Plugin {
         return yandexAuthSdk;
     }
 
+    private boolean hasGoogleIdentitySplit() {
+        try {
+            String[] splits = getContext().getPackageManager()
+                .getPackageInfo(getContext().getPackageName(), 0).splitNames;
+            if (splits == null) return false;
+            for (String name : splits) if ("google_identity".equals(name)) return true;
+            return false;
+        } catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException error) {
+            return false;
+        }
+    }
+
     private synchronized OptionalIdentityAuthDelegate getGoogleAuthDelegate() {
-        if (!BuildConfig.GOOGLE_AUTH_ENABLED) return null;
+        if (!BuildConfig.GOOGLE_AUTH_ENABLED || !"google_play".equals(BuildConfig.DISTRIBUTION_CHANNEL)
+            || !hasGoogleIdentitySplit()) return null;
         if (googleAuthDelegate != null) return googleAuthDelegate;
         String handlerClass = BuildConfig.OPTIONAL_IDENTITY_AUTH_HANDLER_CLASS.trim();
         if (handlerClass.isEmpty()) return null;
