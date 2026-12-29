@@ -9,7 +9,12 @@ import {
   NEBO_TRACE_HEADER,
   normalizeDiagnosticTraceId,
 } from '../lib/diagnosticTrace';
-import { nativeSessionStore, type NativeSessionBundle, type StoredNativeSession } from './nativeSessionStore';
+import {
+  getOrCreateNativeInstallId,
+  nativeSessionStore,
+  type NativeSessionBundle,
+  type StoredNativeSession,
+} from './nativeSessionStore';
 import { assertNativeNetworkAvailable } from './nativeNetwork';
 import { isNativeAndroidRuntime, isNativeAppRuntime as hasNativeAppRuntime } from './nativeRuntime';
 import { CLIENT_RUNTIME_HEADER } from '../lib/clientRuntimeMetadata';
@@ -43,7 +48,7 @@ export type AppSessionInvalidatedDetail = {
   status: number;
 };
 
-type NativeSessionResponse = {
+export type NativeSessionResponse = {
   sessionVersion?: number;
   token?: string;
   accessToken?: string;
@@ -501,23 +506,96 @@ export async function persistNativeSessionResponse(payload: NativeSessionRespons
   await nativeSessionStore.setToken(token);
 }
 
-async function requestNativeSession(signal?: AbortSignal): Promise<NativeSessionResponse> {
+async function safeReadNativeInstallId(): Promise<string | null> {
+  if (typeof getOrCreateNativeInstallId !== 'function') return null;
+  try {
+    const id = await getOrCreateNativeInstallId();
+    return typeof id === 'string' && id.trim() ? id.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function guestRequestError(payload: { error?: string; code?: string; message?: string }, status: number): Error & { code: string; status: number } {
+  const error = new Error(payload.message || payload.error || `Native session failed: ${status}`) as Error & {
+    code: string;
+    status: number;
+  };
+  error.code = String(payload.code || payload.error || 'GUEST_SESSION_FAILED');
+  error.status = status;
+  return error;
+}
+
+/**
+ * Single shared native guest session flight across both explicit «Continue
+ * without sign-in» taps and background API requests. Prevents two concurrent
+ * POST /api/auth/native-guest calls from creating duplicate guest rows.
+ */
+export async function ensureNativeGuestSession(options?: {
+  signal?: AbortSignal;
+  traceId?: string;
+  timeoutMs?: number;
+}): Promise<NativeSessionResponse> {
   if (nativeSessionRequest) return nativeSessionRequest;
 
+  const traceHeaders: Record<string, string> = {};
+  const normalizedTrace = normalizeDiagnosticTraceId(options?.traceId);
+  if (normalizedTrace) traceHeaders[NEBO_TRACE_HEADER] = normalizedTrace;
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+
   nativeSessionRequest = (async () => {
+    const existing = await readNativeSession().catch(() => null);
+    if (existing?.accessToken) {
+      const existingResponse = await apiFetchUnauthenticated('/api/auth/native-guest', {
+        method: 'POST',
+        credentials: 'omit',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${existing.accessToken}`,
+          ...traceHeaders,
+        },
+        body: JSON.stringify({ sessionVersion: 2 }),
+        signal: options?.signal,
+      }, timeoutMs);
+      const existingPayload = await existingResponse.json().catch(() => ({})) as NativeSessionResponse & {
+        error?: string;
+        code?: string;
+        message?: string;
+      };
+      if (existingResponse.ok && (existingPayload.token || existingPayload.accessToken || existingPayload.profile)) {
+        return {
+          ...existingPayload,
+          token: existingPayload.token || existing.accessToken,
+          accessToken: existingPayload.accessToken || existing.accessToken,
+        };
+      }
+      if (existingResponse.status !== 401 && existingResponse.status !== 403) {
+        throw guestRequestError(existingPayload, existingResponse.status);
+      }
+      await clearNativeSession().catch(() => undefined);
+    }
+
+    const installId = await safeReadNativeInstallId();
     const response = await apiFetchUnauthenticated('/api/auth/native-guest', {
       method: 'POST',
       credentials: 'omit',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionVersion: 2 }),
-      signal,
-    });
+      headers: {
+        'Content-Type': 'application/json',
+        ...traceHeaders,
+      },
+      body: JSON.stringify({
+        sessionVersion: 2,
+        ...(installId ? { installId } : {}),
+      }),
+      signal: options?.signal,
+    }, timeoutMs);
     const payload = await response.json().catch(() => ({})) as NativeSessionResponse & {
       error?: string;
+      code?: string;
       message?: string;
     };
     if (!response.ok || !(payload.token || payload.accessToken)) {
-      throw new Error(payload.message || payload.error || `Native session failed: ${response.status}`);
+      throw guestRequestError(payload, response.status);
     }
     await persistNativeSessionResponse(payload);
     return payload;
@@ -526,6 +604,10 @@ async function requestNativeSession(signal?: AbortSignal): Promise<NativeSession
   });
 
   return nativeSessionRequest;
+}
+
+async function requestNativeSession(signal?: AbortSignal): Promise<NativeSessionResponse> {
+  return ensureNativeGuestSession({ signal });
 }
 
 function refreshResponseError(status: number, code: string): Error & { status: number; code: string } {

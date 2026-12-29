@@ -116,7 +116,9 @@ describe('Android account authentication UI', () => {
     expect(settings).not.toContain('Promise.all([getLinkedIdentities(), getAccountAuthCapabilities()])');
     expect(settings).toContain('void getAccountAuthCapabilities()');
     expect(api).toContain('export async function apiFetchUnauthenticated');
-    expect(session).toContain('apiFetchUnauthenticated(');
+    expect(api).toContain('export async function ensureNativeGuestSession');
+    expect(api).toContain("apiFetchUnauthenticated('/api/auth/native-guest'");
+    expect(session).toContain('ensureNativeGuestSession(');
     expect(session).not.toContain("fetch(apiUrl('/api/auth/native-guest')");
   });
 

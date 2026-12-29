@@ -1,8 +1,7 @@
 import {
   apiFetch,
-  apiFetchUnauthenticated,
+  ensureNativeGuestSession,
   isNativeAppRuntime,
-  persistNativeSessionResponse,
 } from './apiClient';
 import {
   getActiveTelegramInitData,
@@ -440,38 +439,18 @@ async function createNativeGuestSession(traceId: string): Promise<any | null> {
     traceId, side: 'client', stage: 'session_request', status: 'start', runtime: 'native',
   }));
   try {
-    const response = await apiFetchUnauthenticated(
-      '/api/auth/native-guest',
-      {
-        method: 'POST',
-        credentials: 'omit',
-        headers: {
-          'Content-Type': 'application/json',
-          ...diagnosticTraceHeaders(traceId),
-        },
-        body: JSON.stringify({ sessionVersion: 2 }),
-      },
-      NATIVE_GUEST_TIMEOUT_MS,
-    );
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok || !payload?.profile) throw guestSessionError(payload, response.status);
-    diagnosticLog('INFO', 'auth_guest', formatDiagnosticFields({
+    const payload = await ensureNativeGuestSession({
       traceId,
-      side: 'client',
-      stage: 'session_persist',
-      status: 'start',
-      durationMs: Date.now() - startedAt,
-      httpStatus: response.status,
-      runtime: 'native',
-    }));
-    await persistNativeSessionResponse(payload);
+      timeoutMs: NATIVE_GUEST_TIMEOUT_MS,
+    });
+    if (!payload?.profile) throw guestSessionError(payload, 502);
     diagnosticLog('INFO', 'auth_guest', formatDiagnosticFields({
       traceId,
       side: 'client',
       stage: 'finished',
       status: 'ok',
       durationMs: Date.now() - startedAt,
-      httpStatus: response.status,
+      httpStatus: 200,
       runtime: 'native',
     }));
     return payload.profile;
