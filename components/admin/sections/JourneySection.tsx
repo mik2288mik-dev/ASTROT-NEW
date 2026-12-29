@@ -38,8 +38,8 @@ export function JourneySection({ range, source, onOpenPerson }: { range: AdminRa
       {error ? <ErrorBox error={error} onRetry={reload} /> : null}
       <p className="adm-period-note">{data.range.label}. К каждому блоку относится своя подпись источника и периода.</p>
 
-      <Card title="Что сделали новые аккаунты" hint="Аккаунты созданы в выбранном периоде; действия учтены до его конца. Это независимые этапы, не строгая цепочка.">
-        <Funnel steps={funnel} denominator={funnel[0]?.count} />
+      <Card title="Воронка новых аккаунтов" hint="Единая статистика по старым и новым версиям приложения (без админов и тестовых сборок).">
+        <Funnel steps={funnel} denominator={funnel[0]?.count} sequential />
       </Card>
 
       <Card title="Откуда открывают экран оплаты" hint="Где показали Premium и сколько потом оплатили до конца того же периода. Один покупатель может попасть в несколько строк.">

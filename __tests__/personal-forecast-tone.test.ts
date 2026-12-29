@@ -19,6 +19,11 @@ describe('personal forecast tone guard', () => {
     ['Ровный свет\nХорошо, если в вечер найдётся время для прогулки или любимой музыки без лишних экранов.', 'SUGARY_CLICHE'],
     ['Откровенный разговор сегодня легко складывается в тепло и понимание.', 'SUGARY_CLICHE'],
     ['Твоя интуиция работает особенно точно.', 'SUGARY_CLICHE'],
+    ['Мягкий прилив\nХороший день для общения.', 'SOFT_SYRUP'],
+    ['Уютный выдох и плавный разгон на весь день.', 'SOFT_SYRUP'],
+    ['Утром будет легче договориться, а после обеда появятся новости.', 'TIME_OF_DAY_TEMPLATE'],
+    ['Ближе к вечеру захочется тишины.', 'TIME_OF_DAY_TEMPLATE'],
+    ['Вечером не сиди в четырёх стенах.', 'TIME_OF_DAY_TEMPLATE'],
   ])('flags a clearly problem-led phrase: %s', (text, code) => {
     expect(getPersonalForecastToneViolationCodes(text)).toContain(code);
   });

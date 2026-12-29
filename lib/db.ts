@@ -478,9 +478,9 @@ export function getPrimaryPool(): Pool {
       types: { getTypeParser: (oid: number, format?: 'text' | 'binary') =>
         oid === 1082 ? (value: string) => value : pgTypes.getTypeParser(oid, format) },
       ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
-      max: 5,
-      idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 5000, // 5 seconds timeout for faster startup
+      max: Math.max(4, Math.min(11, Number(process.env.DB_POOL_MAX || 8))),
+      idleTimeoutMillis: 15000,
+      connectionTimeoutMillis: 10000,
     });
 
     pool.on('error', (err) => {

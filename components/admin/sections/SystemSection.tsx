@@ -258,16 +258,6 @@ export const SystemSection: React.FC<SystemSectionProps> = ({ me, onSelectUser }
           >
             Здоровье системы
           </button>
-          {me.isOwner && (
-            <button
-              onClick={() => setActiveTab('announcement')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                activeTab === 'announcement' ? 'bg-white text-indigo-600 shadow-sm font-semibold' : 'text-gray-600 hover:text-gray-900'
-              }`}
-            >
-              Сообщение в приложении
-            </button>
-          )}
           <button
             onClick={() => setActiveTab('flags')}
             className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${

@@ -261,12 +261,12 @@ export const notificationEngineAdminDb = {
     const pool = getPool();
     const result = await pool.query(
       `SELECT s.*,
-              COUNT(t.id)::int AS templates_count,
-              COUNT(t.id) FILTER (WHERE t.is_active = TRUE)::int AS active_templates_count,
+              COUNT(DISTINCT t.id)::int AS templates_count,
+              COUNT(DISTINCT t.id) FILTER (WHERE t.is_active = TRUE)::int AS active_templates_count,
               MAX(l.sent_at) AS last_sent_at,
-              COUNT(l.id) FILTER (WHERE l.status = 'sent')::int AS sent_count,
-              COUNT(l.id) FILTER (WHERE l.clicked_at IS NOT NULL)::int AS clicked_count,
-              COUNT(l.id) FILTER (WHERE l.status = 'failed')::int AS error_count
+              COUNT(DISTINCT l.id) FILTER (WHERE l.status = 'sent')::int AS sent_count,
+              COUNT(DISTINCT l.id) FILTER (WHERE l.clicked_at IS NOT NULL)::int AS clicked_count,
+              COUNT(DISTINCT l.id) FILTER (WHERE l.status = 'failed')::int AS error_count
        FROM notification_scenarios s
        LEFT JOIN notification_templates t ON t.scenario_id = s.id
        LEFT JOIN notification_logs l ON l.scenario_id = s.id
@@ -280,12 +280,12 @@ export const notificationEngineAdminDb = {
     const pool = getPool();
     const result = await pool.query(
       `SELECT s.*,
-              COUNT(t.id)::int AS templates_count,
-              COUNT(t.id) FILTER (WHERE t.is_active = TRUE)::int AS active_templates_count,
+              COUNT(DISTINCT t.id)::int AS templates_count,
+              COUNT(DISTINCT t.id) FILTER (WHERE t.is_active = TRUE)::int AS active_templates_count,
               MAX(l.sent_at) AS last_sent_at,
-              COUNT(l.id) FILTER (WHERE l.status = 'sent')::int AS sent_count,
-              COUNT(l.id) FILTER (WHERE l.clicked_at IS NOT NULL)::int AS clicked_count,
-              COUNT(l.id) FILTER (WHERE l.status = 'failed')::int AS error_count
+              COUNT(DISTINCT l.id) FILTER (WHERE l.status = 'sent')::int AS sent_count,
+              COUNT(DISTINCT l.id) FILTER (WHERE l.clicked_at IS NOT NULL)::int AS clicked_count,
+              COUNT(DISTINCT l.id) FILTER (WHERE l.status = 'failed')::int AS error_count
        FROM notification_scenarios s
        LEFT JOIN notification_templates t ON t.scenario_id = s.id
        LEFT JOIN notification_logs l ON l.scenario_id = s.id
@@ -515,9 +515,9 @@ export const notificationEngineAdminDb = {
     );
     const scenarios = await pool.query(
       `SELECT COALESCE(sn.notification_type, l.scenario_key) AS scenario_key,
-              COUNT(sn.id) FILTER (WHERE sn.status = 'sent')::int AS sent,
-              COUNT(e.id) FILTER (WHERE e.event_type = 'clicked')::int AS clicked,
-              COUNT(sn.id) FILTER (WHERE sn.status = 'failed')::int AS errors
+              COUNT(DISTINCT sn.id) FILTER (WHERE sn.status = 'sent')::int AS sent,
+              COUNT(DISTINCT e.id) FILTER (WHERE e.event_type = 'clicked')::int AS clicked,
+              COUNT(DISTINCT sn.id) FILTER (WHERE sn.status = 'failed')::int AS errors
        FROM scheduled_notifications sn
        LEFT JOIN notification_logs l ON l.id = sn.notification_log_id
        LEFT JOIN notification_events e ON e.notification_id = sn.id

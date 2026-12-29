@@ -14,6 +14,7 @@ export function natalReadingPreparationInputHash(ctx: ReadingContext): string {
 
 const WORKER_LOCK = 'natal-reading-preparation-v1';
 const REJECTED_DRAFT_RECOVERY = 'validated-draft-recovery-20260930-r2';
+const SEMANTIC_NITPICK_RECOVERY = 'semantic-nitpick-recovery-20261226-r1';
 const PROVIDER_SWITCH_RECOVERY = 'deepseek-switch-20261022-r2';
 const PROVIDER_SWITCH_STARTED_AT = '2026-10-22T00:00:00Z';
 const PROVIDER_SWITCH_ENDED_AT = '2026-10-23T00:00:00Z';
@@ -99,6 +100,17 @@ export async function processNatalReadingPreparations(): Promise<void> {
        WHERE status='failed' AND priority>0 AND updated_at>=$2::timestamptz AND updated_at<$3::timestamptz
          AND COALESCE(progress->>'providerRecovery','')<>$1`,
       [PROVIDER_SWITCH_RECOVERY, PROVIDER_SWITCH_STARTED_AT, PROVIDER_SWITCH_ENDED_AT],
+    );
+    // One-time recovery for readings rejected by the overly strict semantic
+    // connective/paraphrase judge before 2026-12-26 (keeps existing draft, resets repair budget).
+    await client.query(
+      `UPDATE natal_reading_jobs SET status='pending',attempts=0,available_at=NOW(),updated_at=NOW(),
+         progress=progress || jsonb_build_object('semanticNitpickRecovery',$1::text,'repairs',0)
+       WHERE status='failed' AND priority>0
+         AND jsonb_typeof(progress->'raw'->'story')='array'
+         AND last_error LIKE 'Natal writer rejected blocks:%'
+         AND COALESCE(progress->>'semanticNitpickRecovery','')<>$1`,
+      [SEMANTIC_NITPICK_RECOVERY],
     );
     const pending = await client.query(
       // Only readings someone asked for: a new or edited chart. Old background

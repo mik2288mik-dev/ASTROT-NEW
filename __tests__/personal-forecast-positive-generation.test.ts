@@ -169,6 +169,38 @@ it('prefers a concrete alternate_title over a generic soft title without extra r
   expect(result.overview.title).toBe('Свежий поворот');
 });
 
+it('rewrites drafts with Мягкий прилив softness or time-of-day templates like утром/после обеда/ближе к вечеру', async () => {
+  const softScheduledDraft = {
+    title: 'Мягкий прилив',
+    alternate_title: 'Уютный выдох',
+    body: 'Утром всё складывается спокойно, после обеда появятся новости, а ближе к вечеру захочется тишины.',
+    closing: '',
+    do: ['Если подвернётся повод сменить обстановку, соглашайся смело'],
+    dont: [],
+    why: [],
+    theme: 'mood',
+  };
+  const crispDraft = {
+    title: 'Точный расчёт',
+    alternate_title: 'Удачный поворот',
+    body: 'Ясная голова и чувство юмора сегодня спасают в любой ситуации. Разговоры идут живо, а случайная встреча легко подкинет классную идею.',
+    closing: '',
+    do: ['Если сегодня позовут на встречу или прогулку, соглашайся смело - компания окажется отличной'],
+    dont: [],
+    why: [],
+    theme: 'talk',
+  };
+  writer.mockResolvedValueOnce(writerResponse(softScheduledDraft)).mockResolvedValueOnce(writerResponse(crispDraft));
+  const result = await generatePersonalForecastPackage({
+    ...base,
+    period: 'day',
+    window: resolvePersonalForecastWindow('day', '2026-12-26', 'Europe/Moscow'),
+  });
+  expect(writer).toHaveBeenCalledTimes(2);
+  expect(result.overview.title).toBe('Точный расчёт');
+  expect(result.overview.text).toContain('Ясная голова и чувство юмора');
+});
+
 it.each([
   'Появится возможность встретиться с друзьями.',
   'Сегодня интерес к музыке вырастет.',

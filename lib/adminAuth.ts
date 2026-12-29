@@ -208,10 +208,13 @@ export function handleAdminError(res: NextApiResponse, error: unknown) {
     });
   }
 
+  const errObj = error as { code?: string; message?: string; step?: string; stack?: string } | null;
+  console.error('[admin] unexpected error:', errObj?.step || '', errObj?.code || '', errObj?.message || error);
+
   return res.status(500).json({
     error: 'INTERNAL_SERVER_ERROR',
     message: process.env.NODE_ENV === 'production'
-      ? 'An unexpected error occurred'
+      ? (errObj?.step ? `Ошибка в блоке «${errObj.step}»${errObj?.code ? ` (${errObj.code})` : ''}` : 'An unexpected error occurred')
       : (error instanceof Error ? error.message : 'Unknown error'),
   });
 }

@@ -215,7 +215,7 @@ export const ChartsSection: React.FC<ChartsSectionProps> = ({ onSelectUser }) =>
             <span className="py-1 px-2 font-medium text-gray-700">Стр. {page}</span>
             <button
               onClick={() => setPage((p) => p + 1)}
-              disabled={charts.length < 50}
+              disabled={charts.length < 25}
               className="px-3 py-1 bg-white border border-gray-200 rounded-lg disabled:opacity-40"
             >
               Вперед

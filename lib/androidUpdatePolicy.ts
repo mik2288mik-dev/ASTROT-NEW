@@ -79,8 +79,33 @@ export function extractRuStoreCatalogVersionName(html: string): string | null {
 }
 
 let cachedRuStoreRelease: { value: { latestVersionCode?: number; latestVersionName?: string | null }; expiresAt: number } | null = null;
+let inFlightRuStoreRefresh: Promise<{ latestVersionCode?: number; latestVersionName?: string | null }> | null = null;
 
-/** Reads the live published version from RuStore catalog (cached 10m) or explicit env overrides. */
+async function fetchRuStoreCatalogRelease(timeoutMs: number): Promise<{ latestVersionCode?: number; latestVersionName?: string | null }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch('https://www.rustore.ru/catalog/app/ru.tvoygoroskop.app', {
+      signal: controller.signal,
+      headers: {
+        Accept: 'text/html,application/xhtml+xml',
+        'Accept-Language': 'ru-RU,ru;q=0.9',
+        'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+      },
+    });
+    if (!response.ok) return cachedRuStoreRelease?.value ?? {};
+    const versionName = extractRuStoreCatalogVersionName(await response.text());
+    const value = versionName ? { latestVersionName: versionName } : {};
+    cachedRuStoreRelease = { value, expiresAt: Date.now() + 30 * 60_000 };
+    return value;
+  } catch {
+    return cachedRuStoreRelease?.value ?? {};
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Reads the live published version from RuStore catalog (stale-while-revalidate, 30m TTL) or explicit env overrides. */
 export async function resolveAndroidLatestRelease(): Promise<{ latestVersionCode?: number; latestVersionName?: string | null }> {
   const envCode = Number(process.env.ANDROID_LATEST_VERSION_CODE || 0);
   const envName = typeof process.env.ANDROID_LATEST_VERSION_NAME === 'string' && VERSION_NAME_RE.test(process.env.ANDROID_LATEST_VERSION_NAME.trim())
@@ -99,27 +124,16 @@ export async function resolveAndroidLatestRelease(): Promise<{ latestVersionCode
   if (typeof fetch !== 'function' || process.env.NODE_ENV === 'test') {
     return {};
   }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3500);
-  try {
-    const response = await fetch('https://www.rustore.ru/catalog/app/ru.tvoygoroskop.app', {
-      signal: controller.signal,
-      headers: {
-        Accept: 'text/html,application/xhtml+xml',
-        'Accept-Language': 'ru-RU,ru;q=0.9',
-        'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
-      },
+  if (!inFlightRuStoreRefresh) {
+    inFlightRuStoreRefresh = fetchRuStoreCatalogRelease(1500).finally(() => {
+      inFlightRuStoreRefresh = null;
     });
-    if (!response.ok) return cachedRuStoreRelease?.value ?? {};
-    const versionName = extractRuStoreCatalogVersionName(await response.text());
-    const value = versionName ? { latestVersionName: versionName } : {};
-    cachedRuStoreRelease = { value, expiresAt: now + 10 * 60_000 };
-    return value;
-  } catch {
-    return cachedRuStoreRelease?.value ?? {};
-  } finally {
-    clearTimeout(timer);
   }
+  // Never block user launch when a stale cached release is already available.
+  if (cachedRuStoreRelease) {
+    return cachedRuStoreRelease.value;
+  }
+  return inFlightRuStoreRefresh;
 }
 
 export function createAndroidUpdateGate() {

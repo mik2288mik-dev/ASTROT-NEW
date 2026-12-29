@@ -496,7 +496,7 @@ export const BillingSection: React.FC<BillingSectionProps> = ({ onSelectUser }) 
               </button>
               <button
                 onClick={() => setPaymentsPage((p) => p + 1)}
-                disabled={payments.length < 50}
+                disabled={payments.length < 25}
                 className="px-3 py-1 bg-white border border-gray-200 rounded-lg disabled:opacity-40"
               >
                 Вперед

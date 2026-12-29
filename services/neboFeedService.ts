@@ -120,9 +120,20 @@ function hasMostlyCyrillicPosts(posts: readonly NeboFeedPost[]): boolean {
   return cyr > 0;
 }
 
+let cachedFeed: { key: string; posts: NeboFeedPost[]; expiresAt: number } | null = null;
+let inFlightFeed: { key: string; promise: Promise<NeboFeedPost[]> } | null = null;
+
 export async function loadNeboFeed(days = 14, langOverride?: UiLanguage): Promise<NeboFeedPost[]> {
   const safeDays = Math.min(30, Math.max(1, Math.floor(days) || 14));
   const lang: UiLanguage = langOverride ?? getUiLanguage();
+  const cacheKey = `${safeDays}:${lang}`;
+  const now = Date.now();
+  if (cachedFeed && cachedFeed.key === cacheKey && cachedFeed.expiresAt > now) {
+    return cachedFeed.posts;
+  }
+  if (inFlightFeed && inFlightFeed.key === cacheKey) {
+    return inFlightFeed.promise;
+  }
   const buildLocalFallback = async (): Promise<NeboFeedPost[]> => {
     if (lang === 'ru') return [];
     try {
@@ -135,32 +146,42 @@ export async function loadNeboFeed(days = 14, langOverride?: UiLanguage): Promis
       return [];
     }
   };
-  try {
-    const query = new URLSearchParams();
-    if (safeDays !== 14) query.set('days', String(safeDays));
-    if (lang !== 'ru') query.set('lang', lang);
-    const qs = query.toString();
-    const url = qs ? `/api/app/feed?${qs}` : '/api/app/feed';
-    const response = await apiFetch(url, {
-      method: 'GET',
-      headers: getTelegramInitDataHeaders(),
-      cache: 'no-store',
-    });
-    if (!response.ok) return await buildLocalFallback();
-    const payload = (await response.json().catch(() => null)) as {
-      posts?: unknown;
-    } | null;
-    if (!payload || !Array.isArray(payload.posts)) return await buildLocalFallback();
-    const valid = payload.posts.filter(isValidFeedPost).map((post) => ({
-      ...post,
-      imageUrl: resolveFeedImageUrl(post.imageUrl),
-    }));
-    if (lang !== 'ru' && hasMostlyCyrillicPosts(valid)) {
-      const fallback = await buildLocalFallback();
-      if (fallback.length > 0) return fallback;
+  let promise: Promise<NeboFeedPost[]> | null = null;
+  promise = (async (): Promise<NeboFeedPost[]> => {
+    try {
+      const query = new URLSearchParams();
+      if (safeDays !== 14) query.set('days', String(safeDays));
+      if (lang !== 'ru') query.set('lang', lang);
+      const qs = query.toString();
+      const url = qs ? `/api/app/feed?${qs}` : '/api/app/feed';
+      const response = await apiFetch(url, {
+        method: 'GET',
+        headers: getTelegramInitDataHeaders(),
+        cache: 'no-store',
+      });
+      if (!response.ok) return await buildLocalFallback();
+      const payload = (await response.json().catch(() => null)) as {
+        posts?: unknown;
+      } | null;
+      if (!payload || !Array.isArray(payload.posts)) return await buildLocalFallback();
+      let posts = payload.posts.filter(isValidFeedPost).map((post) => ({
+        ...post,
+        imageUrl: resolveFeedImageUrl(post.imageUrl),
+      }));
+      if (lang !== 'ru' && hasMostlyCyrillicPosts(posts)) {
+        const fallback = await buildLocalFallback();
+        if (fallback.length > 0) posts = fallback;
+      }
+      if (posts.length > 0) {
+        cachedFeed = { key: cacheKey, posts, expiresAt: Date.now() + 15_000 };
+      }
+      return posts;
+    } catch {
+      return await buildLocalFallback();
+    } finally {
+      if (promise && inFlightFeed?.promise === promise) inFlightFeed = null;
     }
-    return valid;
-  } catch {
-    return await buildLocalFallback();
-  }
+  })();
+  inFlightFeed = { key: cacheKey, promise };
+  return promise;
 }

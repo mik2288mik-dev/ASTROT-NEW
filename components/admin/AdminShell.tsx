@@ -163,7 +163,7 @@ export function AdminShell({ me, section, range, onNavigate, onRange, onLogout }
         ) : null}
 
         <main className="adm-content" key={`${current.key}:${sourceKey}`}>
-          {current.key === 'overview' && <OverviewSection range={range} source={sourceKey} onNavigate={go} />}
+          {current.key === 'overview' && <OverviewSection range={range} source={sourceKey} onNavigate={go} onOpenPerson={openPerson} />}
           {current.key === 'people' && <PeopleSection me={me} source={sourceKey} query={personQuery} onQueryConsumed={consumeQuery} />}
           {current.key === 'journey' && <JourneySection range={range} source={sourceKey} onOpenPerson={openPerson} />}
           {current.key === 'money' && <BillingSection onSelectUser={openPerson} />}

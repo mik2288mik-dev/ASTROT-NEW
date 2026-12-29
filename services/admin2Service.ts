@@ -36,18 +36,27 @@ export type AdminMetrics = {
   checkoutFailedAccounts?: number; checkoutCancelledAccounts?: number;
   activation: { cohort: number; activated: number }; supportTickets: number; errors: number; sources: AdminCount[];
   totalUsers: number; premiumActive: number;
+  newWithChart?: number;
+  newNonGuest?: number;
+  appHealth?: { totalRequests: number; failedRequests: number; okRatePct: number | null };
 };
 export type AdminDayPoint = { day: string; active: number; firstLaunches: number; registrations: number; payments: number; revenueRub: number; unpricedPeriods?: number };
 export type AdminRetentionPoint = { day: number; cohort: number; returned: number };
+export type AdminCohortRetentionCell = { eligible: number; returned: number; pct: number | null };
+export type AdminCohortRetentionRow = { weekStart: string; cohortSize: number; days: Record<string, AdminCohortRetentionCell> };
 export type AdminVersionStats = { latest: string | null; versions: AdminCount[]; outdated: number; people: number };
 export type AdminHint = { tone: 'good' | 'warn' | 'bad'; title: string; text: string; section?: 'journey' | 'people' | 'money' | 'quality' };
 export type AdminOverview = {
   range: { key: AdminRangeKey; label: string; start: string; end: string };
+  filters?: { includeTests: boolean; onlyWithChart: boolean };
   previousRange?: {start:string;end:string};
   observed?: import('../lib/admin/observedVisits').ObservedVisits;
   canvasCheckout?: import('../lib/admin/observedVisits').CanvasCheckoutCoverage;
   metrics: AdminMetrics; previous: AdminMetrics; audience: { dau: number; wau: number; mau: number };
-  retention: AdminRetentionPoint[]; series: AdminDayPoint[]; versions: AdminVersionStats; hints: AdminHint[];
+  retention: AdminRetentionPoint[];
+  cohorts?: AdminCohortRetentionRow[];
+  funnel?: Array<{ key: string; label: string; hint: string; count: number; eligible?: number }>;
+  series: AdminDayPoint[]; versions: AdminVersionStats; hints: AdminHint[];
   glossary: Record<string, string>;
 };
 export type AdminWaitRow = { key: string; label: string; count: number; failed: number; medianSeconds: number | null; p90Seconds: number | null };
@@ -443,8 +452,15 @@ export function adminFetch<T = unknown>(
 export const admin2 = {
   feedViews: () => req<{ posts: Array<{postId: string; views: number; title?: string}> }>('/api/admin/feed-views'),
   clearDevAuth: admin2Auth.clearDevAuth,
-  overview: (range: AdminRangeKey, retention: number[]) => req<AdminOverview>(`/api/admin/v2/overview${query({ range, retention: retention.join(',') })}`),
-  journey: (range: AdminRangeKey) => req<AdminJourney>(`/api/admin/v2/journey${query({ range })}`),
+  overview: (range: AdminRangeKey, retention: number[], options?: { includeTests?: boolean; onlyWithChart?: boolean }) =>
+    req<AdminOverview>(`/api/admin/v2/overview${query({
+      range,
+      retention: retention.join(','),
+      includeTests: options?.includeTests ? '1' : undefined,
+      onlyWithChart: options?.onlyWithChart ? '1' : undefined,
+    })}`),
+  journey: (range: AdminRangeKey, options?: { includeTests?: boolean }) =>
+    req<AdminJourney>(`/api/admin/v2/journey${query({ range, includeTests: options?.includeTests ? '1' : undefined })}`),
   quality: () => req<AdminQuality>('/api/admin/v2/quality'),
   people: (params: { q?: string; segment?: AdminPeopleSegment; offset?: number; limit?: number } = {}) => req<AdminPeoplePage>(`/api/admin/v2/users${query(params)}`),
   person: (id: string, params: { days?: number; pii?: boolean } = {}) =>
@@ -585,6 +601,43 @@ export const admin2 = {
   patchError: (id: number, patch: { status?: string; adminNote?: string }) => req<{ ok: boolean }>('/api/admin/v2/errors', { method: 'PATCH', body: { id, ...patch } }),
   systemHealth: () => req<AdminSystemHealth>('/api/admin/v2/system/health'),
   aiKeys: (fresh = false) => req<AdminAiKeys>('/api/admin/v2/system/ai-keys' + (fresh ? '?fresh=1' : '')),
+  analyticsStudioPulse: (range: AdminRangeKey, opts: { includeTests?: boolean; active?: number } = {}) =>
+    req<AdminStudioPulse>(`/api/admin/v2/analytics-studio${query({
+      mode: 'pulse',
+      range,
+      includeTests: opts.includeTests ? 1 : undefined,
+      active: opts.active || undefined,
+    })}`),
+  analyticsStudioDeep: (range: AdminRangeKey, opts: { includeTests?: boolean; active?: number } = {}) =>
+    req<AdminStudioDeep>(`/api/admin/v2/analytics-studio${query({
+      mode: 'deep',
+      range,
+      includeTests: opts.includeTests ? 1 : undefined,
+      active: opts.active || undefined,
+    })}`),
+};
+
+export type AdminStudioPulse = {
+  mode: 'pulse';
+  range: { key: AdminRangeKey; label: string };
+  series: import('../lib/admin/analyticsStudio').StudioDailyPoint[];
+  prevSeries: import('../lib/admin/analyticsStudio').StudioDailyPoint[];
+  liveVisits: import('../lib/admin/analyticsStudio').LiveVisitRow[];
+  versionComparison: import('../lib/admin/analyticsStudio').VersionComparisonRow[];
+  topFeatures: import('../lib/admin/analyticsStudio').FeatureUsageRow[];
+};
+
+export type AdminStudioDeep = {
+  mode: 'deep';
+  range: { key: AdminRangeKey; label: string };
+  features: import('../lib/admin/analyticsStudio').FeatureUsageRow[];
+  hoursHeatmap: import('../lib/admin/analyticsStudio').HoursHeatmapData;
+  astrologer: import('../lib/admin/analyticsStudio').AstrologerSpotlight;
+  feed: import('../lib/admin/analyticsStudio').FeedSpotlight;
+  aiEconomics: import('../lib/admin/analyticsStudio').AiEconomicsData;
+  premium: import('../lib/admin/analyticsStudio').PremiumBreakdown;
+  paywallPlaces: Array<{ label: string; count: number; note?: string }>;
+  dropoffs: import('../lib/admin/analyticsStudio').FunnelDropoffs;
 };
 
 

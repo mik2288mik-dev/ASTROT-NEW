@@ -19,8 +19,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
     await requireAdminPermission(req, 'analytics.view');
     const range = resolveRange(req.query.range);
+    const includeTests = req.query.includeTests === '1' || req.query.includeTests === 'true';
     const [funnel, onboarding, waits, reading, stuck, paywallPlaces] = await Promise.all([
-      collectProductFunnel(range),
+      collectProductFunnel(range, undefined, { excludeInternal: !includeTests }),
       collectOnboarding(range),
       collectWaits(range),
       collectReading(range),

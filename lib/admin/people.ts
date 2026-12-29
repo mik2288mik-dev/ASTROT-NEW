@@ -12,7 +12,7 @@ import {
   PROVIDER_LABELS,
   SCREEN_LABELS,
 } from '../productMetrics';
-import { operationLabel, traceNote } from './telemetryCopy';
+import { isExpectedNonErrorRequest, operationLabel, TOP_LEVEL_REDUNDANT_DETAILS, traceNote } from './telemetryCopy';
 
 /** «Люди»: one list and one story per person, from every place the app leaves traces. */
 
@@ -49,9 +49,11 @@ const PERSON_FIELDS = `u.id, u.name, u.is_guest, u.auth_provider, u.platform, u.
     COALESCE((SELECT MAX(e.occurred_at) FROM user_app_events e WHERE e.user_id = u.id
       AND COALESCE(e.source, '') NOT IN ('rustore_callback', 'entitlement_expiry')) AT TIME ZONE 'UTC', '-infinity'::timestamptz),
     COALESCE((SELECT MAX(s.last_seen_at) FROM app_sessions s WHERE s.user_id = u.id) AT TIME ZONE 'UTC', '-infinity'::timestamptz),
-    COALESCE((SELECT MAX(us.last_seen_at) FROM user_sessions us WHERE us.user_id = u.id) AT TIME ZONE 'UTC', '-infinity'::timestamptz)
+    COALESCE((SELECT MAX(us.last_seen_at) FROM user_sessions us WHERE us.user_id = u.id) AT TIME ZONE 'UTC', '-infinity'::timestamptz),
+    COALESCE((SELECT MAX(COALESCE(ptv.last_at, ptv.started_at)) FROM product_trace_visits ptv WHERE ptv.user_id = u.id), '-infinity'::timestamptz)
   ), '-infinity'::timestamptz) AS last_seen,
   (SELECT COUNT(*) FROM nebo_ops_outbox o WHERE o.user_id = u.id AND o.event_type = 'payment_confirmed'
+     AND COALESCE(o.payload_json->>'provider', 'rustore') <> 'telegram_stars'
      AND COALESCE(o.payload_json->>'sandbox', 'false') <> 'true')::int AS payments,
   EXISTS (SELECT 1 FROM natal_charts c WHERE c.user_id = u.id) AS has_chart,
   (SELECT e.payload_json->>'app_version' FROM user_app_events e WHERE e.user_id = u.id AND e.payload_json ? 'app_version'
@@ -153,15 +155,25 @@ function traceStep(row: Record<string, any>, includePrivate: boolean): StoryStep
   const where = screenName(row.screen);
   if (type === 'screen_view') return { at, kind: 'screen', text: `Открыл «${where}»` };
   if (type === 'screen_exit' && Number(p.visible_ms) >= 2000) return { at, kind: 'screen', text: `Провёл на «${where}» ${seconds(Number(p.visible_ms))}` };
-  if (type === 'section_view') return { at, kind: 'screen', text: `Вкладка «${traceNote({ detail: p.detail }, seconds) || 'без названия'}»`, note: where };
+  if (type === 'section_view') {
+    const rawDetail = String(p.detail || '');
+    if (!rawDetail || TOP_LEVEL_REDUNDANT_DETAILS.has(rawDetail)) return null;
+    const label = traceNote({ detail: p.detail }, seconds);
+    if (!label || label === where || label === 'Другая вкладка') return null;
+    return { at, kind: 'screen', text: `Вкладка «${label}»`, note: where };
+  }
   if (type === 'ui_click') return { at, kind: 'action', text: `Нажал «${String(p.label || 'кнопку').slice(0, 60)}»`, note: where };
   if (type === 'question_submit') return { at, kind: 'action', text: 'Задал вопрос в «Спросить»', note: includePrivate && p.text ? `«${String(p.text).slice(0, 140)}»` : undefined };
   if (type === 'request_finished') {
     const ms = Number(p.duration_ms || 0);
-    const failed = p.outcome && p.outcome !== 'success';
+    const status = typeof p.status === 'number' ? p.status : Number(p.status) || null;
+    const op = String(p.operation || '');
+    const outcome = p.outcome ? String(p.outcome) : null;
+    if (isExpectedNonErrorRequest(op, status, outcome)) return null;
+    const failed = outcome && outcome !== 'success';
     if (ms < 1500 && !failed) return null;
-    return { at, kind: failed ? 'error' : 'wait', text: `${failed ? 'Не загрузилось' : 'Ждал загрузку'}: ${operationLabel(String(p.operation || ''))}`,
-      note: `${seconds(ms)}${failed && p.status ? ` · код ответа ${p.status}` : ''}`, slow: ms >= 5000 };
+    return { at, kind: failed ? 'error' : 'wait', text: `${failed ? 'Не загрузилось' : 'Ждал загрузку'}: ${operationLabel(op)}`,
+      note: `${seconds(ms)}${failed && status ? ` · код ответа ${status}` : ''}`, slow: ms >= 5000 };
   }
   if (type === 'client_error') return { at, kind: 'error', text: 'Ошибка в приложении', note: where };
   if (type === 'media_action' && ['play', 'ended'].includes(String(p.state))) {
@@ -221,9 +233,14 @@ export async function getPersonStory(id: string, options: { days?: number; inclu
     const step = appEventStep(row);
     if (step) steps.push(step);
   }
+  const stepDevices = new Map<string, string>();
   for (const row of trace.rows) {
     const step = traceStep(row, includePrivate);
-    if (step) steps.push(step);
+    if (step) {
+      steps.push(step);
+      const dev = deviceText(row.metadata);
+      if (dev) stepDevices.set(`${step.at}|${step.text}`, dev);
+    }
   }
   const money: Array<{ at: string; text: string }> = [];
   for (const row of outbox.rows) {
@@ -259,10 +276,12 @@ export async function getPersonStory(id: string, options: { days?: number; inclu
   const visits: StoryVisit[] = [];
   for (const step of steps.filter((item) => item.at >= since)) {
     const last = visits[visits.length - 1];
+    const dev = stepDevices.get(`${step.at}|${step.text}`) || null;
     if (!last || new Date(step.at).getTime() - new Date(last.end).getTime() > 30 * 60_000) {
-      visits.push({ start: step.at, end: step.at, seconds: 0, device: null, steps: [step] });
+      visits.push({ start: step.at, end: step.at, seconds: 0, device: dev, steps: [step] });
     } else {
       last.end = step.at;
+      if (!last.device && dev) last.device = dev;
       if (last.steps.length < 400) last.steps.push(step);
     }
   }

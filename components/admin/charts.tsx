@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { fmt, share } from './ui';
+import { fmt } from './ui';
 
 /**
  * Charts of the admin. One measure per chart (never two scales), plain words,
@@ -128,46 +128,149 @@ export function DailyBars({ points, unit, format = fmt, label, average = false, 
   );
 }
 
-/** Horizontal composition. Independent stages cannot prove ordered conversion or loss. */
-export function Funnel({ steps, denominator, unit='Аккаунтов' }: {unit?:string; steps: Array<{ key: string; label: string; hint?: string; count: number; eligible?: number }>; denominator?: number }) {
-  const [table,setTable] = useState(false);
-  if (!steps.length || !steps.some(step => step.count > 0)) return <p className="adm-muted">За этот период событий нет.</p>;
-  const max = Math.max(1,...steps.map(step=>step.count));
-  const ratio = (step: typeof steps[number]) => step.eligible === 0 ? 'ещё нет закрытых суток' : share(step.count,step.eligible ?? denominator ?? 0);
-  return <div className="adm-chart">
-    <div className="adm-chips" role="group" aria-label="Вид распределения">
-      <button type="button" aria-pressed={!table} onClick={()=>setTable(false)}>Горизонтальные полосы</button>
-      <button type="button" aria-pressed={table} onClick={()=>setTable(true)}>Таблица этапов</button>
-    </div>
-    {table ? <div className="adm-table-wrap"><table className="adm-table">
-      <caption className="sr-only">{unit} на каждом этапе</caption>
-      <thead><tr><th scope="col">Этап</th><th scope="col" className="num">{unit}</th>{denominator ? <th scope="col" className="num">Доля группы</th> : null}</tr></thead>
-      <tbody>{steps.map(step=><tr key={step.key}><th scope="row">{step.label}</th><td className="num">{fmt(step.count)}</td>{denominator ? <td className="num">{ratio(step)}</td> : null}</tr>)}</tbody>
-    </table></div> :
-      <ol className="adm-funnel">{steps.map(step=><li key={step.key}>
-        <div className="adm-funnel-row"><span className="adm-funnel-label">{step.label}{step.hint ? <small>{step.hint}</small> : null}</span>
-          <span className="adm-funnel-value"><strong>{fmt(step.count)}</strong>{denominator ? <small>{ratio(step)}</small> : null}</span></div>
-        <div className="adm-funnel-track" aria-hidden="true"><span style={{width:step.count ? (Math.max(1,step.count/max*100) + '%') : '0%'}} /></div>
-      </li>)}</ol>}
-  </div>;
+/** Unified hybrid funnel: step number, bar scaled to true share, count, share of cohort, and step-to-step conversion. */
+export function Funnel({
+  steps,
+  denominator,
+  sequential = false,
+}: {
+  unit?: string;
+  sequential?: boolean;
+  steps: Array<{ key: string; label: string; hint?: string; count: number; eligible?: number }>;
+  denominator?: number;
+}) {
+  if (!steps.length || !steps.some((step) => step.count > 0)) {
+    return <p className="adm-muted">За этот период событий нет.</p>;
+  }
+  const base = denominator ?? steps[0]?.count ?? Math.max(1, ...steps.map((s) => s.count));
+  return (
+    <ol className="adm-funnel-v2">
+      {steps.map((step, index) => {
+        const denom = step.eligible ?? base;
+        const pct = denom > 0 ? Math.min(100, Math.round((step.count * 1000) / denom) / 10) : 0;
+        const prev = index > 0 ? steps[index - 1] : null;
+        const showStepConv = sequential && prev && prev.count > 0 && step.eligible === undefined;
+        const stepConvPct = showStepConv ? Math.min(100, Math.round((step.count * 1000) / prev!.count) / 10) : null;
+        const dropTone = stepConvPct == null ? undefined : stepConvPct < 30 ? 'high' : stepConvPct < 60 ? 'mid' : undefined;
+        const ratioText = step.eligible === 0
+          ? 'сутки не закрыты'
+          : denom > 0
+            ? `${pct % 1 === 0 ? pct.toFixed(0) : pct.toFixed(1)}%`
+            : null;
+        return (
+          <li key={step.key} className="adm-funnel-v2-item">
+            <div className="adm-funnel-v2-top">
+              <div className="adm-funnel-v2-left">
+                <span className="adm-funnel-v2-num">{index + 1}</span>
+                <div className="adm-funnel-v2-title">
+                  <strong>{step.label}</strong>
+                  {step.hint ? <small>{step.hint}</small> : null}
+                </div>
+              </div>
+              <div className="adm-funnel-v2-metrics">
+                <span className="adm-funnel-v2-count">{fmt(step.count)}</span>
+                {ratioText ? <span className="adm-funnel-v2-share" title="Доля от начальной группы">{ratioText}</span> : null}
+                {stepConvPct != null ? (
+                  <span className="adm-funnel-v2-conv" data-drop={dropTone} title="Перешли с предыдущего шага">
+                    {`с пред. ${stepConvPct % 1 === 0 ? stepConvPct.toFixed(0) : stepConvPct.toFixed(1)}%`}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+            <div className="adm-funnel-v2-bar" aria-hidden="true">
+              <span style={{ width: step.count > 0 ? `${Math.max(1.5, pct)}%` : '0%' }} />
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
 }
 
-/** Day-N retention as columns with the share written on each. */
+/** Crisp Day-N retention summary pills (replaces empty tall gray tracks). */
 export function RetentionBars({ points }: { points: Array<{ day: number; cohort: number; returned: number }> }) {
   if (!points.some((p) => p.cohort > 0)) return <p className="adm-muted">Пока мало людей, чтобы посчитать удержание.</p>;
   return (
-    <div className="adm-retention">
+    <div className="adm-cohort-summary">
       {points.map((p) => {
-        const value = p.cohort > 0 ? p.returned / p.cohort : 0;
+        const pct = p.cohort > 0 ? Math.round((p.returned * 1000) / p.cohort) / 10 : null;
         return (
-          <div key={p.day} className="adm-retention-col" title={`${p.returned} из ${p.cohort}`}>
-            <strong>{p.cohort > 0 ? share(p.returned, p.cohort) : '–'}</strong>
-            <div className="adm-retention-track"><span style={{ height: `${Math.max(2, value * 100)}%` }} /></div>
-            <span>день {p.day}</span>
-            <small>{p.returned} из {p.cohort}</small>
+          <div key={p.day} className="adm-cohort-pill" title={`${p.returned} из ${p.cohort} вернулись на ${p.day}-й день`}>
+            <span>День {p.day}</span>
+            <strong>{pct == null ? '–' : `${pct % 1 === 0 ? pct.toFixed(0) : pct.toFixed(1)}%`}</strong>
+            <small>{p.cohort > 0 ? `${fmt(p.returned)} из ${fmt(p.cohort)}` : 'нет закрытых'}</small>
           </div>
         );
       })}
+    </div>
+  );
+}
+
+const cohortWeekFmt = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+function heatmapCellStyle(pct: number | null): React.CSSProperties | undefined {
+  if (pct == null) return undefined;
+  if (pct <= 0) return { background: '#f5f6f8', color: '#8a8f99' };
+  const intensity = Math.min(1, pct / 45);
+  const alpha = 0.1 + intensity * 0.72;
+  const darkText = intensity < 0.58;
+  return {
+    background: `rgba(42, 120, 214, ${alpha.toFixed(2)})`,
+    color: darkText ? '#17365e' : '#ffffff',
+  };
+}
+
+/** Weekly cohort retention heatmap matrix (Amplitude / Mixpanel standard). */
+export function CohortRetentionMatrix({
+  summary,
+  cohorts,
+}: {
+  summary: Array<{ day: number; cohort: number; returned: number }>;
+  cohorts: Array<{ weekStart: string; cohortSize: number; days: Record<string, { eligible: number; returned: number; pct: number | null }> }>;
+}) {
+  const days = [1, 3, 7, 14, 30];
+  if (!summary.some((p) => p.cohort > 0) && !cohorts.length) {
+    return <p className="adm-muted">Пока мало данных для расчёта удержания.</p>;
+  }
+  return (
+    <div>
+      <RetentionBars points={summary} />
+      {cohorts.length > 0 ? (
+        <div className="adm-table-wrap">
+          <table className="adm-cohort-table">
+            <thead>
+              <tr>
+                <th>Неделя прихода</th>
+                <th>Людей</th>
+                {days.map((d) => <th key={d}>День {d}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {cohorts.map((row) => (
+                <tr key={row.weekStart}>
+                  <td>с {cohortWeekFmt.format(new Date(`${row.weekStart}T12:00:00Z`))}</td>
+                  <td className="adm-cohort-size">{fmt(row.cohortSize)}</td>
+                  {days.map((d) => {
+                    const cell = row.days[String(d)];
+                    if (!cell || cell.eligible === 0 || cell.pct == null) {
+                      return <td key={d} className="adm-cohort-empty" title="Этот день ещё не наступил для когорты">–</td>;
+                    }
+                    return (
+                      <td
+                        key={d}
+                        style={heatmapCellStyle(cell.pct)}
+                        title={`Вернулись ${cell.returned} из ${cell.eligible} чел.`}
+                      >
+                        {cell.pct % 1 === 0 ? `${cell.pct.toFixed(0)}%` : `${cell.pct.toFixed(1)}%`}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
     </div>
   );
 }

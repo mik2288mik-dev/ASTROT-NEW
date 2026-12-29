@@ -21,7 +21,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
                   TRIM(CONCAT_WS(' ', NULLIF(o.payload_json->>'deviceManufacturer', ''), NULLIF(o.payload_json->>'deviceModel', ''),
                     CASE WHEN o.payload_json ? 'osVersion' THEN '· ' || COALESCE(o.payload_json->>'osName', '') || ' ' || (o.payload_json->>'osVersion') END)) AS label
            FROM nebo_ops_outbox o
-           WHERE o.payload_json ? 'deviceModel' AND o.occurred_at >= $1::timestamptz
+           WHERE o.user_id IS NOT NULL AND o.payload_json ? 'deviceModel' AND o.occurred_at >= $1::timestamptz
            ORDER BY o.user_id, o.occurred_at DESC
          ) latest GROUP BY label ORDER BY count DESC LIMIT 15`, [since],
       ),
