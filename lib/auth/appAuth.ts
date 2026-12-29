@@ -292,14 +292,25 @@ async function loginNotificationContext(client: PoolClient, userId: string) {
 
 function loginNotificationPayload(
   notification: { provider: string; isFirstLogin: boolean },
-  input: { kind: 'web' | 'native'; notificationContext?: ClientRuntimeMetadata; loginProvider?: string },
+  input: {
+    kind: 'web' | 'native';
+    notificationContext?: ClientRuntimeMetadata;
+    loginProvider?: string;
+    clientFingerprint?: string;
+  },
 ) {
   const context = sanitizeClientRuntimeMetadata(input.notificationContext);
   // Session kinds describe token transport. Verified Telegram launch proof may
   // identify the web transport more precisely without changing the token itself.
   const runtime = input.kind === 'native' ? 'native'
     : input.loginProvider === 'telegram' && context.runtime === 'telegram' ? 'telegram' : 'web';
-  return { ...notification, ...context, runtime, provider: input.loginProvider || notification.provider };
+  return {
+    ...notification,
+    ...context,
+    runtime,
+    provider: input.loginProvider || notification.provider,
+    ...(input.clientFingerprint ? { clientFingerprint: input.clientFingerprint } : {}),
+  };
 }
 
 export async function createGuestAppUser(
@@ -329,15 +340,160 @@ export async function createGuestAppUser(
   return { userId: identity.userId, provider: 'web_guest', isGuest: true, sessionId: session.sessionId };
 }
 
-export async function createNativeGuestAppUser(sessionVersion?: unknown, notificationContext?: ClientRuntimeMetadata): Promise<{
+const GUEST_INSTALL_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const inMemoryGuestByInstallId = new Map<string, string>();
+
+export function normalizeGuestInstallId(value: unknown): string | null {
+  const clean = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return GUEST_INSTALL_ID_PATTERN.test(clean) ? clean : null;
+}
+
+export async function createNativeGuestAppUser(
+  sessionVersion?: unknown,
+  notificationContext?: ClientRuntimeMetadata,
+  options?: { installId?: unknown; clientFingerprint?: string },
+): Promise<{
   auth: AppUserContext;
   session: AppUserSession;
+  reused?: boolean;
 }> {
+  const cleanInstallId = normalizeGuestInstallId(options?.installId);
+  const resolvedSessionVersion = supportsSessionRefresh(sessionVersion) ? 2 : 1;
+
+  if (cleanInstallId && !process.env.DATABASE_URL) {
+    const existingId = inMemoryGuestByInstallId.get(cleanInstallId);
+    if (existingId) {
+      const existingUser = await db.users.get(existingId);
+      if (existingUser && existingUser.is_guest !== false && existingUser.is_blocked !== true) {
+        const session = await createAppUserSession({
+          userId: existingId,
+          kind: 'native',
+          sessionVersion: resolvedSessionVersion,
+          notificationContext,
+          loginProvider: 'guest',
+          clientFingerprint: options?.clientFingerprint,
+          suppressLoginNotification: true,
+        });
+        return {
+          session,
+          reused: true,
+          auth: {
+            userId: existingId,
+            provider: 'native',
+            isGuest: true,
+            sessionId: session.sessionId,
+          },
+        };
+      }
+      inMemoryGuestByInstallId.delete(cleanInstallId);
+    }
+  }
+
+  if (cleanInstallId && process.env.DATABASE_URL) {
+    const client = await getPool().connect();
+    let existingUserId: string | null = null;
+    let createdUserId: string | null = null;
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`nebo-guest-install:${cleanInstallId}`],
+      );
+      // Never allow an installId to re-enter an upgraded/registered account.
+      await client.query(
+        `UPDATE users
+         SET guest_install_id = NULL
+         WHERE guest_install_id = $1
+           AND (is_guest = FALSE OR EXISTS (SELECT 1 FROM account_identities ai WHERE ai.user_id = users.id))`,
+        [cleanInstallId],
+      );
+      const found = await client.query<{ id: string | number }>(
+        `SELECT u.id
+         FROM users u
+         WHERE u.guest_install_id = $1
+           AND u.is_guest = TRUE
+           AND COALESCE(u.is_blocked, FALSE) = FALSE
+           AND NOT EXISTS (SELECT 1 FROM account_identities ai WHERE ai.user_id = u.id)
+         LIMIT 1`,
+        [cleanInstallId],
+      );
+      if (found.rows[0]) {
+        existingUserId = String(found.rows[0].id);
+        await client.query('COMMIT');
+      } else {
+        const identity = createGuestIdentity();
+        await client.query(
+          `INSERT INTO users (
+             id, name, language, theme, is_setup, is_premium, premium_until, trial_started_at,
+             is_guest, auth_provider, platform, guest_install_id
+           )
+           VALUES ($1, 'Гость', 'ru', 'light', FALSE, FALSE, NULL, NULL, TRUE, 'native', 'native', $2)`,
+          [identity.userId, cleanInstallId],
+        );
+        createdUserId = identity.userId;
+        await client.query('COMMIT');
+      }
+    } catch (error: any) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      // Rolling-deploy resilience: if guest_install_id column is not yet migrated,
+      // fall back to standard guest creation instead of failing sign-in.
+      if (error?.code !== '42703') throw error;
+    } finally {
+      client.release();
+    }
+
+    if (existingUserId) {
+      const session = await createAppUserSession({
+        userId: existingUserId,
+        kind: 'native',
+        sessionVersion: resolvedSessionVersion,
+        notificationContext,
+        loginProvider: 'guest',
+        clientFingerprint: options?.clientFingerprint,
+        suppressLoginNotification: true,
+      });
+      return {
+        session,
+        reused: true,
+        auth: {
+          userId: existingUserId,
+          provider: 'native',
+          isGuest: true,
+          sessionId: session.sessionId,
+        },
+      };
+    }
+
+    if (createdUserId) {
+      const session = await createAppUserSession({
+        userId: createdUserId,
+        kind: 'native',
+        sessionVersion: resolvedSessionVersion,
+        notificationContext,
+        loginProvider: 'guest',
+        clientFingerprint: options?.clientFingerprint,
+      });
+      return {
+        session,
+        reused: false,
+        auth: {
+          userId: createdUserId,
+          provider: 'native',
+          isGuest: true,
+          sessionId: session.sessionId,
+        },
+      };
+    }
+  }
+
   const identity = createGuestIdentity();
   await db.users.set(identity.userId, {
     name: 'Гость', language: 'ru', theme: 'light', is_setup: false,
     is_premium: false, premium_until: null, trial_started_at: null,
   });
+  if (cleanInstallId && !process.env.DATABASE_URL) {
+    inMemoryGuestByInstallId.set(cleanInstallId, identity.userId);
+  }
   if (process.env.DATABASE_URL) {
     await getPool().query(
       `UPDATE users SET is_guest = TRUE, auth_provider = 'native', platform = 'native' WHERE id = $1`,
@@ -347,12 +503,14 @@ export async function createNativeGuestAppUser(sessionVersion?: unknown, notific
   const session = await createAppUserSession({
     userId: identity.userId,
     kind: 'native',
-    sessionVersion: supportsSessionRefresh(sessionVersion) ? 2 : 1,
+    sessionVersion: resolvedSessionVersion,
     notificationContext,
     loginProvider: 'guest',
+    clientFingerprint: options?.clientFingerprint,
   });
   return {
     session,
+    reused: false,
     auth: {
       userId: identity.userId,
       provider: 'native',
@@ -369,6 +527,8 @@ export async function createAppUserSession(input: {
   sessionVersion?: 1 | 2;
   notificationContext?: ClientRuntimeMetadata;
   loginProvider?: string;
+  clientFingerprint?: string;
+  suppressLoginNotification?: boolean;
 }): Promise<AppUserSession> {
   const sessionId = crypto.randomUUID();
   const provider = input.kind === 'native' ? 'native' : 'web_guest';
@@ -390,7 +550,9 @@ export async function createAppUserSession(input: {
     const client = await getPool().connect();
     try {
       await client.query('BEGIN');
-      const notification = await loginNotificationContext(client, input.userId);
+      const notification = input.suppressLoginNotification
+        ? null
+        : await loginNotificationContext(client, input.userId);
       const account = await client.query(
         `SELECT is_blocked
          FROM users

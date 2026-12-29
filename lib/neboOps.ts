@@ -259,6 +259,9 @@ export function sanitizeNeboOpsPayload(input: Payload = {}): Payload {
   const durationMs = positiveNumber(input.durationMs);
   if (durationMs !== undefined && Number.isSafeInteger(durationMs)) result.durationMs = durationMs;
   if (typeof input.isFirstLogin === 'boolean') result.isFirstLogin = input.isFirstLogin;
+  if (typeof input.clientFingerprint === 'string' && /^[0-9a-f]{16}$/i.test(input.clientFingerprint)) {
+    result.clientFingerprint = input.clientFingerprint.toLowerCase();
+  }
   const provider = code(input.provider);
   if (PROVIDER_CODES.has(provider)) result.provider = provider;
   const distributionChannel = code(input.distributionChannel);
@@ -347,8 +350,19 @@ export async function enqueueNeboOpsEvent(db: Queryable, input: NeboOpsEvent): P
     const payload = sanitizeNeboOpsPayload(input.payload);
     const deliver = shouldDeliverNeboOpsEvent(input.eventType, payload);
     await db.query(
-      `INSERT INTO nebo_ops_outbox (event_key, event_type, user_id, payload_json, occurred_at, status, last_error_code)
-       VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7)
+      `INSERT INTO nebo_ops_outbox (event_key, event_type, user_id, payload_json, occurred_at, next_attempt_at, status, last_error_code)
+       VALUES (
+         $1, $2, $3, $4::jsonb, $5,
+         CASE
+           WHEN $2 = 'login'
+            AND COALESCE(($4::jsonb)->>'isFirstLogin', 'false') = 'true'
+            AND COALESCE(($4::jsonb)->>'provider', '') IN ('guest', 'native', 'web_guest')
+            AND COALESCE(($4::jsonb)->>'runtime', '') = 'native'
+           THEN ($5::timestamptz + INTERVAL '8 seconds')
+           ELSE $5
+         END,
+         $6, $7
+       )
        ON CONFLICT (event_key) DO NOTHING`,
       [input.eventKey, input.eventType, input.userId || null,
         JSON.stringify(payload), input.occurredAt || new Date(),
@@ -896,6 +910,74 @@ export async function processNeboOpsOutbox(limit = MAX_BATCH): Promise<{ sent: n
       continue;
     }
     const toggle = neboEventToggle(row, user);
+    if (
+      toggle === 'first_launch'
+      && row.event_type === 'login'
+      && row.user_id
+      && String(row.payload_json?.runtime || '') === 'native'
+      && String(row.payload_json?.deviceModel || '')
+      && String(row.payload_json?.appVersion || '')
+    ) {
+      // Legacy native builds could race two POST /api/auth/native-guest calls within
+      // a few seconds on first launch. Suppress the discarded ghost sibling so Telegram
+      // notifies once for the surviving guest while keeping accounts isolated.
+      const occurredIso = validDate(row.occurred_at)?.toISOString() || new Date().toISOString();
+      const fp = String(row.payload_json?.clientFingerprint || '');
+      const ghostSibling = await pool.query(
+        `SELECT 1
+         FROM nebo_ops_outbox o
+         WHERE o.event_type = 'login'
+           AND o.id <> $1
+           AND o.user_id IS NOT NULL
+           AND o.user_id <> $2
+           AND o.status IN ('pending', 'processing', 'sent')
+           AND COALESCE(o.payload_json->>'isFirstLogin', 'false') = 'true'
+           AND COALESCE(o.payload_json->>'provider', '') IN ('guest', 'native', 'web_guest')
+           AND COALESCE(o.payload_json->>'runtime', '') = 'native'
+           AND o.occurred_at >= $3::timestamptz - INTERVAL '15 seconds'
+           AND o.occurred_at <= $3::timestamptz + INTERVAL '15 seconds'
+           AND COALESCE(o.payload_json->>'deviceModel', '') = $4
+           AND COALESCE(o.payload_json->>'osVersion', '') = $5
+           AND COALESCE(o.payload_json->>'appVersion', '') = $6
+           AND COALESCE(o.payload_json->>'versionCode', '') = $7
+           AND COALESCE(o.payload_json->>'distributionChannel', '') = $8
+           AND ($9 = '' OR COALESCE(o.payload_json->>'clientFingerprint', '') = '' OR o.payload_json->>'clientFingerprint' = $9)
+           AND NOT EXISTS (SELECT 1 FROM natal_charts c WHERE c.user_id = $2)
+           AND NOT EXISTS (SELECT 1 FROM account_identities ai WHERE ai.user_id = $2)
+           AND NOT EXISTS (SELECT 1 FROM nebo_ops_outbox p WHERE p.user_id = $2 AND p.event_type = 'payment_confirmed')
+           AND (
+             o.status = 'sent'
+             OR EXISTS (SELECT 1 FROM natal_charts c2 WHERE c2.user_id = o.user_id)
+             OR EXISTS (SELECT 1 FROM account_identities ai2 WHERE ai2.user_id = o.user_id)
+             OR EXISTS (SELECT 1 FROM user_app_events e2 WHERE e2.user_id = o.user_id)
+             OR (
+               NOT EXISTS (SELECT 1 FROM user_app_events e1 WHERE e1.user_id = $2)
+               AND (o.occurred_at > $3::timestamptz OR (o.occurred_at = $3::timestamptz AND o.id > $1))
+             )
+           )
+         LIMIT 1`,
+        [
+          row.id,
+          row.user_id,
+          occurredIso,
+          String(row.payload_json?.deviceModel || ''),
+          String(row.payload_json?.osVersion || ''),
+          String(row.payload_json?.appVersion || ''),
+          String(row.payload_json?.versionCode ?? ''),
+          String(row.payload_json?.distributionChannel || ''),
+          fp,
+        ],
+      );
+      if (ghostSibling.rowCount) {
+        await pool.query(
+          `UPDATE nebo_ops_outbox SET status = 'dead', attempts = GREATEST(0, attempts - 1),
+             locked_at = NULL, lease_token = NULL, last_error_code = 'DUPLICATE_GUEST_RACE', updated_at = NOW()
+           WHERE id = $1 AND lease_token = $2::uuid AND status = 'processing'`,
+          [row.id, lease],
+        );
+        continue;
+      }
+    }
     if (toggle === 'return_visit' && row.user_id) {
       // Opening the app starts a new session each time: one visit message per person per 30 minutes.
       const recent = await pool.query(

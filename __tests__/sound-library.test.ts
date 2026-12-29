@@ -68,4 +68,16 @@ describe('sound library', () => {
     expect(read('android/app/src/main/java/ru/tvoygoroskop/app/media/MediaPlaybackService.java')).toContain('FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK');
     expect(read('App.tsx')).toContain('startMediaSessionBridge(');
   });
+
+  it('strips foreground media service permissions and plugin registration on the Google Play flavor', () => {
+    const gpManifest = read('android/app/src/googlePlay/AndroidManifest.xml');
+    expect(gpManifest).toContain('android.permission.FOREGROUND_SERVICE');
+    expect(gpManifest).toContain('android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK');
+    expect(gpManifest).toContain('com.google.android.gms.permission.AD_ID');
+    expect(gpManifest).toContain('.media.MediaPlaybackService');
+    expect(gpManifest).toContain('androidx.work.impl.foreground.SystemForegroundService');
+    expect(gpManifest).toContain('tools:node="remove"');
+    const mainActivity = read('android/app/src/main/java/ru/tvoygoroskop/app/MainActivity.java');
+    expect(mainActivity).toContain('if (!"google_play".equals(BuildConfig.DISTRIBUTION_CHANNEL))');
+  });
 });

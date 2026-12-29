@@ -219,6 +219,62 @@ export const PERSON_SOURCE_JOINS = `LEFT JOIN mytracker_users mt ON mt.user_id =
 
 export type MetricsFilterOptions = { excludeInternal?: boolean; onlyWithChart?: boolean };
 
+/**
+ * Excludes abandoned ghost guest rows created by the legacy native first-launch
+ * double-POST race (two identical-device native guest inserts within 15 seconds
+ * where the discarded row never recorded a chart, identity, payment, or event).
+ */
+export function ghostGuestDuplicateExcludeSql(alias = 'u'): string {
+  return `NOT (
+    ${alias}.is_guest = TRUE
+    AND ${alias}.platform = 'native'
+    AND NOT EXISTS (SELECT 1 FROM natal_charts c WHERE c.user_id = ${alias}.id)
+    AND NOT EXISTS (SELECT 1 FROM account_identities ai WHERE ai.user_id = ${alias}.id)
+    AND NOT EXISTS (SELECT 1 FROM nebo_ops_outbox p WHERE p.user_id = ${alias}.id AND p.event_type = 'payment_confirmed')
+    AND NOT EXISTS (SELECT 1 FROM user_app_events ev WHERE ev.user_id = ${alias}.id)
+    AND (
+      EXISTS (
+        SELECT 1 FROM nebo_ops_outbox og
+        WHERE og.user_id = ${alias}.id
+          AND og.event_type = 'login'
+          AND og.last_error_code = 'DUPLICATE_GUEST_RACE'
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM nebo_ops_outbox o1
+        JOIN nebo_ops_outbox o2
+          ON o2.event_type = 'login'
+         AND o2.user_id IS NOT NULL
+         AND o2.user_id <> ${alias}.id
+         AND COALESCE(o2.payload_json->>'isFirstLogin', 'false') = 'true'
+         AND COALESCE(o2.payload_json->>'runtime', '') = 'native'
+         AND COALESCE(o2.payload_json->>'deviceModel', '') <> ''
+         AND COALESCE(o2.payload_json->>'appVersion', '') <> ''
+         AND COALESCE(o2.payload_json->>'deviceModel', '') = COALESCE(o1.payload_json->>'deviceModel', '')
+         AND COALESCE(o2.payload_json->>'osVersion', '') = COALESCE(o1.payload_json->>'osVersion', '')
+         AND COALESCE(o2.payload_json->>'appVersion', '') = COALESCE(o1.payload_json->>'appVersion', '')
+         AND COALESCE(o2.payload_json->>'versionCode', '') = COALESCE(o1.payload_json->>'versionCode', '')
+         AND COALESCE(o2.payload_json->>'distributionChannel', '') = COALESCE(o1.payload_json->>'distributionChannel', '')
+         AND (
+           COALESCE(o1.payload_json->>'clientFingerprint', '') = ''
+           OR COALESCE(o2.payload_json->>'clientFingerprint', '') = ''
+           OR o2.payload_json->>'clientFingerprint' = o1.payload_json->>'clientFingerprint'
+         )
+        JOIN users u2
+          ON u2.id = o2.user_id
+         AND u2.is_guest = TRUE
+         AND u2.platform = 'native'
+         AND (u2.created_at > ${alias}.created_at OR (u2.created_at = ${alias}.created_at AND u2.id > ${alias}.id))
+         AND u2.created_at <= ${alias}.created_at + INTERVAL '15 seconds'
+        WHERE o1.user_id = ${alias}.id
+          AND o1.event_type = 'login'
+          AND COALESCE(o1.payload_json->>'isFirstLogin', 'false') = 'true'
+          AND COALESCE(o1.payload_json->>'runtime', '') = 'native'
+      )
+    )
+  )`;
+}
+
 export async function collectMetrics(
   period: Period,
   db: Queryable = getPool(),
@@ -234,7 +290,8 @@ export async function collectMetrics(
     db.query(
       `WITH ${activityCte},
        fresh AS (SELECT u.id, u.created_at, u.platform, u.is_guest FROM users u
-                 WHERE u.created_at >= $1::timestamptz AND u.created_at < $2::timestamptz${userFilter}),
+                 WHERE u.created_at >= $1::timestamptz AND u.created_at < $2::timestamptz
+                   AND ${ghostGuestDuplicateExcludeSql('u')}${userFilter}),
        first_identity AS (SELECT user_id, MIN(created_at) AS at FROM account_identities GROUP BY user_id),
        trace_pe AS (
          SELECT v.user_id, e.payload_json->>'event_name' AS event_name
@@ -538,7 +595,8 @@ export async function collectDailySeriesForPeriod(
      SELECT to_char(days.day, 'YYYY-MM-DD') AS day,
             (SELECT COUNT(DISTINCT user_id) FROM acts WHERE (at AT TIME ZONE '${TZ}')::date = days.day)::int AS active,
             (SELECT COUNT(*) FROM users u WHERE u.created_at >= $1::timestamptz AND u.created_at < $2::timestamptz
-               AND (u.created_at AT TIME ZONE '${TZ}')::date = days.day${userFilter})::int AS first_launches,
+               AND (u.created_at AT TIME ZONE '${TZ}')::date = days.day
+               AND ${ghostGuestDuplicateExcludeSql('u')}${userFilter})::int AS first_launches,
             (SELECT COUNT(*) FROM first_identity fi WHERE fi.at >= $1::timestamptz AT TIME ZONE 'UTC' AND fi.at < $2::timestamptz AT TIME ZONE 'UTC'
                AND ((fi.at AT TIME ZONE 'UTC') AT TIME ZONE '${TZ}')::date = days.day${idFilter('fi.user_id')})::int AS registrations,
             (SELECT COALESCE(jsonb_agg(jsonb_build_object('product', product, 'amount_rub', amount_rub)), '[]'::jsonb) FROM pays WHERE (occurred_at AT TIME ZONE '${TZ}')::date = days.day) AS paid

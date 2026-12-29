@@ -3,7 +3,32 @@ import { nativeIdentityAuth } from './nativeIdentityAuthBridge';
 import { isNativeAppRuntime } from './nativeRuntime';
 
 const NATIVE_SESSION_TOKEN_KEY = 'lumia_native_session_token';
+const NATIVE_INSTALL_ID_KEY = 'lumia_native_install_id';
 const NATIVE_SESSION_READ_TIMEOUT_MS = 2_000;
+const INSTALL_ID_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+let cachedNativeInstallIdPromise: Promise<string> | null = null;
+
+function generateInstallUuid(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID().toLowerCase();
+  }
+  const bytes = new Uint8Array(16);
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 16; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function normalizeInstallId(value: string | null | undefined): string | null {
+  const clean = String(value || '').trim().toLowerCase();
+  return INSTALL_ID_UUID_PATTERN.test(clean) ? clean : null;
+}
 
 export type NativeSessionBundle = {
   version: 2;
@@ -154,3 +179,54 @@ export const nativeSessionStore: NativeSessionStore = {
     storage()?.removeItem(NATIVE_SESSION_TOKEN_KEY);
   },
 };
+
+/**
+ * Stable per-installation UUID used to keep native guest provisioning
+ * idempotent across concurrent startup calls and network retries.
+ */
+export async function getOrCreateNativeInstallId(): Promise<string> {
+  if (cachedNativeInstallIdPromise) return cachedNativeInstallIdPromise;
+  cachedNativeInstallIdPromise = (async () => {
+    let existing: string | null = null;
+    if (shouldUseNativeKeystore()) {
+      const pref = await withinNativeReadBudget(
+        Preferences.get({ key: NATIVE_INSTALL_ID_KEY }),
+        { value: null as string | null },
+        'install-id Preferences read',
+      );
+      existing = normalizeInstallId(pref.value);
+    }
+    if (!existing) {
+      existing = normalizeInstallId(storage()?.getItem(NATIVE_INSTALL_ID_KEY));
+    }
+    if (existing) {
+      if (shouldUseNativeKeystore()) {
+        void Preferences.set({ key: NATIVE_INSTALL_ID_KEY, value: existing }).catch(() => undefined);
+      }
+      return existing;
+    }
+
+    const created = generateInstallUuid();
+    try {
+      storage()?.setItem(NATIVE_INSTALL_ID_KEY, created);
+    } catch {
+      // Ignore storage quota / private mode failures.
+    }
+    if (shouldUseNativeKeystore()) {
+      await withinNativeReadBudget(
+        Preferences.set({ key: NATIVE_INSTALL_ID_KEY, value: created }),
+        undefined,
+        'install-id Preferences write',
+      );
+    }
+    return created;
+  })().catch((error) => {
+    cachedNativeInstallIdPromise = null;
+    throw error;
+  });
+  return cachedNativeInstallIdPromise;
+}
+
+export function resetCachedNativeInstallIdForTests(): void {
+  cachedNativeInstallIdPromise = null;
+}

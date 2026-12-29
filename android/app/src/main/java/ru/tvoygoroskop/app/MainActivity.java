@@ -34,7 +34,9 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NativeNotificationsPlugin.class);
         registerPlugin(NativeSpeechPlugin.class);
         registerPlugin(NativeTtsPlugin.class);
-        registerPlugin(NativeMediaSessionPlugin.class);
+        if (!"google_play".equals(BuildConfig.DISTRIBUTION_CHANNEL)) {
+            registerPlugin(NativeMediaSessionPlugin.class);
+        }
         if (isRuStoreBuild()) registerRuStoreUpdatePlugin();
         if (isRuStorePaymentsEnabled()) {
             registerRuStorePlugin();

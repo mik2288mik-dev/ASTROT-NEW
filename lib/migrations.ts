@@ -2243,6 +2243,7 @@ async function reconcileUserColumns(pool: Pool): Promise<void> {
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider TEXT DEFAULT 'telegram'",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS app_version TEXT",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS country TEXT",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS guest_install_id TEXT",
   ];
   for (const sql of statements) {
     try {
@@ -4229,6 +4230,24 @@ async function mvp065NeboFeedCommunity(pool: Pool): Promise<void> {
   }
 }
 
+async function mvp066NativeGuestInstallId(pool: Pool): Promise<void> {
+  const name = 'mvp_066_native_guest_install_id';
+  if (await isMigrationApplied(pool, name)) return;
+  await pool.query('BEGIN');
+  try {
+    await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS guest_install_id TEXT');
+    await pool.query(
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_guest_install_id_unique ON users (guest_install_id) WHERE guest_install_id IS NOT NULL',
+    );
+    await markMigrationApplied(pool, name);
+    await pool.query('COMMIT');
+    log.info(`Migration ${name} applied`);
+  } catch (error) {
+    await pool.query('ROLLBACK');
+    throw error;
+  }
+}
+
 export async function runMigrations(): Promise<void> {
   if (!DATABASE_URL) {
     log.warn('DATABASE_URL not set. Skipping migrations.');
@@ -4327,6 +4346,7 @@ export async function runMigrations(): Promise<void> {
     await mvp063StorySeries(migrationDb);
     await mvp064GiftsAndQuestion(migrationDb);
     await mvp065NeboFeedCommunity(migrationDb);
+    await mvp066NativeGuestInstallId(migrationDb);
     if (!await isMigrationApplied(migrationDb, 'mvp060_natal_reading_preparation')) {
       await migrationDb.query(NATAL_READING_JOBS_SCHEMA);
       await markMigrationApplied(migrationDb, 'mvp060_natal_reading_preparation');
