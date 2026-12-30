@@ -244,7 +244,7 @@ describe('native notification result and reading rules', () => {
     notifications.notifyNativeResultReady('account-a', 'natal', 'chart-revision-1', true);
     await settle();
     expect(readyPlans()).toEqual([expect.objectContaining({
-      accountId: 'account-a', route: 'natal', kind: 'ready', title: 'Твоя натальная карта готова',
+      accountId: 'account-a', route: 'natal', kind: 'ready', title: 'Мы разобрали твою натальную карту',
     })]);
     jest.advanceTimersByTime(3000);
     notifications.notifyNativeResultReady('account-a', 'natal', 'chart-revision-1', true);

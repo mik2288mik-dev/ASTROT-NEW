@@ -13,9 +13,10 @@ jest.mock('../lib/neboFeed', () => ({ getRecentAutoFeed: (...args: unknown[]) =>
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { AdminAuthError } from '../lib/adminAuth';
 import comments from '../pages/api/app/feed-comments';
+import reactions from '../pages/api/app/feed-reactions';
 import views from '../pages/api/app/feed-view';
 import adminViews from '../pages/api/admin/feed-views';
-import { recordFeedView } from '../lib/neboFeedCommunity';
+import { loadFeedCommunitySummary, recordFeedView } from '../lib/neboFeedCommunity';
 import { NEBO_FEED_COMMUNITY_SCHEMA_SQL } from '../lib/neboFeedCommunitySchema';
 
 const postId = 'nebo-news-0001';
@@ -173,4 +174,78 @@ it('excludes other admins, including a relayed super-admin, and reports views on
   expect(out.status).toHaveBeenCalledWith(200);
   expect(out.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
   expect(out.json).toHaveBeenCalledWith({ posts: [{ postId, title: 'Snow', views: 4 }] });
+});
+
+it('saves and removes shared feed reactions for both signed-in users and guests', async () => {
+  mockUser.mockResolvedValueOnce({ userId: '-505', isGuest: true });
+  mockQuery.mockImplementation(async (sql: string) => {
+    if (sql.includes('SELECT id FROM users')) return { rows: [{ id: '-505' }] };
+    if (sql.includes('GROUP BY emoji')) return { rows: [{ emoji: '🔥', cnt: 3 }, { emoji: '👍', cnt: 1 }] };
+    return { rows: [] };
+  });
+  const [res, out] = result();
+  await reactions(req('POST', { postId, emoji: '🔥' }), res);
+  expect(out.status).toHaveBeenCalledWith(200);
+  expect(out.json).toHaveBeenCalledWith({
+    postId,
+    reactionCounts: { '🔥': 3, '👍': 1 },
+    myReaction: '🔥',
+  });
+  expect(mockQuery).toHaveBeenCalledWith(
+    expect.stringContaining('INSERT INTO nebo_feed_reactions'),
+    [postId, '-505', '🔥'],
+  );
+
+  // Removing reaction (emoji: null) deletes user's row and returns updated totals
+  mockQuery.mockClear();
+  mockUser.mockResolvedValueOnce({ userId: '44', isGuest: false });
+  mockQuery.mockImplementation(async (sql: string) => {
+    if (sql.includes('GROUP BY emoji')) return { rows: [{ emoji: '🔥', cnt: 2 }] };
+    return { rows: [] };
+  });
+  const [clearRes, clearOut] = result();
+  await reactions(req('POST', { postId, emoji: null }), clearRes);
+  expect(clearOut.status).toHaveBeenCalledWith(200);
+  expect(clearOut.json).toHaveBeenCalledWith({
+    postId,
+    reactionCounts: { '🔥': 2 },
+    myReaction: null,
+  });
+  expect(mockQuery).toHaveBeenCalledWith(
+    expect.stringContaining('DELETE FROM nebo_feed_reactions'),
+    [postId, '44'],
+  );
+});
+
+it('rejects invalid feed reaction emojis and summarizes reactions + comments per post', async () => {
+  const [badRes, badOut] = result();
+  await reactions(req('POST', { postId, emoji: '💀' }), badRes);
+  expect(badOut.status).toHaveBeenCalledWith(400);
+  expect(badOut.json).toHaveBeenCalledWith({ error: 'INVALID_REACTION' });
+
+  mockQuery.mockImplementation(async (sql: string) => {
+    if (sql.includes('FROM nebo_feed_reactions') && sql.includes('GROUP BY post_id, emoji')) {
+      return { rows: [{ post_id: postId, emoji: '❤️', cnt: 4 }, { post_id: postId, emoji: '😸', cnt: 2 }] };
+    }
+    if (sql.includes('FROM nebo_feed_comments') && sql.includes('GROUP BY post_id')) {
+      return { rows: [{ post_id: postId, cnt: 7 }] };
+    }
+    if (sql.includes('FROM nebo_feed_reactions') && sql.includes('WHERE user_id = $1')) {
+      return { rows: [{ post_id: postId, emoji: '❤️' }] };
+    }
+    return { rows: [] };
+  });
+  const summary = await loadFeedCommunitySummary([postId, 'nebo-news-0002'], '44');
+  expect(summary.get(postId)).toEqual({
+    reactionCounts: { '❤️': 4, '😸': 2 },
+    myReaction: '❤️',
+    commentCount: 7,
+  });
+  expect(summary.get('nebo-news-0002')).toEqual({
+    reactionCounts: {},
+    myReaction: null,
+    commentCount: 0,
+  });
+  expect(NEBO_FEED_COMMUNITY_SCHEMA_SQL).toContain('CREATE TABLE IF NOT EXISTS nebo_feed_reactions');
+  expect(NEBO_FEED_COMMUNITY_SCHEMA_SQL).toContain('PRIMARY KEY (post_id, user_id)');
 });
