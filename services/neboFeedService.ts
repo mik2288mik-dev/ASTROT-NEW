@@ -7,6 +7,23 @@ import { getTelegramInitDataHeaders } from './sessionService';
 export type { NeboFeedPost, NeboFeedCtaScreen };
 
 export type FeedComment = { id: string; name: string; text: string; createdAt: string };
+export type FeedReactionState = { reactionCounts: Record<string, number>; myReaction: string | null };
+
+export async function saveFeedReaction(postId: string, emoji: string | null): Promise<FeedReactionState> {
+  const response = await apiFetch('/api/app/feed-reactions', {
+    method: 'POST',
+    headers: { ...getTelegramInitDataHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ postId, emoji }),
+  }, 8000);
+  if (!response.ok) throw new Error('FEED_REACTION_' + response.status);
+  const data = await response.json();
+  if (!data || typeof data.reactionCounts !== 'object') throw new Error('FEED_REACTION_UNAVAILABLE');
+  cachedFeed = null;
+  return {
+    reactionCounts: data.reactionCounts as Record<string, number>,
+    myReaction: typeof data.myReaction === 'string' && data.myReaction ? data.myReaction : null,
+  };
+}
 
 export async function loadFeedComments(postId: string): Promise<{ comments: FeedComment[]; total?: number }> {
   const response = await apiFetch('/api/app/feed-comments?postId=' + encodeURIComponent(postId), {
@@ -28,6 +45,7 @@ export async function publishFeedComment(postId: string, text: string): Promise<
   if (!response.ok) throw new Error('FEED_COMMENT_' + response.status);
   const data = await response.json();
   if (!data.comment?.id) throw new Error('FEED_COMMENT_UNAVAILABLE');
+  cachedFeed = null;
   return data.comment;
 }
 
@@ -43,6 +61,7 @@ export async function recordFeedView(postId: string): Promise<boolean> {
 export const feedCommunity = {
   loadComments: loadFeedComments,
   publishComment: publishFeedComment,
+  saveReaction: saveFeedReaction,
   recordView: recordFeedView,
 };
 

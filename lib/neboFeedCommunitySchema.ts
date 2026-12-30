@@ -10,6 +10,14 @@ export const NEBO_FEED_COMMUNITY_SCHEMA_SQL = `
   );
   CREATE INDEX IF NOT EXISTS nebo_feed_comments_post_idx ON nebo_feed_comments (post_id, id DESC);
   CREATE INDEX IF NOT EXISTS nebo_feed_comments_author_idx ON nebo_feed_comments (author_id);
+  CREATE TABLE IF NOT EXISTS nebo_feed_reactions (
+    post_id TEXT NOT NULL,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    emoji TEXT NOT NULL CHECK (char_length(emoji) BETWEEN 1 AND 16),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (post_id, user_id)
+  );
+  CREATE INDEX IF NOT EXISTS nebo_feed_reactions_post_idx ON nebo_feed_reactions (post_id, emoji);
   CREATE TABLE IF NOT EXISTS nebo_feed_view_daily_keys (
     view_day DATE NOT NULL,
     post_id TEXT NOT NULL,

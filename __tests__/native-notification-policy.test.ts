@@ -3,8 +3,10 @@ import {
   makeNativeReadyNotification, normalizeNativeNotificationSettings, normalizeSkyEvents,
   planNativeNotifications, resolveNotificationSign,
 } from '../lib/nativeNotificationPolicy';
-import { RU_PUSH_LINES, RU_RETURN_PUSHES } from '../lib/nativePushLines';
-import { forecastCopy } from '../lib/nativePushCopy';
+import { EN_PUSH_LINES, EN_RETURN_PUSHES, ES_PUSH_LINES, ES_RETURN_PUSHES, RU_PUSH_LINES, RU_RETURN_PUSHES } from '../lib/nativePushLines';
+import { forecastCopy, readyCopy } from '../lib/nativePushCopy';
+import { RETENTION_NOTIFICATION_SCENARIO_SEEDS } from '../lib/retentionNotificationCatalog';
+import { findForbiddenNotificationTerms } from '../lib/notificationEngineRules';
 
 const account = {
   accountId: '1001',
@@ -129,25 +131,57 @@ describe('Android notification policy', () => {
     expect(plans.filter((plan) => plan.dayKey === dayKey).map((p) => p.kind)).toContain('sky');
   });
 
-  it('keeps Russian push copy distinct, warm, without em-dashes, and within Android limits', () => {
+  it('keeps Russian, English, and Spanish push copy clean, distinct, free of banned cliches and NEBO spam', () => {
     const returnPushes = Object.values(RU_RETURN_PUSHES).flat();
-    const all = [...Object.values(RU_PUSH_LINES).flat(), ...returnPushes.map((push) => push.body)];
-    expect(new Set(all).size).toBe(all.length);
+    const allRu = [
+      ...Object.values(RU_PUSH_LINES).flat(),
+      ...returnPushes.flatMap((push) => [push.title, push.body]),
+      readyCopy('ru', 'natal')?.title || '',
+      readyCopy('ru', 'natal')?.body || '',
+      readyCopy('ru', 'answer')?.title || '',
+      readyCopy('ru', 'answer')?.body || '',
+    ].filter(Boolean);
+    const uniqueRuBodies = [...Object.values(RU_PUSH_LINES).flat(), ...returnPushes.map((push) => push.body)];
+    expect(new Set(uniqueRuBodies).size).toBe(uniqueRuBodies.length);
+
+    const bannedRu = /день\s+(?:уже\s+)?готов|карта\s+готова|бывш(?:ий|ему|ую|ей)|потеряшк|^эй(?![а-яё])|в\s+кайф|на\s+лайте|залетай|(?<![а-яё])глян(?:ь|уть)|громче\s+обычного|слышны\s+особенно\s+ясно|\bNEBO\b/iu;
+    for (const text of allRu) {
+      expect(text).not.toMatch(bannedRu);
+      expect(text).not.toContain('\u2014');
+    }
+
+    for (const seed of RETENTION_NOTIFICATION_SCENARIO_SEEDS) {
+      for (const tpl of seed.templates) {
+        const combined = `${tpl.title}\n${tpl.body}\n${tpl.buttonText}`;
+        expect(combined).not.toMatch(bannedRu);
+        expect(combined).not.toContain('\u2014');
+        expect(findForbiddenNotificationTerms(`${tpl.title}\n${tpl.body}`)).toEqual([]);
+      }
+    }
+
     for (const [group, lines] of Object.entries(RU_PUSH_LINES)) {
       expect(lines.length).toBeGreaterThanOrEqual(2);
       for (const line of lines) {
-        expect(line).not.toContain('\u2014');
         expect(line.length).toBeLessThanOrEqual(group === 'story_chapter' || group === 'daily_morning_titles' ? 70 : 180);
       }
     }
     for (const pushes of Object.values(RU_RETURN_PUSHES)) {
       expect(pushes.length).toBeGreaterThanOrEqual(2);
       for (const { title, body } of pushes) {
-        expect(title).not.toContain('\u2014');
-        expect(body).not.toContain('\u2014');
         expect(title.length).toBeLessThanOrEqual(70);
         expect(body.length).toBeLessThanOrEqual(160);
       }
+    }
+
+    const allIntl = [
+      ...Object.values(EN_PUSH_LINES).flat(),
+      ...Object.values(EN_RETURN_PUSHES).flat().flatMap((p) => [p.title, p.body]),
+      ...Object.values(ES_PUSH_LINES).flat(),
+      ...Object.values(ES_RETURN_PUSHES).flat().flatMap((p) => [p.title, p.body]),
+    ];
+    for (const text of allIntl) {
+      expect(text).not.toContain('\u2014');
+      expect(text).not.toMatch(/\bNEBO\b|day is ready|birth chart is ready/i);
     }
   });
 

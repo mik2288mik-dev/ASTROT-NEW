@@ -70,7 +70,7 @@ const CATEGORY_LEAD_IN: Record<string, string[]> = {
   'Астрологический календарь': [
     'Небольшая перемена на небе: ',
     'Важный поворот дня: ',
-    'Астролог NEBO делится: ',
+    'Астролог делится заметкой: ',
   ],
   'Астрофакт': [
     'Минутный астрофакт дня: ',
@@ -95,7 +95,7 @@ const CATEGORY_LEAD_IN: Record<string, string[]> = {
   'Праздник дня': [
     'Сегодня есть классный повод улыбнуться! ',
     'Официальный повод порадовать себя: ',
-    'Загляни в ленту NEBO за настроением: ',
+    'Короткий повод поднять настроение: ',
   ],
   'Приметы': [
     'Старая добрая примета на заметку: ',
@@ -115,7 +115,7 @@ const CATEGORY_LEAD_IN: Record<string, string[]> = {
   'Космос': [
     'Космический факт на одну минуту: ',
     'Звучит как фантастика, но это правда: ',
-    'Загляни в ленту NEBO: ',
+    'Короткий факт о космосе: ',
   ],
   'Нумерология': [
     'Числа сегодня подсказывают: ',
@@ -125,10 +125,10 @@ const CATEGORY_LEAD_IN: Record<string, string[]> = {
 };
 
 const CLOSERS = [
-  'Читай коротко в ленте NEBO.',
-  'Загляни на минуту в ленту NEBO.',
-  'Уже ждёт тебя на главной в NEBO.',
-  'Открывай ленту NEBO, пока свежо.',
+  'Читай коротко в ленте.',
+  'Уже ждёт на главной в ленте.',
+  'Открывай ленту, пока свежо.',
+  'Загляни на минуту в ленту.',
 ];
 
 function compactHeadline(title: string): string {
@@ -137,7 +137,7 @@ function compactHeadline(title: string): string {
     .replace(/^А ты знал,\s*что\s+/iu, 'Знал, что ')
     .replace(/^А ты знал,\s*почему\s+/iu, 'Почему ')
     .replace(/^А ты замечал,\s*что\s+/iu, 'Замечал: ');
-  const capitalized = clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : 'Новая заметка в NEBO';
+  const capitalized = clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : 'Новая заметка в ленте';
   if (capitalized.length <= APP_PUSH_TITLE_MAX) return capitalized;
   const colonIdx = capitalized.indexOf(':');
   if (colonIdx >= 14 && colonIdx <= APP_PUSH_TITLE_MAX - 2) {
@@ -162,7 +162,7 @@ export function buildFeedPushVariants(source: FeedPushSource): FeedPushVariant[]
   const second = secondSentence(source.body);
   const closer = CLOSERS[seed % CLOSERS.length];
   const altCloser = CLOSERS[(seed + 1) % CLOSERS.length];
-  const leads = CATEGORY_LEAD_IN[source.category] || ['Новая заметка в ленте NEBO: ', 'Загляни на минуту: ', 'Тёплый повод дня: '];
+  const leads = CATEGORY_LEAD_IN[source.category] || ['Новая заметка в ленте: ', 'Загляни на минуту: ', 'Тёплый повод дня: '];
   const lead = leads[seed % leads.length];
 
   const customTitle = cleanSingleLine(source.pushTitle || '');
@@ -192,14 +192,14 @@ export function buildFeedPushVariants(source: FeedPushSource): FeedPushVariant[]
         ? 'На пять минут выдохнуть'
         : source.category === 'Луна и небо' || source.category === 'Астрологический календарь'
           ? 'Небо сегодня подсказывает'
-          : 'Загляни в ленту NEBO';
+          : 'Новая заметка в ленте';
 
   const shortTitle = trimToMax(
     autoTitle.length <= 44 ? autoTitle : `${shortHookPrefix}: ${autoTitle}`,
     APP_PUSH_TITLE_MAX,
   );
   const shortBody = trimToMax(
-    first && first.length <= 170 ? `${first} Загляни в NEBO.` : `${cleanSingleLine(source.title)}. ${altCloser}`,
+    first && first.length <= 170 ? `${first} Подробности в ленте.` : `${cleanSingleLine(source.title)}. ${altCloser}`,
     APP_PUSH_BODY_MAX,
   );
 

@@ -471,8 +471,20 @@ public class NeboNotificationReceiver extends BroadcastReceiver {
 
     static boolean showTest(Context context) {
         if (!canDisplay(context)) return false;
-        return show(context, CHANNEL_ID, 62999, "Проверка пуша NEBO",
-            "Если ты это видишь, уведомления работают. Утром пришлём прогноз на день.", "today",
+        String lang = Locale.getDefault().getLanguage();
+        String title;
+        String body;
+        if ("es".equalsIgnoreCase(lang)) {
+            title = "Notificaciones activas";
+            body = "Si ves este aviso, todo funciona bien. Por la mañana llegará tu horóscopo del día.";
+        } else if ("en".equalsIgnoreCase(lang)) {
+            title = "Notifications are working";
+            body = "If you see this, alerts are all set. Your morning horoscope will arrive here.";
+        } else {
+            title = "Уведомления работают";
+            body = "Если ты это видишь, пуши доходят. Утром пришлём твой свежий гороскоп.";
+        }
+        return show(context, CHANNEL_ID, 62999, title, body, "today",
             preferences(context).getString("accountId", ""), new Bundle(), 10L * 60 * 1000);
     }
     private static boolean show(Context context, String channelId, int id, String title, String body, String route,

@@ -26,7 +26,11 @@ export function __resetFeedCommunitySchemaCacheForTest(): void {
 }
 
 export type FeedComment = { id: string; name: string; text: string; createdAt: string };
+export type FeedReactionState = { reactionCounts: Record<string, number>; myReaction: string | null };
+export type FeedPostCommunitySummary = FeedReactionState & { commentCount: number };
 export type AdminFeedView = { postId: string; views: number; title?: string };
+export const FEED_REACTION_EMOJIS = ['👍', '👎', '❤️', '🔥', '😸', '😻', '😹', '😼', '🙀', '😽'] as const;
+const FEED_REACTION_EMOJI_SET = new Set<string>(FEED_REACTION_EMOJIS);
 const LEGACY_ARTICLES = new Set([
   'h34-moon', 'h34-cat', 'h34-love-test', 'h28-pisces-car', 'h28-sun',
   'h28-chinese', 'h28-asc', 'h28-runes', 'h28-pair', 'h28-welcome',
@@ -41,6 +45,19 @@ export function parseFeedPostId(input: unknown): string {
   return input;
 }
 
+export function parseFeedReactionEmoji(input: unknown): string | null {
+  if (input === null || input === undefined) return null;
+  if (typeof input !== 'string') {
+    throw new AdminAuthError(400, 'INVALID_REACTION', 'Invalid feed reaction');
+  }
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  if (!FEED_REACTION_EMOJI_SET.has(trimmed)) {
+    throw new AdminAuthError(400, 'INVALID_REACTION', 'Invalid feed reaction');
+  }
+  return trimmed;
+}
+
 export async function assertPublishedFeedPost(postId: string): Promise<void> {
   if (LEGACY_ARTICLES.has(postId)) return;
   if (await isAdminCustomFeedPost(postId)) return;
@@ -52,7 +69,11 @@ export async function assertPublishedFeedPost(postId: string): Promise<void> {
       );
       if (row.rows.length) return;
     }
-  } else if (getRecentAutoFeed(30).some((item) => item.id === postId)) {
+  } else if (
+    (['ru', 'en', 'es'] as const).some((lang) =>
+      getRecentAutoFeed(30, undefined, lang).some((item) => item.id === postId),
+    )
+  ) {
     return;
   }
   throw new AdminAuthError(404, 'POST_NOT_FOUND', 'Feed post was not found');
@@ -132,6 +153,105 @@ export async function createFeedComment(postId: string, userId: string, body: st
     [postId, userId, publicAuthorName(author.rows[0].name), body],
   );
   return commentFromRow(result.rows[0]);
+}
+
+export async function setFeedReaction(
+  postId: string,
+  userId: string,
+  emoji: string | null,
+): Promise<FeedReactionState> {
+  await ensureFeedCommunitySchema();
+  const pool = getPrimaryPool();
+  if (emoji === null) {
+    await pool.query(
+      'DELETE FROM nebo_feed_reactions WHERE post_id = $1 AND user_id = $2',
+      [postId, userId],
+    );
+  } else {
+    const active = await pool.query<{ id: string }>(
+      'SELECT id FROM users WHERE id = $1 AND is_blocked IS NOT TRUE',
+      [userId],
+    );
+    if (!active.rows.length) {
+      throw new AdminAuthError(403, 'USER_NOT_ALLOWED', 'Account is not allowed to react');
+    }
+    await pool.query(
+      `INSERT INTO nebo_feed_reactions (post_id, user_id, emoji, updated_at)
+       VALUES ($1, $2, $3, NOW())
+       ON CONFLICT (post_id, user_id) DO UPDATE SET
+         emoji = EXCLUDED.emoji,
+         updated_at = NOW()`,
+      [postId, userId, emoji],
+    );
+  }
+  const counts = await pool.query<{ emoji: string; cnt: number | string }>(
+    'SELECT emoji, COUNT(*)::int AS cnt FROM nebo_feed_reactions WHERE post_id = $1 GROUP BY emoji',
+    [postId],
+  );
+  const reactionCounts: Record<string, number> = {};
+  for (const row of counts.rows) {
+    const count = Number(row.cnt || 0);
+    if (count > 0 && FEED_REACTION_EMOJI_SET.has(row.emoji)) {
+      reactionCounts[row.emoji] = count;
+    }
+  }
+  return { reactionCounts, myReaction: emoji };
+}
+
+export async function loadFeedCommunitySummary(
+  postIds: readonly string[],
+  userId?: string | null,
+): Promise<Map<string, FeedPostCommunitySummary>> {
+  const uniqueIds = Array.from(new Set(postIds.filter((id) => typeof id === 'string' && POST_ID.test(id))));
+  const summary = new Map<string, FeedPostCommunitySummary>();
+  if (!uniqueIds.length) return summary;
+  for (const id of uniqueIds) {
+    summary.set(id, { reactionCounts: {}, myReaction: null, commentCount: 0 });
+  }
+  await ensureFeedCommunitySchema();
+  const pool = getPrimaryPool();
+  const [reactionRows, commentRows, mineRows] = await Promise.all([
+    pool.query<{ post_id: string; emoji: string; cnt: number | string }>(
+      `SELECT post_id, emoji, COUNT(*)::int AS cnt
+         FROM nebo_feed_reactions
+        WHERE post_id = ANY($1::text[])
+        GROUP BY post_id, emoji`,
+      [uniqueIds],
+    ),
+    pool.query<{ post_id: string; cnt: number | string }>(
+      `SELECT post_id, COUNT(*)::int AS cnt
+         FROM nebo_feed_comments
+        WHERE post_id = ANY($1::text[])
+        GROUP BY post_id`,
+      [uniqueIds],
+    ),
+    userId
+      ? pool.query<{ post_id: string; emoji: string }>(
+          `SELECT post_id, emoji
+             FROM nebo_feed_reactions
+            WHERE user_id = $1 AND post_id = ANY($2::text[])`,
+          [userId, uniqueIds],
+        )
+      : Promise.resolve({ rows: [] as Array<{ post_id: string; emoji: string }> }),
+  ]);
+  for (const row of reactionRows.rows) {
+    const entry = summary.get(row.post_id);
+    const count = Number(row.cnt || 0);
+    if (entry && count > 0 && FEED_REACTION_EMOJI_SET.has(row.emoji)) {
+      entry.reactionCounts[row.emoji] = count;
+    }
+  }
+  for (const row of commentRows.rows) {
+    const entry = summary.get(row.post_id);
+    if (entry) entry.commentCount = Math.max(0, Number(row.cnt || 0));
+  }
+  for (const row of mineRows.rows) {
+    const entry = summary.get(row.post_id);
+    if (entry && FEED_REACTION_EMOJI_SET.has(row.emoji)) {
+      entry.myReaction = row.emoji;
+    }
+  }
+  return summary;
 }
 
 const VIEW_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;

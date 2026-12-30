@@ -10,6 +10,7 @@ import {
 
 import { getRecentNeboEditorPosts } from '../../../lib/neboFeedEditor';
 import { applyAdminFeedOverrides } from '../../../lib/neboFeedAdmin';
+import { loadFeedCommunitySummary } from '../../../lib/neboFeedCommunity';
 
 export interface NeboFeedApiMeta {
   lang: NeboFeedLanguage;
@@ -56,7 +57,7 @@ export default async function handler(
   }
 
   // Allow guest & authenticated users; fall back gracefully if session is not yet initialized.
-  await requireAppUser(req, { allowGuest: true }).catch(() => null);
+  const auth = await requireAppUser(req, { allowGuest: true }).catch(() => null);
 
   const rawDays = Array.isArray(req.query?.days) ? req.query.days[0] : req.query?.days;
   const parsedDays = rawDays ? Number(rawDays) : 14;
@@ -88,19 +89,35 @@ export default async function handler(
       .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
   }
 
+  const community = await loadFeedCommunitySummary(
+    posts.map((post) => post.id),
+    auth?.userId ?? null,
+  ).catch(() => new Map());
+
+  const enrichedPosts = posts.map((post) => {
+    const stats = community.get(post.id);
+    if (!stats) return post;
+    return {
+      ...post,
+      reactionCounts: stats.reactionCounts,
+      myReaction: stats.myReaction,
+      commentCount: stats.commentCount,
+    };
+  });
+
   const mskNow = new Date(now.getTime() + MSK_OFFSET_MS);
   const todayDateKey = mskNow.toISOString().slice(0, 10);
   const dateLabels: Record<string, string> = {};
-  for (const post of posts) {
+  for (const post of enrichedPosts) {
     if (post.dateKey && !dateLabels[post.dateKey]) {
       dateLabels[post.dateKey] = formatNeboFeedDateLabel(post.dateKey, lang, todayDateKey);
     }
   }
 
-  res.setHeader('Cache-Control', 'private, max-age=60');
+  res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('Vary', 'X-NEBO-Lang');
   return res.status(200).json({
-    posts,
+    posts: enrichedPosts,
     generatedAt: new Date().toISOString(),
     meta: {
       lang,

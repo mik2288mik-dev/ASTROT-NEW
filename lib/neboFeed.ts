@@ -26,6 +26,9 @@ export interface NeboFeedPost {
   pushTitle?: string;
   pushBody?: string;
   lang?: NeboFeedLanguage;
+  reactionCounts?: Record<string, number>;
+  myReaction?: string | null;
+  commentCount?: number;
 }
 
 export interface GetNeboFeedOptions {
