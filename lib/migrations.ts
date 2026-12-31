@@ -4248,6 +4248,23 @@ async function mvp066NativeGuestInstallId(pool: Pool): Promise<void> {
   }
 }
 
+/** Isolates RuStore sandbox test subscriptions from production store_purchases revenue metrics. */
+async function mvp067StorePurchasesSandbox(pool: Pool): Promise<void> {
+  const migrationName = 'mvp_067_store_purchases_sandbox';
+  if (await isMigrationApplied(pool, migrationName)) {
+    log.info(`Migration ${migrationName} already applied`);
+    return;
+  }
+
+  await pool.query(`ALTER TABLE store_purchases
+    ADD COLUMN IF NOT EXISTS is_sandbox BOOLEAN NOT NULL DEFAULT FALSE`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_store_purchases_provider_sandbox
+    ON store_purchases(provider, is_sandbox, purchased_at DESC)`);
+
+  await markMigrationApplied(pool, migrationName);
+  log.info(`Migration ${migrationName} applied`);
+}
+
 export async function runMigrations(): Promise<void> {
   if (!DATABASE_URL) {
     log.warn('DATABASE_URL not set. Skipping migrations.');
@@ -4355,6 +4372,7 @@ export async function runMigrations(): Promise<void> {
     await mvp045RuStoreCallbackOrdering(migrationDb);
     await mvp046RuStoreProviderOverlay(migrationDb);
     await mvp047RuStoreAbsoluteTimestamps(migrationDb);
+    await mvp067StorePurchasesSandbox(migrationDb);
     await syncNotificationCatalogFromSeed(migrationDb);
     await cancelStaleScheduledNotifications(migrationDb);
     await verifyTablesExist(migrationDb);

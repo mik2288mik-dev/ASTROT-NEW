@@ -49,6 +49,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
           COALESCE(SUM(amount_kopecks) FILTER (WHERE COALESCE(sandbox, FALSE) = FALSE AND provider = 'rustore' AND created_at >= NOW() - INTERVAL '30 days'), 0)::bigint AS rustore_kopecks_30d,
           COUNT(*) FILTER (WHERE COALESCE(sandbox, FALSE) = FALSE AND provider = 'rustore')::int AS rustore_one_time,
           COUNT(*) FILTER (WHERE COALESCE(sandbox, FALSE) = FALSE AND provider = 'rustore' AND created_at >= NOW() - INTERVAL '30 days')::int AS rustore_one_time_30d,
+          COUNT(*) FILTER (WHERE COALESCE(sandbox, FALSE) = FALSE AND amount_kopecks IS NULL)::int AS one_time_unpriced,
+          COUNT(*) FILTER (WHERE COALESCE(sandbox, FALSE) = FALSE AND amount_kopecks IS NULL AND created_at >= NOW() - INTERVAL '30 days')::int AS one_time_unpriced_30d,
           COUNT(*) FILTER (WHERE COALESCE(sandbox, FALSE) = FALSE AND provider = 'google_play')::int AS google_play_one_time,
           COUNT(*) FILTER (WHERE COALESCE(sandbox, FALSE) = FALSE AND provider = 'google_play' AND created_at >= NOW() - INTERVAL '30 days')::int AS google_play_one_time_30d
         FROM one_time_purchases`).catch(() => ({ rows: [{}] })),
@@ -81,6 +83,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       rustorePurchases30d: rustore30d,
       oneTimePurchases: Number(oneTimeRow.total_one_time || 0),
       oneTimePurchases30d: Number(oneTimeRow.one_time_30d || 0),
+      oneTimeUnpriced: Number(oneTimeRow.one_time_unpriced || 0),
+      oneTimeUnpriced30d: Number(oneTimeRow.one_time_unpriced_30d || 0),
       oneTimeRevenueRub: Math.round(Number(oneTimeRow.rustore_kopecks || 0)) / 100,
       oneTimeRevenue30dRub: Math.round(Number(oneTimeRow.rustore_kopecks_30d || 0)) / 100,
       byChannel: {

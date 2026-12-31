@@ -2248,6 +2248,23 @@ export default function CanvasApp() {
       let esoAccess = false;
       const oracle = buildCanvasOracle(() => Boolean(loaded?.profile.isPremium) || esoAccess);
       void reloadPurchases().catch(() => undefined);
+      if (loaded?.profile.id && !loaded.profile.isGuest && storeChannel === 'rustore' && canUseRuStorePay()) {
+        const startupUserId = String(loaded.profile.id);
+        void restoreRuStorePurchases(startupUserId).then((results) => {
+          if (cancelled || String(currentProfile?.id) !== startupUserId) return;
+          if (results.some((item) => item.status === 'completed')) {
+            try { window.localStorage.setItem('nebo_premium_1rub_redeemed_v1', '1'); } catch {}
+            instance.current?.setState({ account: 'plus', owned: true, introRedeemed: true });
+            void onPremiumActivated?.().catch(() => undefined);
+          }
+        }).catch(() => undefined);
+        void resumePendingPurchases(startupUserId).then((results) => {
+          if (cancelled || String(currentProfile?.id) !== startupUserId) return;
+          if (results.some((item) => item.status === 'completed')) {
+            void reloadPurchases().catch(() => undefined);
+          }
+        }).catch(() => undefined);
+      }
       refreshNotif();
       const sharePost = async (payload: { title: string; text: string }, app: CanvasInstance) => {
         try {

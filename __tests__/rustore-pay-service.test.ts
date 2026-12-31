@@ -1423,6 +1423,103 @@ describe('RuStore Pay client service', () => {
     }
   });
 
+  it('passes sandbox=true to backend validation on sandbox purchase and enriches legacy pending records on restore without double-charging', async () => {
+    const pendingKey = 'lumia:rustore:pending:42:premium.month';
+    const stored = new Map<string, string>([[pendingKey, JSON.stringify({
+      productId: 'premium.month',
+      productType: 'SUBSCRIPTION',
+      purchaseId: 'purchase-legacy-sandbox',
+      status: 'ACTIVE',
+    })]]);
+    Object.defineProperty(global, 'window', {
+      configurable: true,
+      value: {
+        localStorage: {
+          getItem: (key: string) => stored.get(key) ?? null,
+          setItem: (key: string, value: string) => stored.set(key, value),
+          removeItem: (key: string) => stored.delete(key),
+        },
+      },
+    });
+    const entitlement = {
+      state: 'paid',
+      isPremium: true,
+      source: 'rustore',
+      startsAt: '2026-12-31T00:00:00.000Z',
+      endsAt: '2027-01-31T00:00:00.000Z',
+      autoRenew: true,
+      productId: 'premium.month',
+      period: 'P1M',
+    } as const;
+    const nativeBridge = {
+      getPurchases: jest.fn().mockResolvedValue({
+        purchases: [{
+          productId: 'premium.month',
+          productType: 'SUBSCRIPTION',
+          purchaseId: 'purchase-legacy-sandbox',
+          status: 'ACTIVE',
+          sandbox: true,
+        }],
+      }),
+      purchase: jest.fn(),
+    };
+    const { apiFetch, service } = loadService(nativeBridge);
+    apiFetch.mockResolvedValueOnce(response({ purchaseActive: true, entitlement }));
+
+    try {
+      await expect(service.restoreRuStorePurchases('42')).resolves.toEqual([
+        { status: 'completed', entitlement },
+      ]);
+      expect(nativeBridge.purchase).not.toHaveBeenCalled();
+      const validateBody = JSON.parse(String(apiFetch.mock.calls[0][1]?.body || '{}'));
+      expect(validateBody).toMatchObject({
+        provider: 'rustore',
+        productId: 'premium.month',
+        purchaseId: 'purchase-legacy-sandbox',
+        sandbox: true,
+      });
+      expect(stored.has(pendingKey)).toBe(false);
+    } finally {
+      Reflect.deleteProperty(global, 'window');
+    }
+  });
+
+  it('stops immediately on terminal RUSTORE_SANDBOX_NOT_ALLOWED instead of looping in pending', async () => {
+    const nativeBridge = {
+      getAvailability: jest.fn().mockResolvedValue({ available: true }),
+      getProducts: jest.fn().mockResolvedValue({
+        products: [{
+          productId: 'premium.month',
+          type: 'SUBSCRIPTION',
+          amountLabel: '1 ₽',
+          subscriptionInfo: {
+            periods: [
+              { type: 'PromoPeriod', duration: 'P1M', currency: 'RUB', price: 100 },
+              { type: 'MainPeriod', duration: 'P1M', currency: 'RUB', price: 24900 },
+            ],
+          },
+        }],
+      }),
+      purchase: jest.fn().mockResolvedValue({
+        productId: 'premium.month',
+        productType: 'SUBSCRIPTION',
+        purchaseId: 'purchase-sandbox-blocked',
+        sandbox: true,
+      }),
+      getPurchases: jest.fn(),
+    };
+    const { apiFetch, service } = loadService(nativeBridge);
+    apiFetch
+      .mockResolvedValueOnce(response({ identities: [{ provider: 'yandex' }] }))
+      .mockResolvedValueOnce(response({ error: 'RUSTORE_SANDBOX_NOT_ALLOWED' }, false, 403));
+
+    await expect(service.requestRuStorePayment({ id: 42 } as never, 'premium_month')).resolves.toEqual({
+      status: 'failed',
+      reason: 'RUSTORE_SANDBOX_NOT_ALLOWED',
+    });
+    expect(nativeBridge.getPurchases).not.toHaveBeenCalled();
+  });
+
   it('passes subscription periods, pricing, and the management deep link through the native plugin without blocking PromoPeriod', () => {
     const native = fs.readFileSync(
       path.join(process.cwd(), 'android/app/src/rustore/java/ru/tvoygoroskop/app/rustore/RuStorePayPlugin.java'),

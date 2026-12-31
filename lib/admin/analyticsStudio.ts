@@ -255,8 +255,9 @@ export async function collectStudioDailySeries(
     const paidRaw = Array.isArray(row.paid) ? row.paid : [];
     const revenueRub = Math.round(
       paidRaw.reduce((sum: number, entry: any) => {
-        const known = Number(entry?.amount_rub || 0);
-        return sum + (known > 0 ? known : planPriceRub(String(entry?.product || '')));
+        if (entry?.amount_rub === null || entry?.amount_rub === undefined) return sum;
+        const known = Number(entry.amount_rub);
+        return Number.isFinite(known) && known >= 0 ? sum + known : sum;
       }, 0),
     );
     const reqTotal = n(row.req_total);

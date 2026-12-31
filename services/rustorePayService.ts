@@ -22,6 +22,7 @@ type RuStorePurchase = {
   productType?: string;
   status?: string;
   gracePeriodEnabled?: boolean;
+  sandbox?: boolean;
 };
 
 export type RuStoreSubscriptionPeriod = {
@@ -75,6 +76,7 @@ const TERMINAL_BACKEND_VALIDATION_REASONS = new Set([
   'RUSTORE_PURCHASE_PRODUCT_MISMATCH',
   'RUSTORE_PURCHASE_USER_MISMATCH',
   'RUSTORE_PURCHASE_OWNED_BY_ANOTHER_USER',
+  'RUSTORE_SANDBOX_NOT_ALLOWED',
 ]);
 
 const SDK_TERMINAL_PURCHASE_FAILURE_REASONS = new Set([
@@ -82,10 +84,11 @@ const SDK_TERMINAL_PURCHASE_FAILURE_REASONS = new Set([
   'RUSTORE_PURCHASE_REJECTED',
   'RUSTORE_PURCHASE_TERMINATED',
   'RUSTORE_PURCHASE_CLOSED',
+  'RUSTORE_SANDBOX_NOT_ALLOWED',
 ]);
 
 type PendingRuStorePurchase = Required<Pick<RuStorePurchase, 'productId' | 'purchaseId'>>
-  & Pick<RuStorePurchase, 'orderId' | 'productType' | 'status'>;
+  & Pick<RuStorePurchase, 'orderId' | 'productType' | 'status' | 'sandbox'>;
 
 type PendingRuStoreCheckoutAttempt = {
   orderId: string;
@@ -379,6 +382,7 @@ function readPendingPurchase(userId: string, productId: string): PendingRuStoreP
           productType: 'SUBSCRIPTION',
           orderId: value.orderId,
           status: value.status,
+          ...(typeof value.sandbox === 'boolean' ? { sandbox: value.sandbox } : {}),
         };
       }
     } catch {
@@ -398,6 +402,7 @@ function writePendingPurchase(userId: string, purchase: RuStorePurchase): void {
     productType: 'SUBSCRIPTION',
     orderId: purchase.orderId,
     status: purchase.status,
+    ...(typeof purchase.sandbox === 'boolean' ? { sandbox: purchase.sandbox } : {}),
   };
   pendingPurchases.set(key, pending);
   if (typeof window === 'undefined') return;
@@ -556,6 +561,7 @@ async function validateWithBackend(
           productId: purchase.productId,
           purchaseId: purchase.purchaseId,
           orderId: purchase.orderId,
+          ...(purchase.sandbox === true ? { sandbox: true } : {}),
         }),
       },
       Math.max(1, timeoutMs),
@@ -785,12 +791,22 @@ async function performRuStoreRestore(userId: string): Promise<PaymentResult[]> {
             RUSTORE_RESTORE_VALIDATION_TIMEOUT_MS,
             'RUSTORE_RESTORE_VALIDATION_TIMEOUT',
           );
-          if (durablePendingIds.has(`${purchase.productId}:${purchase.purchaseId}`)
+          const isTrackedPending = durablePendingIds.has(`${purchase.productId}:${purchase.purchaseId}`);
+          if (isTrackedPending
             && (validation.status === 'completed'
               || validation.status === 'inactive'
               || validation.status === 'cancelled'
               || (validation.status === 'failed' && SDK_TERMINAL_PURCHASE_FAILURE_REASONS.has(validation.reason)))) {
             clearPendingPurchase(userId, purchase.productId);
+          } else if (
+            validation.status === 'pending'
+            && purchase.purchaseId
+            && !isTrackedPending
+            && ['ACTIVE', 'PROCESSING'].includes(String(purchase.status || '').trim().toUpperCase())
+          ) {
+            // Persist an already-paid/processing store subscription discovered on restore
+            // so a subsequent Buy tap reconciles it instead of launching a duplicate order.
+            writePendingPurchase(userId, purchase);
           }
           return validation;
         } catch (error: any) {

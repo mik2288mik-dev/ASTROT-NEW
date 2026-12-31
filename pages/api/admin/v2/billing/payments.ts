@@ -14,10 +14,19 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     const offset = (page - 1) * pageSize;
 
     const pool = getPool();
-    const hasOneTimeTable = await pool
-      .query(`SELECT to_regclass('one_time_purchases') IS NOT NULL AS ready`)
-      .then((result) => result.rows[0]?.ready === true)
-      .catch(() => false);
+    const [hasOneTimeTable, hasStoreSandboxColumn] = await Promise.all([
+      pool
+        .query(`SELECT to_regclass('one_time_purchases') IS NOT NULL AS ready`)
+        .then((result) => result.rows[0]?.ready === true)
+        .catch(() => false),
+      pool
+        .query(`SELECT 1 FROM information_schema.columns WHERE table_name = 'store_purchases' AND column_name = 'is_sandbox' LIMIT 1`)
+        .then((result) => Boolean(result.rows[0]))
+        .catch(() => false),
+    ]);
+    const storeStatusSql = hasStoreSandboxColumn
+      ? `CASE WHEN COALESCE(p.is_sandbox, FALSE) THEN 'sandbox' ELSE p.status END`
+      : `p.status`;
     const countSql = hasOneTimeTable
       ? `SELECT (
           (SELECT COUNT(*) FROM star_payments) +
@@ -59,7 +68,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
              FROM star_payments p
              UNION ALL
              SELECT (COALESCE(p.provider, 'rustore') || ':' || p.id::text) AS id, NULL::integer AS refundable_id, p.user_id,
-                    p.provider, p.status, NULL::numeric AS amount,
+                    p.provider, ${storeStatusSql} AS status, NULL::numeric AS amount,
                     CASE WHEN COALESCE(p.provider, 'rustore') = 'rustore' THEN 'RUB' ELSE NULL END AS currency,
                     p.external_product_id AS product, 'android' AS platform,
                     COALESCE(p.external_purchase_id, p.external_invoice_id) AS charge_id,

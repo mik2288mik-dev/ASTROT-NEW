@@ -233,4 +233,96 @@ describe('RuStore purchase ownership', () => {
     expect(ledgerRead?.params).toEqual(['same-ms-ordering', olderTimestamp, null]);
     expect(queries.some(({ sql }) => sql.includes('UPDATE store_purchases'))).toBe(false);
   });
+
+  it('validates an authorized sandbox subscription via /public/sandbox/v4/subscription and records is_sandbox=true', async () => {
+    const requestedUrls: string[] = [];
+    global.fetch = jest.fn(async (input) => {
+      requestedUrls.push(String(input));
+      return new Response(JSON.stringify(
+        String(input).includes('/public/auth')
+          ? { code: 'OK', body: { jwe: 'public-token', ttl: 900 } }
+          : {
+              code: 'OK',
+              timestamp: new Date().toISOString(),
+              body: {
+                paymentState: 1,
+                autoRenewing: true,
+                externalAccountId: '101',
+                purchaseType: 0,
+                expiryTimeMillis: Date.now() + 86_400_000,
+              },
+            },
+      ), { status: 200 });
+    }) as typeof fetch;
+
+    const queries: Array<{ sql: string; params?: unknown[] }> = [];
+    const client = {
+      query: jest.fn(async (sql: string, params?: unknown[]) => {
+        queries.push({ sql, params });
+        if (sql.includes('SELECT user_id') && sql.includes('store_purchases')) {
+          return {
+            rowCount: 1,
+            rows: [{
+              user_id: '101',
+              status: 'paid',
+              entitlement_state: 'paid',
+              auto_renewing: true,
+              is_sandbox: true,
+              expires_at: new Date(Date.now() + 86_400_000),
+              last_validated_at: null,
+              provider_event_time: null,
+              provider_period: null,
+              provider_status: null,
+              provider_subscription_event_type: null,
+            }],
+          };
+        }
+        return { rowCount: 1, rows: [] };
+      }),
+      release: jest.fn(),
+    };
+    mockGetPool.mockReturnValue({ connect: jest.fn(async () => client) });
+
+    await expect(validateRuStorePurchase({
+      userId: '101',
+      productId: 'premium_month',
+      purchaseId: 'sandbox-sub-1',
+      sandbox: true,
+    })).resolves.toMatchObject({ status: 'paid', purchaseActive: true });
+
+    expect(requestedUrls.some((url) => url.includes('/public/sandbox/v4/subscription/ru.example.app/premium_month/sandbox-sub-1'))).toBe(true);
+    const insertCall = queries.find(({ sql }) => sql.includes('INSERT INTO store_purchases'));
+    expect(insertCall?.params?.[7]).toBe(true);
+    const entitlementCall = queries.find(({ sql }) => sql.includes('INSERT INTO premium_entitlements'));
+    expect(String(entitlementCall?.params?.[3] || '')).toContain('"sandbox":true');
+  });
+
+  it('rejects a purchaseType=0 sandbox payload when validating on the production path', async () => {
+    global.fetch = jest.fn(async (input) => new Response(JSON.stringify(
+      String(input).includes('/public/auth')
+        ? { code: 'OK', body: { jwe: 'public-token', ttl: 900 } }
+        : {
+            code: 'OK',
+            timestamp: new Date().toISOString(),
+            body: {
+              paymentState: 1,
+              autoRenewing: true,
+              externalAccountId: '101',
+              purchaseType: 0,
+              expiryTimeMillis: Date.now() + 86_400_000,
+            },
+          },
+    ), { status: 200 })) as typeof fetch;
+
+    const client = { query: jest.fn(), release: jest.fn() };
+    mockGetPool.mockReturnValue({ connect: jest.fn(async () => client) });
+
+    await expect(validateRuStorePurchase({
+      userId: '101',
+      productId: 'premium_month',
+      purchaseId: 'spoofed-sandbox-on-prod',
+      sandbox: false,
+    })).rejects.toMatchObject({ code: 'RUSTORE_SANDBOX_NOT_ALLOWED' });
+    expect(client.query).not.toHaveBeenCalled();
+  });
 });

@@ -3,7 +3,10 @@ import path from 'node:path';
 import { sanitizeTraceEvent } from '../lib/appTelemetry';
 import { purchaseReturnState } from '../lib/canvasApp/accessJourney';
 import { canvasCheckoutEvent, canvasTraceView } from '../lib/canvasApp/telemetry';
-import { planLabel, planPriceRub } from '../lib/productMetrics';
+import { renderNeboOpsMessage } from '../lib/neboOps';
+import { collectDailySeriesForPeriod, collectMetrics, planLabel, planPriceRub } from '../lib/productMetrics';
+import { resolveRuStoreRequestSandboxMode, RuStorePaymentError } from '../lib/rustorePayments';
+import { rustoreValidationErrorStatus } from '../pages/api/payments/rustore/validate';
 
 const ROOT = path.resolve(__dirname, '..');
 const read = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf8');
@@ -175,8 +178,102 @@ describe('payment hotfix regressions and contracts', () => {
     const payments = read('pages/api/admin/v2/billing/payments.ts');
     expect(revenue).toContain('FROM one_time_purchases');
     expect(revenue).toContain('oneTimeRevenueRub');
+    expect(revenue).toContain('oneTimeUnpriced');
     expect(revenue).toContain('byChannel');
     expect(payments).toContain('FROM one_time_purchases');
     expect(payments).toContain("to_regclass('one_time_purchases')");
+    expect(payments).toContain('is_sandbox');
+  });
+
+  it('isolates sandbox validation on production strictly to authorized testers/admins and never downgrades real purchases', async () => {
+    const prevMode = process.env.RUSTORE_PAY_MODE;
+    const prevAllow = process.env.RUSTORE_ALLOW_SANDBOX_TESTERS;
+    const prevIds = process.env.RUSTORE_SANDBOX_TESTER_USER_IDS;
+    process.env.RUSTORE_PAY_MODE = 'production';
+    delete process.env.RUSTORE_ALLOW_SANDBOX_TESTERS;
+    process.env.RUSTORE_SANDBOX_TESTER_USER_IDS = '777';
+
+    const nonAdminPool = { query: jest.fn().mockResolvedValue({ rows: [{ allowed: false }] }) } as any;
+    const adminPool = { query: jest.fn().mockResolvedValue({ rows: [{ allowed: true }] }) } as any;
+
+    try {
+      // Real purchase strictly stays on production endpoint (never falls back to sandbox).
+      await expect(resolveRuStoreRequestSandboxMode(false, '999', nonAdminPool)).resolves.toBe(false);
+      // Ordinary user attempting sandbox=true on production is rejected with terminal 403.
+      await expect(resolveRuStoreRequestSandboxMode(true, '999', nonAdminPool)).rejects.toMatchObject({
+        code: 'RUSTORE_SANDBOX_NOT_ALLOWED',
+      });
+      expect(rustoreValidationErrorStatus(new RuStorePaymentError('RUSTORE_SANDBOX_NOT_ALLOWED'))).toBe(403);
+      // Admin user or allowlisted tester can validate sandbox purchase on /public/sandbox/v4 without changing global prod mode.
+      await expect(resolveRuStoreRequestSandboxMode(true, '42', adminPool)).resolves.toBe(true);
+      await expect(resolveRuStoreRequestSandboxMode(true, '777', nonAdminPool)).resolves.toBe(true);
+    } finally {
+      if (prevMode === undefined) delete process.env.RUSTORE_PAY_MODE; else process.env.RUSTORE_PAY_MODE = prevMode;
+      if (prevAllow === undefined) delete process.env.RUSTORE_ALLOW_SANDBOX_TESTERS; else process.env.RUSTORE_ALLOW_SANDBOX_TESTERS = prevAllow;
+      if (prevIds === undefined) delete process.env.RUSTORE_SANDBOX_TESTER_USER_IDS; else process.env.RUSTORE_SANDBOX_TESTER_USER_IDS = prevIds;
+    }
+  });
+
+  it('never substitutes catalog prices as actual revenue in metrics or ops messages when provider omits amount', async () => {
+    const period = {
+      start: new Date('2026-12-30T21:00:00.000Z'),
+      end: new Date('2026-12-31T21:00:00.000Z'),
+    };
+    const metricsDb = {
+      query: jest.fn()
+        .mockResolvedValueOnce({ rows: [{}] })
+        .mockResolvedValueOnce({
+          rows: [{
+            paid: [
+              { product: 'premium_month', renewal: false, count: 1, known_rub: 0, unpriced_count: 1 },
+              { product: 'natal_full', renewal: false, count: 1, known_rub: 99, unpriced_count: 0 },
+            ],
+            buyers: 2,
+          }],
+        })
+        .mockResolvedValueOnce({ rows: [{}] })
+        .mockResolvedValueOnce({ rows: [{ total_requests: 0, failed_requests: 0 }] }),
+    } as any;
+
+    const metrics = await collectMetrics(period, metricsDb);
+    expect(metrics.payments).toBe(2);
+    expect(metrics.revenueRub).toBe(99);
+    expect(metrics.unpricedPeriods).toBe(1);
+
+    const seriesDb = {
+      query: jest.fn().mockResolvedValueOnce({
+        rows: [{
+          day: '2026-12-31',
+          active: 2,
+          first_launches: 1,
+          registrations: 1,
+          paid: [
+            { product: 'premium_month', amount_rub: null },
+            { product: 'natal_full', amount_rub: 99 },
+          ],
+        }],
+      }),
+    } as any;
+    const series = await collectDailySeriesForPeriod(period, seriesDb);
+    expect(series[0].revenueRub).toBe(99);
+    expect(series[0].unpricedPeriods).toBe(1);
+
+    const msgWithoutAmount = renderNeboOpsMessage({
+      event_type: 'payment_confirmed',
+      user_id: '42',
+      occurred_at: '2026-12-31T08:00:00.000Z',
+      payload_json: { provider: 'rustore', productId: 'premium_month', sandbox: false },
+    });
+    expect(msgWithoutAmount).not.toContain('249 ₽');
+    expect(msgWithoutAmount).toContain('💵 Сумма: не передана провайдером');
+  });
+
+  it('propagates sandbox flag from RuStorePayPlugin.java and restores subscriptions on startup in CanvasApp', () => {
+    const javaPlugin = read('android/app/src/rustore/java/ru/tvoygoroskop/app/rustore/RuStorePayPlugin.java');
+    const canvasApp = read('components/canvasApp/CanvasApp.tsx');
+    expect(javaPlugin).toContain('payload.put("sandbox", result.getSandbox())');
+    expect(javaPlugin).toContain('value.put("sandbox", purchase.getSandbox())');
+    expect(canvasApp).toContain('restoreRuStorePurchases(startupUserId)');
+    expect(canvasApp).toContain('resumePendingPurchases(startupUserId)');
   });
 });

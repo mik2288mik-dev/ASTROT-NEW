@@ -291,7 +291,7 @@ export function sanitizeNeboOpsPayload(input: Payload = {}): Payload {
     const value = code(input[key]);
     if (value) result[key] = value;
   }
-  for (const key of ['starsAmount', 'amountMinor', 'ticketId']) {
+  for (const key of ['starsAmount', 'amountMinor', 'amountRub', 'ticketId']) {
     const value = positiveNumber(input[key]);
     if (value !== undefined) result[key] = value;
   }
@@ -439,18 +439,27 @@ function footer(occurredAt: Date | string, p: Payload): string {
 function renderPayment(row: Pick<OpsRow, 'event_type' | 'user_id' | 'occurred_at'>, user: UserSummary, p: Payload): string[] {
   const detail = (p.eventPayload || {}) as Payload;
   const product = String(p.productCode || p.productId || p.planId || detail.plan_id || '');
-  const price = product ? planPriceRub(product) : 0;
+  const confirmedMinor = typeof p.amountMinor === 'number' && Number.isFinite(p.amountMinor) && p.amountMinor >= 0
+    ? p.amountMinor
+    : (typeof p.amountRub === 'number' && Number.isFinite(p.amountRub) && p.amountRub >= 0
+      ? Math.round(p.amountRub * 100)
+      : null);
+  const currency = String(p.currency || (typeof p.amountRub === 'number' ? 'RUB' : '')).trim().toUpperCase();
+  const titlePrice = confirmedMinor !== null && (currency === 'RUB' || currency === '')
+    ? `${(confirmedMinor / 100).toFixed(2).replace(/\.00$/, '')} ₽`
+    : (confirmedMinor !== null && currency ? `${(confirmedMinor / 100).toFixed(2)} ${currency}` : '');
   const paidBefore = Number(user.paid_before || 0);
-  const renewal = row.event_type === 'payment_confirmed' && paidBefore > 0;
+  const renewal = row.event_type === 'payment_confirmed' && paidBefore > 0 && p.paymentType !== 'one_time';
   const title = renewal ? '🔁 Продление' : TITLES[row.event_type] || '💳 Подписка';
-  const lines = [`${title}${product ? ` · ${planLabel(product)}` : ''}${row.event_type === 'payment_confirmed' && price ? ` · ${price} ₽` : ''}`];
+  const lines = [`${title}${product ? ` · ${planLabel(product)}` : ''}${row.event_type === 'payment_confirmed' && titlePrice ? ` · ${titlePrice}` : ''}`];
   const person = personLine(row, user);
   if (person) lines.push(person);
   if (row.event_type === 'payment_confirmed' && row.user_id) {
     lines.push(renewal ? `Это ${paidBefore + 1}-я оплата этого человека` : '🆕 Первая покупка');
   }
-  if (typeof p.amountMinor === 'number' && p.currency) lines.push(`💵 Сумма: ${(p.amountMinor / 100).toFixed(2)} ${p.currency}`);
-  if (typeof p.starsAmount === 'number') lines.push(`⭐ Сумма: ${p.starsAmount} Stars`);
+  if (confirmedMinor !== null && currency) lines.push(`💵 Сумма: ${(confirmedMinor / 100).toFixed(2)} ${currency}`);
+  else if (typeof p.starsAmount === 'number') lines.push(`⭐ Сумма: ${p.starsAmount} Stars`);
+  else if (row.event_type === 'payment_confirmed') lines.push('💵 Сумма: не передана провайдером');
   const expiresAt = validDate(p.expiresAt);
   if (expiresAt) lines.push(`📅 Доступ до ${moscowDate(expiresAt)}`);
   if (typeof p.autoRenewing === 'boolean') lines.push(`🔄 Автопродление ${p.autoRenewing ? 'включено' : 'выключено'}`);

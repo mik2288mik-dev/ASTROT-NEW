@@ -312,9 +312,10 @@ export async function applyVerifiedOneTimePurchase(
         }
       }
       if (input.provider === 'rustore') {
-        const amountMinor = typeof input.amountKopecks === 'number' && Number.isFinite(input.amountKopecks) && input.amountKopecks >= 0
-          ? Math.round(input.amountKopecks)
-          : Math.round(product.priceRub * 100);
+        const hasProviderAmount = typeof input.amountKopecks === 'number'
+          && Number.isFinite(input.amountKopecks)
+          && input.amountKopecks >= 0;
+        const amountMinor = hasProviderAmount ? Math.round(input.amountKopecks!) : undefined;
         await enqueueNeboOpsEvent(client, {
           eventKey: `rustore:onetime:${invoiceId}:payment_confirmed`,
           eventType: 'payment_confirmed',
@@ -322,13 +323,9 @@ export async function applyVerifiedOneTimePurchase(
           occurredAt: new Date(),
           payload: {
             provider: 'rustore',
-            kind: 'one_time',
+            paymentType: 'one_time',
             productId: product.id,
-            invoiceId,
-            purchaseId: input.purchaseId ?? null,
-            amountMinor,
-            amountRub: amountMinor / 100,
-            currency: 'RUB',
+            ...(amountMinor !== undefined ? { amountMinor, currency: 'RUB' } : {}),
             sandbox: input.sandbox === true,
           },
         });

@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { requireAppUser } from '../../../../lib/auth/appAuth';
 import { userHasRecoveryIdentity } from '../../../../lib/auth/accountIdentity';
-import { resolveRuStoreSandboxMode, RuStorePaymentError } from '../../../../lib/rustorePayments';
+import { resolveRuStoreRequestSandboxMode, RuStorePaymentError } from '../../../../lib/rustorePayments';
 import { validateOneTimePurchase } from '../../../../lib/oneTimePurchases';
 
 const TERMINAL = new Map<string, number>([
@@ -11,6 +11,7 @@ const TERMINAL = new Map<string, number>([
   ['RUSTORE_PURCHASE_PRODUCT_MISMATCH', 422],
   ['RUSTORE_PURCHASE_USER_MISMATCH', 409],
   ['RUSTORE_PURCHASE_OWNED_BY_ANOTHER_USER', 409],
+  ['RUSTORE_SANDBOX_NOT_ALLOWED', 403],
 ]);
 
 /** POST { productId, invoiceId } — checks a one-time RuStore purchase with RuStore and gives what it buys. */
@@ -23,11 +24,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!(await userHasRecoveryIdentity(userId))) {
       return res.status(403).json({ error: 'RECOVERY_IDENTITY_REQUIRED' });
     }
+    const sandbox = await resolveRuStoreRequestSandboxMode(
+      req.body?.sandbox === true,
+      userId,
+    );
     const result = await validateOneTimePurchase({
       userId,
       productId: typeof req.body?.productId === 'string' ? req.body.productId : '',
       invoiceId: req.body?.invoiceId == null ? '' : String(req.body.invoiceId),
-      sandbox: resolveRuStoreSandboxMode(),
+      sandbox,
     });
     return res.status(200).json(result);
   } catch (error: any) {

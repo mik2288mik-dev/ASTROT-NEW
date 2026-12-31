@@ -45,6 +45,9 @@ function fakePool() {
       state.set(params[0], { ...current, spreads: current.spreads + params[1] });
       return { rows: [] };
     }
+    if (text.startsWith('INSERT INTO user_product_state (user_id, natal_full_at)') || text.startsWith('UPDATE user_product_state SET question_credits')) {
+      return { rows: [] };
+    }
     if (text.startsWith('INSERT INTO plus_gift_codes')) {
       if (gifts.has(params[0])) return { rows: [] };
       gifts.set(params[0], { days: params[1], months: params[2], buyer: params[3], invoice: params[4], redeemedBy: null });
@@ -135,16 +138,30 @@ describe('one-time products', () => {
         userId: '42',
         payload: expect.objectContaining({
           provider: 'rustore',
-          kind: 'one_time',
+          paymentType: 'one_time',
           productId: 'spread_one',
           amountMinor: 9900,
-          amountRub: 99,
           currency: 'RUB',
           sandbox: false,
         }),
       }),
     );
     expect(wakeNeboOpsDelivery).toHaveBeenCalledTimes(1);
+  });
+
+  it('never fabricates catalog price into payment_confirmed when RuStore invoice omits amountCurrent', async () => {
+    (enqueueNeboOpsEvent as jest.Mock).mockClear();
+    const { pool } = fakePool();
+    (fetchRuStoreInvoice as jest.Mock).mockResolvedValue({
+      body: { invoiceStatus: 'CONFIRMED', appUserId: '42', purchaseId: 'p-no-amt', order: { itemCode: 'natal_full' } },
+      timestamp: 'x',
+    });
+    await validateOneTimePurchase({ userId: '42', productId: 'natal_full', invoiceId: '101', sandbox: false }, pool);
+    expect(enqueueNeboOpsEvent).toHaveBeenCalledTimes(1);
+    const queued = (enqueueNeboOpsEvent as jest.Mock).mock.calls[0][1];
+    expect(queued.payload.amountMinor).toBeUndefined();
+    expect(queued.payload.amountRub).toBeUndefined();
+    expect(queued.payload.productId).toBe('natal_full');
   });
 
   it('does not duplicate ops payment_confirmed for google_play inside applyVerifiedOneTimePurchase', async () => {

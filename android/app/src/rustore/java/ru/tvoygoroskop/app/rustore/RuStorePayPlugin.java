@@ -198,6 +198,7 @@ public class RuStorePayPlugin extends Plugin {
                         JSObject payload = new JSObject();
                         payload.put("productId", productId);
                         payload.put("productType", result.getProductType().name());
+                        payload.put("sandbox", result.getSandbox());
                         if (result.getPurchaseId() != null) payload.put("purchaseId", result.getPurchaseId().getValue());
                         if (result.getInvoiceId() != null) payload.put("invoiceId", result.getInvoiceId().getValue());
                         if (!orderId.isEmpty()) payload.put("orderId", orderId);
@@ -222,6 +223,7 @@ public class RuStorePayPlugin extends Plugin {
                                     payload.put("productType", ProductType.SUBSCRIPTION.name());
                                     payload.put("purchaseId", cancelled.getPurchaseId().getValue());
                                     payload.put("status", current.getStatus().toString());
+                                    payload.put("sandbox", current.getSandbox());
                                     if (current.getInvoiceId() != null) {
                                         payload.put("invoiceId", current.getInvoiceId().getValue());
                                     }
@@ -282,6 +284,7 @@ public class RuStorePayPlugin extends Plugin {
                         payload.put("productId", productId);
                         payload.put("productType", result.getProductType().name());
                         payload.put("orderId", orderId);
+                        payload.put("sandbox", result.getSandbox());
                         if (result.getPurchaseId() != null) payload.put("purchaseId", result.getPurchaseId().getValue());
                         if (result.getInvoiceId() != null) payload.put("invoiceId", result.getInvoiceId().getValue());
                         call.resolve(payload);
@@ -305,6 +308,7 @@ public class RuStorePayPlugin extends Plugin {
                                     payload.put("orderId", orderId);
                                     payload.put("purchaseId", cancelled.getPurchaseId().getValue());
                                     payload.put("status", current.getStatus().toString());
+                                    payload.put("sandbox", current.getSandbox());
                                     if (current.getInvoiceId() != null) {
                                         payload.put("invoiceId", current.getInvoiceId().getValue());
                                     }
@@ -366,6 +370,7 @@ public class RuStorePayPlugin extends Plugin {
                     if (purchase.getPurchaseId() != null) value.put("purchaseId", purchase.getPurchaseId().getValue());
                     if (purchase.getInvoiceId() != null) value.put("invoiceId", purchase.getInvoiceId().getValue());
                     if (purchase.getOrderId() != null) value.put("orderId", purchase.getOrderId().getValue());
+                    value.put("sandbox", purchase.getSandbox());
                     values.put(value);
                 }
                 call.resolve(new JSObject().put("purchases", values));

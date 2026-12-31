@@ -5,7 +5,7 @@ import {
   canUseRuStorePay,
   resolveDistributionChannel,
 } from '../lib/distributionChannel';
-import { EMPTY_PURCHASES, type OneTimeProductId, type PurchasesSnapshot } from '../lib/oneTimeProducts';
+import { EMPTY_PURCHASES, isOneTimeProductId, type OneTimeProductId, type PurchasesSnapshot } from '../lib/oneTimeProducts';
 import { getInstalledPlayRegionMode } from './accountAuthService';
 import { apiFetch } from './apiClient';
 import {
@@ -26,6 +26,8 @@ type NativeProductPurchase = {
   invoiceId?: string;
   productType?: string;
   status?: string;
+  acknowledgementState?: string;
+  sandbox?: boolean;
 };
 
 type OneTimeBridge = {
@@ -105,7 +107,7 @@ export async function spendSpreadCredit(userId: string, operationId?: string): P
 
 // ───────────── purchases that did not finish ─────────────
 
-type PendingPurchase = { productId: OneTimeProductId; orderId: string; invoiceId?: string; purchaseId?: string; startedAt: number };
+type PendingPurchase = { productId: OneTimeProductId; orderId: string; invoiceId?: string; purchaseId?: string; sandbox?: boolean; startedAt: number };
 
 const pendingKey = (userId: string) => `nebo.onetime.pending.v1:${userId}`;
 const PENDING_TTL_MS = 3 * 24 * 60 * 60_000;
@@ -134,6 +136,7 @@ function dropPending(userId: string, orderId: string) {
 const TERMINAL_ERRORS = new Set([
   'RUSTORE_PRODUCT_NOT_ALLOWED', 'RUSTORE_INVOICE_ID_REQUIRED', 'RUSTORE_PURCHASE_PRODUCT_MISMATCH',
   'RUSTORE_PURCHASE_USER_MISMATCH', 'RUSTORE_PURCHASE_OWNED_BY_ANOTHER_USER', 'RECOVERY_IDENTITY_REQUIRED',
+  'RUSTORE_SANDBOX_NOT_ALLOWED',
 ]);
 
 const PRE_SHEET_NATIVE_ERRORS = new Set([
@@ -165,7 +168,11 @@ async function validate(userId: string, item: PendingPurchase): Promise<OneTimeP
     const response = await apiFetch('/api/payments/rustore/product', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ productId: item.productId, invoiceId: item.invoiceId }),
+      body: JSON.stringify({
+        productId: item.productId,
+        invoiceId: item.invoiceId,
+        ...(item.sandbox === true ? { sandbox: true } : {}),
+      }),
     }, 15_000);
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
@@ -206,22 +213,53 @@ export async function resumePendingPurchases(userId: string): Promise<OneTimePur
     return [];
   }
   const pending = readPending(userId);
-  if (!pending.length) return [];
   const native = bridge();
   let known: NativeProductPurchase[] = [];
-  if (native && pending.some((item) => !item.invoiceId)) {
-    known = await native.getPurchases().then((result) => result.purchases).catch(() => []);
+  if (native) {
+    known = await native.getPurchases().then((result) => result.purchases || []).catch(() => []);
   }
+  const seenInvoices = new Set<string>();
   const results: OneTimePurchaseResult[] = [];
   for (const item of pending) {
     let current = item;
-    if (!current.invoiceId) {
-      const found = known.find((purchase) => purchase.orderId === item.orderId && purchase.invoiceId);
-      if (!found) continue;
-      current = { ...item, invoiceId: String(found.invoiceId), purchaseId: found.purchaseId };
+    const found = known.find((purchase) => (
+      (purchase.orderId && purchase.orderId === item.orderId)
+      || (item.invoiceId && purchase.invoiceId && String(purchase.invoiceId) === item.invoiceId)
+    ));
+    if (found) {
+      current = {
+        ...item,
+        invoiceId: current.invoiceId || (found.invoiceId ? String(found.invoiceId) : undefined),
+        purchaseId: current.purchaseId || found.purchaseId,
+        ...(typeof found.sandbox === 'boolean' ? { sandbox: found.sandbox } : {}),
+      };
       upsertPending(userId, current);
     }
+    if (!current.invoiceId) continue;
+    seenInvoices.add(current.invoiceId);
     results.push(await validate(userId, current));
+  }
+  // Recover any unacknowledged one-time purchases reported by RuStore even if localStorage was cleared.
+  for (const purchase of known) {
+    const type = String(purchase.productType || '').toUpperCase();
+    if (type !== 'CONSUMABLE_PRODUCT' && type !== 'NON_CONSUMABLE_PRODUCT') continue;
+    if (!isOneTimeProductId(purchase.productId) || !purchase.invoiceId) continue;
+    const invoiceId = String(purchase.invoiceId);
+    if (seenInvoices.has(invoiceId)) continue;
+    const ack = String(purchase.acknowledgementState || '').toUpperCase();
+    const st = String(purchase.status || '').toUpperCase();
+    if (ack === 'ACKNOWLEDGED' || ['CANCELLED', 'REVERSED', 'REFUNDED', 'EXPIRED', 'REJECTED'].includes(st)) continue;
+    seenInvoices.add(invoiceId);
+    const recovered: PendingPurchase = {
+      productId: purchase.productId,
+      orderId: purchase.orderId || `recovered:${invoiceId}`,
+      invoiceId,
+      purchaseId: purchase.purchaseId,
+      ...(typeof purchase.sandbox === 'boolean' ? { sandbox: purchase.sandbox } : {}),
+      startedAt: Date.now(),
+    };
+    upsertPending(userId, recovered);
+    results.push(await validate(userId, recovered));
   }
   return results;
 }
@@ -284,6 +322,7 @@ export async function buyOneTimeProduct(userId: string, productId: OneTimeProduc
           orderId,
           invoiceId: String(matched.invoiceId),
           purchaseId: matched.purchaseId,
+          ...(typeof matched.sandbox === 'boolean' ? { sandbox: matched.sandbox } : {}),
           startedAt: Date.now(),
         };
         upsertPending(userId, recovered);
@@ -307,7 +346,14 @@ export async function buyOneTimeProduct(userId: string, productId: OneTimeProduc
     dropPending(userId, orderId);
     return { status: 'cancelled' };
   }
-  const item: PendingPurchase = { productId, orderId, invoiceId: String(result.invoiceId), purchaseId: result.purchaseId, startedAt: Date.now() };
+  const item: PendingPurchase = {
+    productId,
+    orderId,
+    invoiceId: String(result.invoiceId),
+    purchaseId: result.purchaseId,
+    ...(typeof result.sandbox === 'boolean' ? { sandbox: result.sandbox } : {}),
+    startedAt: Date.now(),
+  };
   upsertPending(userId, item);
   return validate(userId, item);
 }
