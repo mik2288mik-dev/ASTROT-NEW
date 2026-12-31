@@ -1,6 +1,7 @@
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import type { PoolClient } from 'pg';
 import { getPool } from './db';
+import { isOneTimeProductId, ONE_TIME_PRODUCTS } from './oneTimeProducts';
 import { getPremiumPlan } from './premiumPricing';
 
 /**
@@ -68,10 +69,14 @@ const PLAN_LABELS: Record<string, string> = {
 };
 
 export function planPriceRub(productId: string): number {
-  return getPremiumPlan(productId)?.priceRub ?? 0;
+  return getPremiumPlan(productId)?.priceRub
+    ?? (isOneTimeProductId(productId) ? ONE_TIME_PRODUCTS[productId].priceRub : 0);
 }
 export function planLabel(productId: string): string {
-  return PLAN_LABELS[productId] || productId || 'тариф не известен';
+  return PLAN_LABELS[productId]
+    || (isOneTimeProductId(productId) ? ONE_TIME_PRODUCTS[productId].title : '')
+    || productId
+    || 'тариф не известен';
 }
 
 export function moscowDayStart(date: Date): Date {

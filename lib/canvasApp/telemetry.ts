@@ -16,7 +16,7 @@ const SCREENS: Record<string, string> = {
   purchases:'services',gift:'services',encyclopedia:'encyclopedia',
 };
 const MINE: Record<string,string>={natal:'chart',tarot:'tarot',runes:'runes',matrix:'matrix',numbers:'numbers',personality:'personality'};
-const PAYWALLS=new Set(['buyNatal','buyMatrix','buyPair','buyOther','buyPerson','buySpread','buyRunes','buyYear','buySeason','plus','packs','premiumOffer']);
+const PAYWALLS=new Set(['buyNatal','buyMatrix','buyPair','buyOther','buyPerson','buySpread','buyRunes','buyYear','buySeason','plus','packs','premiumOffer','poster','tips']);
 const PERIODS=new Set(['day','week','month','dates']);
 
 /** Only constant structural names; never pass a title, profile, chart, URL, question, or checkout identifier. */
@@ -31,12 +31,28 @@ export function canvasTraceView(snapshot: CanvasTraceSnapshot): CanvasTraceView 
 }
 
 export type CanvasCheckoutPhase = 'started' | 'succeeded' | 'failed' | 'cancelled' | 'pending';
-export function canvasCheckoutEvent(phase:CanvasCheckoutPhase) {
-  switch(phase) {
-    case 'started': return {event_name:'checkout_start',outcome:'started',label:'Начали открывать оплату Premium',source:'canvas'};
-    case 'succeeded': return {event_name:'purchase_success',outcome:'success',label:'Экран оплаты завершился успешно',source:'canvas'};
-    case 'failed': return {event_name:'purchase_failed',outcome:'error',label:'Приложение получило ошибку оплаты',source:'canvas'};
-    case 'cancelled': return {event_name:'purchase_cancelled',outcome:'cancelled',label:'Оплата отменена',source:'canvas'};
-    case 'pending': return {event_name:'checkout_pending',outcome:'pending',label:'Ожидает подтверждения RuStore',source:'canvas'};
-  }
+export type CanvasCheckoutMeta = {
+  channel?: 'rustore' | 'google_play' | 'yookassa' | string;
+  product?: string;
+  kind?: 'subscription' | 'one_time';
+  reason?: string;
+};
+export function canvasCheckoutEvent(phase:CanvasCheckoutPhase, meta?: CanvasCheckoutMeta) {
+  const oneTime = meta?.kind === 'one_time';
+  const base = (() => {
+    switch(phase) {
+      case 'started': return {event_name:'checkout_start',outcome:'started',label: oneTime ? 'Начали открывать оплату товара' : 'Начали открывать оплату Premium',source:'canvas'};
+      case 'succeeded': return {event_name:'purchase_success',outcome:'success',label:'Экран оплаты завершился успешно',source:'canvas'};
+      case 'failed': return {event_name:'purchase_failed',outcome:'error',label:'Приложение получило ошибку оплаты',source:'canvas'};
+      case 'cancelled': return {event_name:'purchase_cancelled',outcome:'cancelled',label:'Оплата отменена',source:'canvas'};
+      case 'pending': return {event_name:'checkout_pending',outcome:'pending',label: meta?.channel === 'google_play' ? 'Ожидает подтверждения Google Play' : 'Ожидает подтверждения RuStore',source:'canvas'};
+    }
+  })();
+  if (!meta) return base;
+  const extras: Record<string, string> = {};
+  if (meta.channel) extras.placement = meta.channel;
+  if (meta.product) extras.feature_key = meta.product;
+  if (meta.kind) extras.section = meta.kind;
+  if (meta.reason) extras.error_kind = meta.reason;
+  return { ...base, ...extras };
 }

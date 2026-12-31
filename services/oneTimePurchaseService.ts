@@ -136,6 +136,29 @@ const TERMINAL_ERRORS = new Set([
   'RUSTORE_PURCHASE_USER_MISMATCH', 'RUSTORE_PURCHASE_OWNED_BY_ANOTHER_USER', 'RECOVERY_IDENTITY_REQUIRED',
 ]);
 
+const PRE_SHEET_NATIVE_ERRORS = new Set([
+  'RUSTORE_PURCHASE_ARGUMENTS_REQUIRED',
+  'RUSTORE_PRODUCT_NOT_PUBLISHED',
+  'RUSTORE_PRODUCT_NOT_ONE_TIME',
+  'RUSTORE_PRODUCTS_FAILED',
+]);
+
+const ONE_TIME_PREFLIGHT_TIMEOUT_MS = 10_000;
+
+async function hasOneTimeRecoveryIdentity(): Promise<boolean | null> {
+  try {
+    const response = await apiFetch('/api/auth/identities', { method: 'GET' }, ONE_TIME_PREFLIGHT_TIMEOUT_MS);
+    if (!response.ok) return null;
+    const payload = await response.json().catch(() => ({}));
+    if (!Array.isArray(payload?.identities)) return null;
+    return payload.identities.some((identity: any) => (
+      ['vk', 'yandex', 'google', 'email'].includes(identity?.provider)
+    ));
+  } catch {
+    return null;
+  }
+}
+
 async function validate(userId: string, item: PendingPurchase): Promise<OneTimePurchaseResult> {
   if (!item.invoiceId) return { status: 'pending', reason: 'RUSTORE_INVOICE_PENDING' };
   try {
@@ -225,6 +248,9 @@ export async function buyOneTimeProduct(userId: string, productId: OneTimeProduc
   }
   const native = bridge();
   if (!native) return { status: 'unavailable', reason: 'RUSTORE_ONLY' };
+  const recoveryIdentity = await hasOneTimeRecoveryIdentity();
+  if (recoveryIdentity === false) return { status: 'unavailable', reason: 'RECOVERY_IDENTITY_REQUIRED' };
+  if (recoveryIdentity === null) return { status: 'unavailable', reason: 'RECOVERY_IDENTITY_CHECK_FAILED' };
   const availability = await native.getAvailability().catch(() => ({ available: false, reason: 'RUSTORE_NOT_AVAILABLE' }));
   if (!availability.available) return { status: 'unavailable', reason: availability.reason || 'RUSTORE_NOT_AVAILABLE' };
 
@@ -234,10 +260,50 @@ export async function buyOneTimeProduct(userId: string, productId: OneTimeProduc
   try {
     result = await native.purchaseProduct({ productId, appUserId: userId, orderId });
   } catch (error) {
-    // The payment sheet may still finish; the pending order is resolved later from getPurchases().
-    return { status: 'pending', reason: String((error as { message?: string })?.message || 'RUSTORE_PURCHASE_FAILED') };
+    const reason = String((error as { message?: string; code?: string })?.message || (error as { code?: string })?.code || 'RUSTORE_PURCHASE_FAILED');
+    if (PRE_SHEET_NATIVE_ERRORS.has(reason)) {
+      dropPending(userId, orderId);
+      return { status: 'failed', reason };
+    }
+    // Probe RuStore once to see whether an order was actually created before claiming pending.
+    try {
+      const existing = await native.getPurchases();
+      const matched = (existing?.purchases || []).find((purchase) => purchase.orderId === orderId);
+      if (!matched) {
+        dropPending(userId, orderId);
+        return { status: 'failed', reason };
+      }
+      const matchedStatus = String(matched.status || '').trim().toUpperCase();
+      if (matchedStatus === 'CANCELLED' || matchedStatus === 'REVERSED' || matchedStatus === 'REFUNDED') {
+        dropPending(userId, orderId);
+        return { status: 'cancelled' };
+      }
+      if (matched.invoiceId) {
+        const recovered: PendingPurchase = {
+          productId,
+          orderId,
+          invoiceId: String(matched.invoiceId),
+          purchaseId: matched.purchaseId,
+          startedAt: Date.now(),
+        };
+        upsertPending(userId, recovered);
+        return validate(userId, recovered);
+      }
+      return { status: 'pending', reason };
+    } catch {
+      // Cannot verify order state right now; keep pending for resumePendingPurchases().
+      return { status: 'pending', reason };
+    }
   }
-  if (result.status === 'CANCELLED' || !result.invoiceId) {
+  const normalizedStatus = String(result.status || '').trim().toUpperCase();
+  if (normalizedStatus === 'CANCELLED') {
+    dropPending(userId, orderId);
+    return { status: 'cancelled' };
+  }
+  if (!result.invoiceId) {
+    if (normalizedStatus === 'PROCESSING' || normalizedStatus === 'PENDING' || normalizedStatus === 'INVOICE_CREATED') {
+      return { status: 'pending', reason: 'RUSTORE_INVOICE_PENDING' };
+    }
     dropPending(userId, orderId);
     return { status: 'cancelled' };
   }

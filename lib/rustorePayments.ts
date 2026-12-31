@@ -648,6 +648,19 @@ async function upsertSubscription(
     if (snapshot.state === 'grace' && stateChanged) eventTypes.push('subscription_grace');
     if (snapshot.state === 'paid' && !newPaidPeriod && stateChanged) eventTypes.push('subscription_resumed');
     const purchaseHash = crypto.createHash('sha256').update(purchaseId).digest('hex');
+    const rawMicros = body?.priceAmountMicros !== undefined && body?.priceAmountMicros !== null
+      ? Number(body.priceAmountMicros)
+      : NaN;
+    const rawCurrency = String(body?.priceCurrencyCode || '').trim().toUpperCase();
+    const providerPricePayload = Number.isFinite(rawMicros) && rawMicros > 0
+      ? {
+          amountMinor: Math.round(rawMicros / 10_000),
+          currency: rawCurrency || 'RUB',
+          ...(rawCurrency === '' || rawCurrency === 'RUB'
+            ? { amountRub: Math.round(rawMicros / 10_000) / 100 }
+            : {}),
+        }
+      : {};
     for (const eventType of eventTypes) {
       // A paid-through date identifies a confirmed period. Other transitions
       // also use the accepted provider event time, allowing a later cancel
@@ -667,6 +680,8 @@ async function upsertSubscription(
           state: snapshot.state,
           expiresAt: snapshot.expiresAt,
           autoRenewing: snapshot.autoRenewing,
+          ...(effectiveProviderEvent?.period ? { providerPeriod: effectiveProviderEvent.period } : {}),
+          ...(eventType === 'payment_confirmed' ? providerPricePayload : {}),
           sandbox: input.sandbox === true,
         },
       });

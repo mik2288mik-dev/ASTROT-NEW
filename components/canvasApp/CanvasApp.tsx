@@ -36,7 +36,15 @@ import { getAmbientState, pauseAmbient, playSoundscape, resumeAmbient, setAmbien
 import { tracksOfGroup, type SoundGroup } from '../../lib/soundscapes/library';
 import { getCompatScore, sunSignFromDate } from '../../lib/synastry/compatScore';
 import { buyOneTimeProduct, canBuyOneTimeProducts, redeemPlusCode, refreshPurchases, resumePendingPurchases, setCachedPurchasesSnapshot, spendSpreadCredit } from '../../services/oneTimePurchaseService';
-import { openRuStoreSubscriptionManagement, requestRuStorePayment, restoreRuStorePurchases } from '../../services/rustorePayService';
+import {
+  extractRuStoreSubscriptionPricing,
+  formatRuStoreMinorPrice,
+  loadRuStoreOneTimeProducts,
+  loadRuStoreProducts,
+  openRuStoreSubscriptionManagement,
+  requestRuStorePayment,
+  restoreRuStorePurchases,
+} from '../../services/rustorePayService';
 import {
   buyGooglePlayOneTimeProduct,
   loadGooglePlayOneTimeProducts,
@@ -51,8 +59,9 @@ import {
   pollYooKassaPaymentStatus,
   readPendingYooKassaPayment,
 } from '../../services/yookassaPaymentService';
-import { resolveDistributionChannel } from '../../lib/distributionChannel';
+import { canUseRuStorePay, resolveDistributionChannel } from '../../lib/distributionChannel';
 import { GOOGLE_PLAY_ONE_TIME_PRODUCTS, GOOGLE_PLAY_SUBSCRIPTION_PLANS } from '../../lib/googlePlayCatalog';
+import { paymentFailureCopy } from '../../lib/paymentFailureCopy';
 import { requestStoreReviewNow } from '../../services/rustoreReview';
 import { useAndroidUpdateGate } from '../../services/useAndroidUpdateGate';
 import { useAppTelemetry, useTelemetrySection } from '../../services/useAppTelemetry';
@@ -62,7 +71,7 @@ import { TOP_LEVEL_REDUNDANT_DETAILS } from '../../lib/admin/telemetryCopy';
 import { clearOracleCreditOperation, readOracleCreditOperation, startOracleCreditOperation, type OracleCreditKind } from '../../services/oracleCreditOperation';
 import { reportClientError } from '../../services/clientErrorReport';
 import { buildCalculationProof } from '../../lib/natalCalculationProof';
-import { hasEsoAccess } from '../../lib/oneTimeProducts';
+import { hasEsoAccess, ONE_TIME_PRODUCTS } from '../../lib/oneTimeProducts';
 import { askNatalQuestion, loadNatalQuestionSnapshot } from '../../services/natalQuestionService';
 import type { NatalQuestionSnapshot } from '../../lib/natalReading/natalQuestion';
 import {
@@ -313,8 +322,11 @@ function buildGooglePlayFallbackPriceMap(): Record<string, string> {
   return prices;
 }
 const ONE_TIME_BY_KIND: Record<string, OneTimeProductId> = {
-  spread: 'spread_3', spread3: 'spread_3', runes: 'spread_3', numbers: 'eso_month', esoteric60: 'eso_month', tips: 'tips_199', tips1: 'tips_199', tips3: 'tips_597', tips5: 'tips_995',
-  buyNatal: 'natal_full', season: 'season_ahead', season3: 'season_ahead', year: 'year_ahead', packs: 'questions_3', packs10: 'questions_10', astro7: 'astro_unlimited_7d', astro30: 'astro_unlimited_30d', buyPair: 'person_reading', buyPerson: 'person_reading', poster: 'poster_sky',
+  spread: 'spread_3', spread3: 'spread_3', spreadOne: 'spread_one', runes: 'spread_3', numbers: 'eso_month', esoteric60: 'eso_month', esoYear: 'eso_year',
+  tips: 'tips_199', tips1: 'tips_199', tips3: 'tips_597', tips5: 'tips_995', tips149: 'tips_149',
+  buyNatal: 'natal_full', season: 'season_ahead', season3: 'season_ahead', year: 'year_ahead',
+  packs: 'questions_3', packs10: 'questions_10', astro7: 'astro_unlimited_7d', astro30: 'astro_unlimited_30d',
+  buyPair: 'person_reading', buyPerson: 'person_reading', buyOther: 'person_reading', poster: 'poster_sky',
 };
 
 const readPref = (key: string): string | undefined => {
@@ -661,6 +673,9 @@ export default function CanvasApp() {
     const storeChannel = resolveDistributionChannel();
     let storePrices: Record<string, string> = storeChannel === 'google_play' ? buildGooglePlayFallbackPriceMap() : {};
     let playPricesLoaded = false;
+    let rustorePricesLoaded = false;
+    let rustoreCatalogLoaded = false;
+    let rustoreHasIntro = true;
     let capabilityRequest = 0;
     const storage = (kind: 'sessionStorage' | 'localStorage') => {
       try { return window[kind]; } catch { return undefined; }
@@ -705,12 +720,52 @@ export default function CanvasApp() {
       if (app) {
         app.setState({
           storeChannel,
-          ...(playInternationalAuth ? { storePrices } : {}),
+          ...(playInternationalAuth || storeChannel === 'rustore' ? { storePrices } : {}),
+          ...(storeChannel === 'rustore' ? { rustoreCatalogLoaded, rustoreHasIntro } : {}),
           ...(googleSignInAvailable || playInternationalAuth ? { googleSignInAvailable, playInternationalAuth } : {}),
         });
         handlePendingTap?.();
         showWelcomeOnHome(app);
       }
+    };
+    const refreshRuStorePrices = () => {
+      if (storeChannel !== 'rustore' || !canUseRuStorePay() || rustorePricesLoaded) return;
+      rustorePricesLoaded = true;
+      void Promise.all([
+        loadRuStoreProducts().catch(() => ({})),
+        loadRuStoreOneTimeProducts(Object.keys(ONE_TIME_PRODUCTS)).catch(() => ({})),
+      ]).then(([subsMap, inappsMap]) => {
+        if (cancelled) return;
+        const next: Record<string, string> = { ...storePrices };
+        let loadedSubs = 0;
+        let monthHasIntro = false;
+        for (const [planId, product] of Object.entries(subsMap)) {
+          if (!product) continue;
+          loadedSubs += 1;
+          const pricing = extractRuStoreSubscriptionPricing(product);
+          if (pricing.mainPriceLabel) next[planId] = pricing.mainPriceLabel;
+          if (pricing.introPriceLabel) {
+            next[`${planId}:intro`] = pricing.introPriceLabel;
+            if (planId === 'premium_month') monthHasIntro = true;
+          } else if (planId === 'premium_month') {
+            delete next['premium_month:intro'];
+          }
+        }
+        for (const [productId, product] of Object.entries(inappsMap)) {
+          if (!product) continue;
+          const label = product.amountLabel
+            || (typeof product.price === 'number' ? formatRuStoreMinorPrice(product.price, product.currency) : '');
+          if (label) next[productId] = label;
+        }
+        storePrices = next;
+        if (loadedSubs > 0) {
+          rustoreCatalogLoaded = true;
+          rustoreHasIntro = monthHasIntro;
+        } else {
+          rustorePricesLoaded = false;
+        }
+        instance.current?.setState({ storePrices, rustoreCatalogLoaded, rustoreHasIntro });
+      }).catch(() => { rustorePricesLoaded = false; });
     };
     const refreshGooglePlayPrices = () => {
       if (storeChannel !== 'google_play' || !playInternationalAuth || playPricesLoaded) return;
@@ -759,8 +814,13 @@ export default function CanvasApp() {
         instance.current?.setState({ googleSignInAvailable });
       });
     };
-    window.addEventListener('online', refreshGoogleSignIn);
+    const onStoreOnline = () => {
+      refreshGoogleSignIn();
+      refreshRuStorePrices();
+    };
+    window.addEventListener('online', onStoreOnline);
     refreshGoogleSignIn();
+    refreshRuStorePrices();
     let renderAccessRef: ((profile: UserProfile | null, startOverride?: 'auth' | 'entry' | 'email', initialToast?: string) => void) | null = null;
     let signingOut = false;
     const performCleanSignOut = async (mode: 'logout' | 'delete') => {
@@ -817,14 +877,35 @@ export default function CanvasApp() {
       window.location.assign(`/?classic=${flow}`);
     };
     let afterPurchase: ((product: OneTimeProductId) => Promise<void>) | null = null;
+    let onPremiumActivated: (() => Promise<void>) | null = null;
+    const emitCheckout = (
+      profileId: string,
+      phase: 'started' | 'succeeded' | 'failed' | 'cancelled' | 'pending',
+      meta: { channel: string; product: string; kind: 'subscription' | 'one_time'; reason?: string },
+    ) => {
+      if (!traceEnabled || cancelled || String(currentProfile?.id) !== profileId) return;
+      captureAppTrace('product_event', canvasCheckoutEvent(phase, meta), 'paywall');
+    };
+    const readableCheckoutError = (reason: unknown, fallbackRu: string) => {
+      const uiLang = getUiLanguage();
+      const lang: 'ru' | 'en' | 'es' = uiLang === 'en' ? 'en' : uiLang === 'es' ? 'es' : 'ru';
+      const specific = paymentFailureCopy(reason, lang);
+      if (specific) return specific;
+      return fallbackRu;
+    };
     // Store checkout router: Google Play (intl) -> Play Billing 9.2.1; Google Play (RU) -> YooKassa; RuStore -> RuStorePay.
     const buy = async (kind: string, label: string) => {
       const app = instance.current;
       const profile = currentProfile;
       if (!app || !profile?.id || profile.isGuest) return;
+      if (kind === 'buyMatrix') {
+        app.setState({ popup: null, screen: 'plus', plan: 'month' });
+        return;
+      }
       const planLabel = kind === 'plus' ? PLAN_BY_LABEL.slice().reverse().find(([pattern]) => pattern.test(label))?.[1] : undefined;
       const product = kind === 'gift' ? GIFT_BY_LABEL.find(([pattern]) => pattern.test(label))?.[1] : ONE_TIME_BY_KIND[kind];
       if (!planLabel && !product) { handoff('pay'); return; }
+      const profileId = String(profile.id);
 
       if (storeChannel === 'google_play') {
         const region = playInternationalAuth
@@ -832,25 +913,44 @@ export default function CanvasApp() {
           : await getInstalledPlayRegionMode().catch(() => 'ru' as const);
         if (region === 'international') {
           if (planLabel) {
+            emitCheckout(profileId, 'started', { channel: 'google_play', product: planLabel, kind: 'subscription' });
             const result = await requestGooglePlayPayment(profile, planLabel);
             if (result.status === 'completed') {
+              emitCheckout(profileId, 'succeeded', { channel: 'google_play', product: planLabel, kind: 'subscription' });
               try { window.localStorage.setItem('nebo_premium_1rub_redeemed_v1', '1'); } catch {}
               app.setState({ account: 'plus', owned: true, introRedeemed: true });
+              void onPremiumActivated?.().catch(() => undefined);
               app.paid();
             } else if (result.status === 'pending') {
+              emitCheckout(profileId, 'pending', { channel: 'google_play', product: planLabel, kind: 'subscription', reason: result.reason });
               app.setState({ popup: 'payPending' });
-              window.setTimeout(() => void restoreGooglePlayPurchases(String(profile.id)).catch(() => undefined), 3000);
-            } else if (result.status !== 'cancelled') app.toast('Оплата не прошла. Попробуй ещё раз.');
+              window.setTimeout(() => void restoreGooglePlayPurchases(profileId).then((restored) => {
+                if (cancelled || instance.current !== app || String(currentProfile?.id) !== profileId) return;
+                if (restored.some((item) => item.status === 'completed')) {
+                  try { window.localStorage.setItem('nebo_premium_1rub_redeemed_v1', '1'); } catch {}
+                  app.setState({ account: 'plus', owned: true, introRedeemed: true, popup: 'paidPlus' });
+                  void onPremiumActivated?.().catch(() => undefined);
+                }
+              }).catch(() => undefined), 3000);
+            } else if (result.status === 'cancelled') {
+              emitCheckout(profileId, 'cancelled', { channel: 'google_play', product: planLabel, kind: 'subscription' });
+            } else {
+              emitCheckout(profileId, 'failed', { channel: 'google_play', product: planLabel, kind: 'subscription', reason: result.reason });
+              app.toast(readableCheckoutError(result.reason, 'Оплата не прошла. Попробуй ещё раз.'));
+            }
             return;
           }
+          const oneTimeSku = product as OneTimeProductId;
           const oracleKind = kind === 'runes' ? 'runes' : kind === 'spread' ? 'tarot' : null;
           const fromOracleSelection = oracleKind && app.isOracleDrawSelection(oracleKind);
-          const result = await buyGooglePlayOneTimeProduct(String(profile.id), product as OneTimeProductId);
+          emitCheckout(profileId, 'started', { channel: 'google_play', product: oneTimeSku, kind: 'one_time' });
+          const result = await buyGooglePlayOneTimeProduct(profileId, oneTimeSku);
           if (result.status === 'completed') {
-            setCachedPurchasesSnapshot(result.snapshot, String(profile.id));
-            await afterPurchase?.(product as OneTimeProductId);
-            if (product === 'spread_one' || product === 'spread_3') {
-              if (cancelled || instance.current !== app || String(currentProfile?.id) !== String(profile.id)) return;
+            emitCheckout(profileId, 'succeeded', { channel: 'google_play', product: oneTimeSku, kind: 'one_time' });
+            setCachedPurchasesSnapshot(result.snapshot, profileId);
+            await afterPurchase?.(oneTimeSku);
+            if (oneTimeSku === 'spread_one' || oneTimeSku === 'spread_3') {
+              if (cancelled || instance.current !== app || String(currentProfile?.id) !== profileId) return;
               if (fromOracleSelection && oracleKind && app.isOracleDrawSelection(oracleKind)) app.beginPurchasedOracle(oracleKind);
               else {
                 app.setState({ popup: null, payStage: 0 });
@@ -861,10 +961,15 @@ export default function CanvasApp() {
             if (result.giftCode) app.setState({ giftCode: result.giftCode, popup: 'giftDone', payStage: 0 });
             else app.paid();
           } else if (result.status === 'pending') {
-            if (String(product).startsWith('tips_')) app.setState({ popup: 'paid', paidWhat: 'tips', payStage: 0 });
-            else app.setState({ popup: 'payPending', payStage: 0 });
-            window.setTimeout(() => void resumePendingPurchases(String(profile.id)).then(() => afterPurchase?.(product as OneTimeProductId)).catch(() => undefined), 3000);
-          } else if (result.status !== 'cancelled') app.toast('Покупка сейчас недоступна. Попробуй позже.');
+            emitCheckout(profileId, 'pending', { channel: 'google_play', product: oneTimeSku, kind: 'one_time', reason: result.reason });
+            app.setState({ popup: 'payPending', payStage: 0 });
+            window.setTimeout(() => void resumePendingPurchases(profileId).then(() => afterPurchase?.(oneTimeSku)).catch(() => undefined), 3000);
+          } else if (result.status === 'cancelled') {
+            emitCheckout(profileId, 'cancelled', { channel: 'google_play', product: oneTimeSku, kind: 'one_time' });
+          } else {
+            emitCheckout(profileId, 'failed', { channel: 'google_play', product: oneTimeSku, kind: 'one_time', reason: result.reason });
+            app.toast(readableCheckoutError(result.reason, 'Покупка сейчас недоступна. Попробуй позже.'));
+          }
           return;
         }
 
@@ -890,27 +995,58 @@ export default function CanvasApp() {
 
       if (!canBuyOneTimeProducts()) { handoff('pay'); return; }
       if (planLabel) {
+        let sdkStartLogged = false;
         const result = await requestRuStorePayment(profile, planLabel, traceEnabled ? (phase) => {
-          if (!cancelled && String(currentProfile?.id) === String(profile.id))
-            captureAppTrace('product_event',canvasCheckoutEvent(phase),'paywall');
+          if (phase === 'started') sdkStartLogged = true;
+          emitCheckout(profileId, phase, { channel: 'rustore', product: planLabel, kind: 'subscription' });
         } : undefined);
+        if (!sdkStartLogged) {
+          // Preflight returned before native purchase sheet opened: still record start + exact failure/pending reason.
+          emitCheckout(profileId, 'started', { channel: 'rustore', product: planLabel, kind: 'subscription' });
+          const phase = result.status === 'completed'
+            ? 'succeeded'
+            : result.status === 'cancelled'
+              ? 'cancelled'
+              : result.status === 'pending'
+                ? 'pending'
+                : 'failed';
+          emitCheckout(profileId, phase, {
+            channel: 'rustore',
+            product: planLabel,
+            kind: 'subscription',
+            reason: 'reason' in result ? result.reason : undefined,
+          });
+        }
         if (result.status === 'completed') {
           try { window.localStorage.setItem('nebo_premium_1rub_redeemed_v1', '1'); } catch {}
           app.setState({ account: 'plus', owned: true, introRedeemed: true });
+          void onPremiumActivated?.().catch(() => undefined);
           app.paid();
         } else if (result.status === 'pending') {
           app.setState({ popup: 'payPending' });
-          window.setTimeout(() => void resumePendingPurchases(String(profile.id)).catch(() => undefined), 3000);
-        } else if (result.status !== 'cancelled') app.toast('Оплата не прошла. Попробуй ещё раз.');
+          window.setTimeout(() => void restoreRuStorePurchases(profileId).then((restored) => {
+            if (cancelled || instance.current !== app || String(currentProfile?.id) !== profileId) return;
+            if (restored.some((item) => item.status === 'completed')) {
+              try { window.localStorage.setItem('nebo_premium_1rub_redeemed_v1', '1'); } catch {}
+              app.setState({ account: 'plus', owned: true, introRedeemed: true, popup: 'paidPlus' });
+              void onPremiumActivated?.().catch(() => undefined);
+            }
+          }).catch(() => undefined), 3000);
+        } else if (result.status !== 'cancelled') {
+          app.toast(readableCheckoutError(result.reason, 'Оплата не прошла. Попробуй ещё раз.'));
+        }
         return;
       }
+      const oneTimeSku = product as OneTimeProductId;
       const oracleKind = kind === 'runes' ? 'runes' : kind === 'spread' ? 'tarot' : null;
       const fromOracleSelection = oracleKind && app.isOracleDrawSelection(oracleKind);
-      const result = await buyOneTimeProduct(String(profile.id), product as OneTimeProductId);
+      emitCheckout(profileId, 'started', { channel: 'rustore', product: oneTimeSku, kind: 'one_time' });
+      const result = await buyOneTimeProduct(profileId, oneTimeSku);
       if (result.status === 'completed') {
-        await afterPurchase?.(product as OneTimeProductId);
-        if (product === 'spread_one' || product === 'spread_3') {
-          if (cancelled || instance.current !== app || String(currentProfile?.id) !== String(profile.id)) return;
+        emitCheckout(profileId, 'succeeded', { channel: 'rustore', product: oneTimeSku, kind: 'one_time' });
+        await afterPurchase?.(oneTimeSku);
+        if (oneTimeSku === 'spread_one' || oneTimeSku === 'spread_3') {
+          if (cancelled || instance.current !== app || String(currentProfile?.id) !== profileId) return;
           if (fromOracleSelection && oracleKind && app.isOracleDrawSelection(oracleKind)) app.beginPurchasedOracle(oracleKind);
           else {
             app.setState({ popup: null, payStage: 0 });
@@ -921,13 +1057,23 @@ export default function CanvasApp() {
         if (result.giftCode) app.setState({ giftCode: result.giftCode, popup: 'giftDone', payStage: 0 });
         else app.paid();
       } else if (result.status === 'pending') {
-        if (String(product).startsWith('tips_')) {
-          app.setState({ popup: 'paid', paidWhat: 'tips', payStage: 0 });
-        } else {
-          app.setState({ popup: 'payPending', payStage: 0 });
-        }
-        window.setTimeout(() => void resumePendingPurchases(String(profile.id)).then(() => afterPurchase?.(product as OneTimeProductId)).catch(() => undefined), 3000);
-      } else if (result.status !== 'cancelled') app.toast('Покупка сейчас недоступна. Попробуй позже.');
+        emitCheckout(profileId, 'pending', { channel: 'rustore', product: oneTimeSku, kind: 'one_time', reason: result.reason });
+        app.setState({ popup: 'payPending', payStage: 0 });
+        window.setTimeout(() => void resumePendingPurchases(profileId).then(async (resumed) => {
+          if (cancelled || instance.current !== app || String(currentProfile?.id) !== profileId) return;
+          const finished = resumed.find((item) => item.status === 'completed');
+          if (finished && finished.status === 'completed') {
+            await afterPurchase?.(oneTimeSku);
+            if (finished.giftCode) app.setState({ giftCode: finished.giftCode, popup: 'giftDone', payStage: 0 });
+            else app.paid();
+          }
+        }).catch(() => undefined), 3000);
+      } else if (result.status === 'cancelled') {
+        emitCheckout(profileId, 'cancelled', { channel: 'rustore', product: oneTimeSku, kind: 'one_time' });
+      } else {
+        emitCheckout(profileId, 'failed', { channel: 'rustore', product: oneTimeSku, kind: 'one_time', reason: result.reason });
+        app.toast(readableCheckoutError(result.reason, 'Покупка сейчас недоступна. Попробуй позже.'));
+      }
     };
     const checkPendingYooKassaOnReturn = () => {
       if (storeChannel !== 'google_play' || playInternationalAuth || document.visibilityState !== 'visible') return;
@@ -1886,6 +2032,20 @@ export default function CanvasApp() {
           throw new Error('SPREAD_CREDIT_STATUS_UNKNOWN');
         }
       };
+      onPremiumActivated = async () => {
+        if (!loaded) return;
+        const fresh = await getProfile({ maxAttempts: 2 }).catch(() => null);
+        if (cancelled) return;
+        if (fresh) {
+          loaded.profile = fresh;
+          currentProfile = fresh;
+          loaded.real = buildCanvasRealData(fresh, loaded.chart, getUiLanguage());
+        } else {
+          loaded.profile = { ...loaded.profile, isPremium: true };
+          currentProfile = loaded.profile;
+        }
+        await reloadPurchases().catch(() => undefined);
+      };
       afterPurchase = async (product) => {
         await reloadPurchases().catch(() => undefined);
         if (product === 'natal_full') {
@@ -1938,13 +2098,17 @@ export default function CanvasApp() {
       };
       const restorePurchases = async (app: CanvasInstance) => {
         try {
+          let restoredPremium = false;
+          let restoreFailure: string | undefined;
           if (loaded?.profile.id) {
             if (storeChannel === 'google_play') {
               const region = playInternationalAuth
                 ? 'international'
                 : await getInstalledPlayRegionMode().catch(() => 'ru' as const);
               if (region === 'international') {
-                await restoreGooglePlayPurchases(String(loaded.profile.id));
+                const results = await restoreGooglePlayPurchases(String(loaded.profile.id));
+                restoredPremium = results.some((item) => item.status === 'completed');
+                restoreFailure = results.find((item) => item.status === 'failed' || item.status === 'inactive')?.reason;
               } else {
                 const pendingYk = readPendingYooKassaPayment();
                 if (pendingYk) {
@@ -1952,12 +2116,21 @@ export default function CanvasApp() {
                 }
               }
             } else if (canBuyOneTimeProducts()) {
-              await restoreRuStorePurchases(String(loaded.profile.id));
+              const subResults = await restoreRuStorePurchases(String(loaded.profile.id));
+              restoredPremium = subResults.some((item) => item.status === 'completed');
+              restoreFailure = subResults.find((item) => item.status === 'failed' || item.status === 'inactive')?.reason;
               await resumePendingPurchases(String(loaded.profile.id));
             }
           }
-          await reloadPurchases();
-          app.toast('Покупки проверены');
+          if (restoredPremium) {
+            try { window.localStorage.setItem('nebo_premium_1rub_redeemed_v1', '1'); } catch {}
+            app.setState({ account: 'plus', owned: true, introRedeemed: true });
+            await onPremiumActivated?.().catch(() => undefined);
+            app.toast('Покупки восстановлены');
+          } else {
+            await reloadPurchases();
+            app.toast(restoreFailure ? readableCheckoutError(restoreFailure, 'Покупки проверены') : 'Покупки проверены');
+          }
         } catch {
           app.toast('Не получилось проверить покупки. Попробуй позже.');
         }
@@ -2351,7 +2524,7 @@ export default function CanvasApp() {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
       window.visualViewport?.removeEventListener('resize', onResize);
-      window.removeEventListener('online', refreshGoogleSignIn);
+      window.removeEventListener('online', onStoreOnline);
       window.setTimeout(() => root?.unmount(), 0);
       links.forEach((link) => link.remove());
     };

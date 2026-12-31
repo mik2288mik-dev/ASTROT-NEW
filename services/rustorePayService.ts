@@ -6,6 +6,13 @@ import { PREMIUM_ENTITLEMENT_STATES, type UserProfile } from '../types';
 import type { PaymentEntitlementSnapshot, PaymentResult } from './paymentProvider';
 import { apiFetch } from './apiClient';
 import { isValidUserId } from '../lib/userId';
+import {
+  extractRuStoreSubscriptionPricing,
+  formatRuStoreMinorPrice,
+  type RuStoreSubscriptionPricing,
+} from '../lib/rustorePricing';
+
+export { extractRuStoreSubscriptionPricing, formatRuStoreMinorPrice, type RuStoreSubscriptionPricing };
 
 type RuStorePurchase = {
   productId: string;
@@ -32,6 +39,8 @@ export type RuStoreProduct = {
   productId: string;
   title?: string;
   amountLabel?: string;
+  price?: number;
+  currency?: string;
   type?: string;
   subscriptionInfo?: RuStoreSubscriptionInfo;
 };
@@ -156,18 +165,30 @@ function isSubscriptionProduct(product: RuStoreProduct): boolean {
   return product.type === 'SUBSCRIPTION';
 }
 
+function isOneTimeProduct(product: RuStoreProduct): boolean {
+  return product.type === 'CONSUMABLE_PRODUCT' || product.type === 'NON_CONSUMABLE_PRODUCT';
+}
+
+function hasValidPeriodDuration(duration: unknown): duration is string {
+  return typeof duration === 'string' && duration.trim().length > 0;
+}
+
 function hasMainSubscriptionPeriod(product: RuStoreProduct): boolean {
   return product.subscriptionInfo?.periods.some(
-    (period) => period.type === 'MainPeriod' && Boolean(period.duration),
+    (period) => period.type === 'MainPeriod'
+      && hasValidPeriodDuration(period.duration)
+      && (period.price === undefined || (Number.isFinite(period.price) && period.price > 0)),
   ) === true;
 }
 
-function hasTrialPeriod(product: RuStoreProduct): boolean {
-  return product.subscriptionInfo?.periods.some((period) => period.type === 'TrialPeriod') === true;
-}
-
-function hasPromoPeriod(product: RuStoreProduct): boolean {
-  return product.subscriptionInfo?.periods.some((period) => period.type === 'PromoPeriod') === true;
+function hasValidIntroductoryPeriods(product: RuStoreProduct): boolean {
+  const periods = product.subscriptionInfo?.periods;
+  if (!Array.isArray(periods)) return false;
+  return periods.every((period) => {
+    if (period.type !== 'TrialPeriod' && period.type !== 'PromoPeriod') return true;
+    return hasValidPeriodDuration(period.duration)
+      && (period.price === undefined || (Number.isFinite(period.price) && period.price >= 0));
+  });
 }
 
 function terminalPurchaseResult(purchase: RuStorePurchase): 'active' | 'cancelled' | 'failed' | null {
@@ -474,8 +495,7 @@ export async function loadRuStoreProducts(options?: {
     result.products
       .filter((product) => isSubscriptionProduct(product)
         && hasMainSubscriptionPeriod(product)
-        && !hasTrialPeriod(product)
-        && !hasPromoPeriod(product))
+        && hasValidIntroductoryPeriods(product))
       .map((product) => [product.productId, product]),
   );
   return Object.fromEntries(
@@ -483,6 +503,29 @@ export async function loadRuStoreProducts(options?: {
       .map(([planId, productId]) => [planId, byId.get(productId)] as const)
       .filter((entry): entry is [PremiumPlanId, RuStoreProduct] => !!entry[1]),
   );
+}
+
+export async function loadRuStoreOneTimeProducts(
+  productIds: readonly string[],
+  options?: { timeoutMs?: number },
+): Promise<Record<string, RuStoreProduct>> {
+  const nativeBridge = bridge();
+  if (!nativeBridge) return {};
+  const uniqueIds = [...new Set(productIds.map((id) => String(id || '').trim()).filter(Boolean))];
+  if (!uniqueIds.length) return {};
+  const timeoutMs = options?.timeoutMs ?? RUSTORE_CATALOG_TIMEOUT_MS;
+  const result = await withBoundedTimeout(
+    nativeBridge.getProducts({ productIds: uniqueIds }),
+    timeoutMs,
+    'RUSTORE_CATALOG_TIMEOUT',
+  );
+  const out: Record<string, RuStoreProduct> = {};
+  for (const product of result.products || []) {
+    if (!product?.productId || !isOneTimeProduct(product)) continue;
+    if (!product.amountLabel && typeof product.price !== 'number') continue;
+    out[product.productId] = product;
+  }
+  return out;
 }
 
 async function hasRecoveryIdentity(): Promise<boolean | null> {
@@ -602,13 +645,7 @@ async function performRuStorePayment(profile: UserProfile, planId: PremiumPlanId
     if (!isSubscriptionProduct(product)) {
       return { status: 'unavailable', reason: 'RUSTORE_PRODUCT_NOT_SUBSCRIPTION' };
     }
-    if (hasTrialPeriod(product)) {
-      return { status: 'unavailable', reason: 'RUSTORE_TRIAL_NOT_SUPPORTED' };
-    }
-    if (hasPromoPeriod(product)) {
-      return { status: 'unavailable', reason: 'RUSTORE_PROMO_NOT_SUPPORTED' };
-    }
-    if (!hasMainSubscriptionPeriod(product)) {
+    if (!hasMainSubscriptionPeriod(product) || !hasValidIntroductoryPeriods(product)) {
       return { status: 'unavailable', reason: 'RUSTORE_SUBSCRIPTION_INFO_MISSING' };
     }
     let purchase: RuStorePurchase | null | undefined = durablePendingPurchase?.productId === productId

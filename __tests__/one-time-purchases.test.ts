@@ -1,4 +1,8 @@
 jest.mock('../lib/db', () => ({ getPool: jest.fn() }));
+jest.mock('../lib/neboOps', () => ({
+  enqueueNeboOpsEvent: jest.fn(async () => undefined),
+  wakeNeboOpsDelivery: jest.fn(),
+}));
 jest.mock('../lib/rustorePayments', () => {
   class RuStorePaymentError extends Error {
     constructor(readonly code: string) { super(code); }
@@ -6,8 +10,9 @@ jest.mock('../lib/rustorePayments', () => {
   return { RuStorePaymentError, fetchRuStoreInvoice: jest.fn() };
 });
 
+import { enqueueNeboOpsEvent, wakeNeboOpsDelivery } from '../lib/neboOps';
 import { fetchRuStoreInvoice } from '../lib/rustorePayments';
-import { checkRuStoreInvoice, generateGiftCode, redeemCode, validateOneTimePurchase } from '../lib/oneTimePurchases';
+import { applyVerifiedOneTimePurchase, checkRuStoreInvoice, generateGiftCode, redeemCode, validateOneTimePurchase } from '../lib/oneTimePurchases';
 import { GIFT_CODE_ALPHABET, ONE_TIME_PRODUCTS, hasEsoAccess, isOneTimeProductId } from '../lib/oneTimeProducts';
 
 const paid = (itemCode: string, appUserId = '42') => ({
@@ -111,14 +116,52 @@ describe('one-time products', () => {
     expect([...code.replace(/NEBO|-/g, '')].every((char) => GIFT_CODE_ALPHABET.includes(char))).toBe(true);
   });
 
-  it('gives a spread once per invoice even when the check is repeated', async () => {
+  it('gives a spread once per invoice even when the check is repeated and records one ops payment_confirmed', async () => {
+    (enqueueNeboOpsEvent as jest.Mock).mockClear();
+    (wakeNeboOpsDelivery as jest.Mock).mockClear();
     const { pool } = fakePool();
     (fetchRuStoreInvoice as jest.Mock).mockResolvedValue({ body: paid('spread_one'), timestamp: 'x' });
-    const first = await validateOneTimePurchase({ userId: '42', productId: 'spread_one', invoiceId: '100', sandbox: true }, pool);
-    const again = await validateOneTimePurchase({ userId: '42', productId: 'spread_one', invoiceId: '100', sandbox: true }, pool);
+    const first = await validateOneTimePurchase({ userId: '42', productId: 'spread_one', invoiceId: '100', sandbox: false }, pool);
+    const again = await validateOneTimePurchase({ userId: '42', productId: 'spread_one', invoiceId: '100', sandbox: false }, pool);
     expect(first.snapshot.spreadCredits).toBe(1);
     expect(again.alreadyApplied).toBe(true);
     expect(again.snapshot.spreadCredits).toBe(1);
+    expect(enqueueNeboOpsEvent).toHaveBeenCalledTimes(1);
+    expect(enqueueNeboOpsEvent).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        eventKey: 'rustore:onetime:100:payment_confirmed',
+        eventType: 'payment_confirmed',
+        userId: '42',
+        payload: expect.objectContaining({
+          provider: 'rustore',
+          kind: 'one_time',
+          productId: 'spread_one',
+          amountMinor: 9900,
+          amountRub: 99,
+          currency: 'RUB',
+          sandbox: false,
+        }),
+      }),
+    );
+    expect(wakeNeboOpsDelivery).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not duplicate ops payment_confirmed for google_play inside applyVerifiedOneTimePurchase', async () => {
+    (enqueueNeboOpsEvent as jest.Mock).mockClear();
+    (wakeNeboOpsDelivery as jest.Mock).mockClear();
+    const { pool } = fakePool();
+    await applyVerifiedOneTimePurchase({
+      provider: 'google_play',
+      userId: '42',
+      productId: 'spread_3',
+      invoiceId: 'gp:tok-1',
+      purchaseId: 'GPA.1',
+      amountKopecks: null,
+      sandbox: false,
+    }, pool);
+    expect(enqueueNeboOpsEvent).not.toHaveBeenCalled();
+    expect(wakeNeboOpsDelivery).not.toHaveBeenCalled();
   });
 
   it('refuses an invoice already used by another account', async () => {

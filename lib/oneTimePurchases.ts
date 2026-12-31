@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import type { Pool, PoolClient } from 'pg';
 import { getPool } from './db';
+import { enqueueNeboOpsEvent, wakeNeboOpsDelivery } from './neboOps';
 import { fetchRuStoreInvoice, RuStorePaymentError } from './rustorePayments';
 import {
   GIFT_CODE_ALPHABET,
@@ -219,6 +220,7 @@ export async function applyVerifiedOneTimePurchase(
   const client = await pool.connect();
   let giftCode: string | null = null;
   let alreadyApplied = false;
+  let queuedOpsNotification = false;
   try {
     await client.query('BEGIN');
     const inserted = await client.query(
@@ -309,8 +311,32 @@ export async function applyVerifiedOneTimePurchase(
             : new OneTimePurchaseError('GIFT_CODE_GENERATION_FAILED');
         }
       }
+      if (input.provider === 'rustore') {
+        const amountMinor = typeof input.amountKopecks === 'number' && Number.isFinite(input.amountKopecks) && input.amountKopecks >= 0
+          ? Math.round(input.amountKopecks)
+          : Math.round(product.priceRub * 100);
+        await enqueueNeboOpsEvent(client, {
+          eventKey: `rustore:onetime:${invoiceId}:payment_confirmed`,
+          eventType: 'payment_confirmed',
+          userId: input.userId,
+          occurredAt: new Date(),
+          payload: {
+            provider: 'rustore',
+            kind: 'one_time',
+            productId: product.id,
+            invoiceId,
+            purchaseId: input.purchaseId ?? null,
+            amountMinor,
+            amountRub: amountMinor / 100,
+            currency: 'RUB',
+            sandbox: input.sandbox === true,
+          },
+        });
+        queuedOpsNotification = true;
+      }
     }
     await client.query('COMMIT');
+    if (queuedOpsNotification) wakeNeboOpsDelivery();
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;
