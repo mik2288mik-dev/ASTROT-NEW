@@ -9,6 +9,7 @@ import {
 
 const TERMINAL_RUSTORE_VALIDATION_STATUSES = new Map<string, number>([
   ['RUSTORE_PURCHASE_ID_REQUIRED', 422],
+  ['RUSTORE_PURCHASE_ID_MISMATCH', 422],
   ['RUSTORE_PURCHASE_PRODUCT_MISMATCH', 422],
   ['RUSTORE_PURCHASE_USER_MISMATCH', 409],
   ['RUSTORE_PURCHASE_OWNED_BY_ANOTHER_USER', 409],
@@ -24,6 +25,7 @@ export function rustoreValidationErrorStatus(error: unknown): number {
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  res.setHeader('Cache-Control', 'private, no-store');
   if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
   try {
     const auth = await requireAppUser(req);

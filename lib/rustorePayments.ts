@@ -7,6 +7,15 @@ import {
   publicPremiumEntitlementSnapshot,
 } from './contentArchitecture';
 import { queuePersonalForecastPrewarmForUser } from './personalForecastPrewarm';
+import { userHasRecoveryIdentity } from './auth/accountIdentity';
+import {
+  canUseRuStoreSandbox,
+  isAuthorizedRuStoreSandboxTester,
+  isRuStoreAccountId,
+  sandboxTesterIdAllowlist,
+} from './rustoreSandbox';
+
+export { isAuthorizedRuStoreSandboxTester };
 
 export type RuStoreValidationInput = {
   userId: string;
@@ -85,52 +94,9 @@ function apiRoot(sandbox: boolean): string {
 
 export function resolveRuStoreSandboxMode(): boolean {
   const mode = String(process.env.RUSTORE_PAY_MODE || '').trim().toLowerCase();
-  if (mode === 'sandbox') return true;
+  if (mode === 'sandbox' && process.env.NODE_ENV !== 'production') return true;
   if (mode === 'production') return false;
   throw new RuStorePaymentError('RUSTORE_PAY_MODE_REQUIRED');
-}
-
-function sandboxTesterIdAllowlist(): Set<string> {
-  return new Set(
-    String(process.env.RUSTORE_SANDBOX_TESTER_USER_IDS || '')
-      .split(',')
-      .map((value) => value.trim())
-      .filter(Boolean),
-  );
-}
-
-/**
- * Authorizes isolated RuStore Sandbox validation on a production server ONLY for
- * explicit testers or active admins, while keeping global RUSTORE_PAY_MODE=production
- * unchanged for all real users.
- */
-export async function isAuthorizedRuStoreSandboxTester(
-  userId: string,
-  pool: ReturnType<typeof getPool> = getPool(),
-): Promise<boolean> {
-  const normalized = String(userId || '').trim();
-  if (!normalized) return false;
-  if (process.env.RUSTORE_ALLOW_SANDBOX_TESTERS === '1') return true;
-  if (sandboxTesterIdAllowlist().has(normalized)) return true;
-  if (!/^\d+$/.test(normalized) || typeof pool?.query !== 'function') return false;
-  try {
-    const result = await pool.query(
-      `SELECT (
-         COALESCE(u.is_admin, FALSE) = TRUE
-         OR EXISTS (
-           SELECT 1 FROM admin_users au
-           WHERE au.user_id = u.id AND au.status = 'active'
-         )
-       ) AS allowed
-       FROM users u
-       WHERE u.id = $1
-       LIMIT 1`,
-      [normalized],
-    );
-    return result.rows[0]?.allowed === true;
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -138,21 +104,26 @@ export async function isAuthorizedRuStoreSandboxTester(
  * - On a sandbox server (`RUSTORE_PAY_MODE=sandbox`), always uses sandbox.
  * - On a production server (`RUSTORE_PAY_MODE=production`):
  *   - Real purchases (`requestedSandbox !== true`) strictly use production and NEVER fall back to sandbox.
- *   - Explicit sandbox purchases (`requestedSandbox === true`) are allowed ONLY for authorized testers/admins.
+ *   - Explicit sandbox purchases (`requestedSandbox === true`) are allowed ONLY for exact IDs in RUSTORE_SANDBOX_TESTER_USER_IDS.
  */
 export async function resolveRuStoreRequestSandboxMode(
   requestedSandbox: boolean,
   userId: string,
-  pool?: ReturnType<typeof getPool>,
 ): Promise<boolean> {
   const serverSandbox = resolveRuStoreSandboxMode();
-  if (serverSandbox) return true;
-  if (!requestedSandbox) return false;
-  const authorized = await isAuthorizedRuStoreSandboxTester(userId, pool);
-  if (!authorized) {
+  if (!serverSandbox && !requestedSandbox) return false;
+  if (!canUseRuStoreSandbox(userId)) {
     throw new RuStorePaymentError('RUSTORE_SANDBOX_NOT_ALLOWED');
   }
   return true;
+}
+
+export function assertRuStoreSubscriptionEnvironment(body: any, sandbox: boolean): void {
+  // V4 omits purchaseType on real subscriptions. Never coerce false, [] or whitespace to 0.
+  const testPurchase = body?.purchaseType === 0 || body?.purchaseType === '0';
+  if (testPurchase !== sandbox || (body?.sandbox != null && body.sandbox !== sandbox)) {
+    throw new RuStorePaymentError('RUSTORE_SANDBOX_NOT_ALLOWED');
+  }
 }
 
 function ruStorePrivateKey(): crypto.KeyObject {
@@ -236,7 +207,14 @@ async function ruStoreGet(path: string, sandbox: boolean): Promise<RuStoreApiBod
         headers: { 'Public-Token': token },
         signal: controller.signal,
       });
-      const payload = await response.json().catch(() => ({})) as RuStoreApiResponse;
+      // Invoices are JSON numbers and may exceed Number.MAX_SAFE_INTEGER.
+      // Node 22 supplies the original integer token to the JSON reviver.
+      const payload = path.startsWith('/v2/invoices/')
+        ? await response.text().then((text) => JSON.parse(text,
+          (key, value, context?: { source?: string }) =>
+            key === 'invoiceId' && typeof value === 'number' ? (context?.source ?? value) : value,
+        )).catch(() => ({})) as RuStoreApiResponse
+        : await response.json().catch(() => ({})) as RuStoreApiResponse;
       if (attempt === 0 && tokenWasRejected(response, payload)) {
         cachedRuStoreToken = null;
         continue;
@@ -256,8 +234,13 @@ async function ruStoreGet(path: string, sandbox: boolean): Promise<RuStoreApiBod
 
 /** One-time purchases are checked by their invoice (Pay SDK payments, prod or sandbox). */
 export async function fetchRuStoreInvoice(invoiceId: string, sandbox: boolean): Promise<RuStoreApiBody> {
-  if (!/^\d{1,20}$/.test(invoiceId)) throw new RuStorePaymentError('RUSTORE_INVOICE_ID_REQUIRED');
-  return ruStoreGet(`/v2/invoices/${invoiceId}`, sandbox);
+  if (!/^[1-9]\d{0,19}$/.test(invoiceId)) throw new RuStorePaymentError('RUSTORE_INVOICE_ID_REQUIRED');
+  const response = await ruStoreGet(`/v2/invoices/${invoiceId}`, sandbox);
+  if (String(response.body.invoiceId) !== invoiceId) throw new RuStorePaymentError('RUSTORE_INVOICE_ID_MISMATCH');
+  if (String(response.body.appId) !== required('RUSTORE_CONSOLE_APP_ID')) {
+    throw new RuStorePaymentError('RUSTORE_PURCHASE_APP_MISMATCH');
+  }
+  return response;
 }
 
 function asDate(value: unknown): Date | null {
@@ -354,7 +337,7 @@ export function shouldClearRuStoreProviderOverlay(
 }
 
 export function assertRuStorePurchaseOwner(body: any, expectedUserId: string): string {
-  const externalAccountId = String(body?.externalAccountId || '').trim();
+  const externalAccountId = typeof body?.externalAccountId === 'string' ? body.externalAccountId.trim() : '';
   if (!externalAccountId) {
     throw new RuStorePaymentError('RUSTORE_PURCHASE_ACCOUNT_REQUIRED');
   }
@@ -435,11 +418,14 @@ async function upsertSubscription(
 ) {
   const purchaseId = String(input.purchaseId || '').trim();
   if (!purchaseId) throw new RuStorePaymentError('RUSTORE_PURCHASE_ID_REQUIRED');
-  assertRuStorePurchaseOwner(body, input.userId);
+  const isSandboxPurchase = input.sandbox === true;
+  const needsStoredOwner = !isSandboxPurchase && !String(body?.externalAccountId ?? '').trim();
+  if (!needsStoredOwner) assertRuStorePurchaseOwner(body, input.userId);
   const validationTimestamp = asProviderTimestampText(providerObservedAt);
   if (!validationTimestamp) throw new RuStorePaymentError('RUSTORE_API_TIMESTAMP_REQUIRED');
   const validationTime = new Date(validationTimestamp);
   let snapshot = deriveRuStoreEntitlementSnapshot(body, validationTime);
+  if (!snapshot.expiresAt) throw new RuStorePaymentError('RUSTORE_API_VALIDATION_FAILED');
   const incomingProviderEventTime = input.providerEvent?.eventTime
     ? asProviderTimestampText(input.providerEvent.eventTime)
     : null;
@@ -448,6 +434,7 @@ async function upsertSubscription(
   }
   let appliedProviderEventTime: string | null = null;
   let queuedNotification = false;
+  let shouldPrewarm = false;
 
   const pool = getPool();
   const client = await pool.connect();
@@ -459,7 +446,18 @@ async function upsertSubscription(
       'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
       [`rustore:${purchaseId}`],
     );
-    const isSandboxPurchase = input.sandbox === true;
+    // Some real renewals omit the optional account field. Only a locked, previously
+    // verified binding to the same user, product and environment can replace it.
+    if (needsStoredOwner) {
+      const bound = await client.query(
+        `SELECT 1 FROM store_purchases sp
+         WHERE provider = 'rustore' AND external_purchase_id = $1 AND user_id = $2
+           AND external_product_id = $3 AND COALESCE(to_jsonb(sp)->>'is_sandbox', 'false') = 'false'
+         FOR UPDATE`,
+        [purchaseId, input.userId, productId],
+      );
+      if (!bound.rows[0]) throw new RuStorePaymentError('RUSTORE_PURCHASE_ACCOUNT_REQUIRED');
+    }
     const isUndefinedColumnError = (err: any) => err?.code === '42703' || /column "is_sandbox" does not exist/i.test(String(err?.message || ''));
     // The unique index arbitrates concurrent first claims. Only after the
     // INSERT has either won or waited for the winner do we lock and verify the
@@ -494,6 +492,11 @@ async function upsertSubscription(
     } catch (insertError) {
       if (!isUndefinedColumnError(insertError)) throw insertError;
       await client.query('ROLLBACK TO SAVEPOINT sp_store_purchases_sandbox_ins');
+      if (isSandboxPurchase) {
+        // Fail closed: never record a sandbox test purchase into legacy
+        // store_purchases without the is_sandbox isolation column.
+        throw new RuStorePaymentError('RUSTORE_SANDBOX_SCHEMA_REQUIRED');
+      }
       sandboxColumnAvailable = false;
       insertedPurchase = await client.query(
         `INSERT INTO store_purchases (
@@ -519,7 +522,7 @@ async function upsertSubscription(
     }
     const inserted = insertedPurchase.rowCount === 1;
     const existing = await client.query(
-      `SELECT user_id, status, entitlement_state, auto_renewing, ${sandboxColumnAvailable ? 'is_sandbox,' : ''} expires_at,
+      `SELECT user_id, external_product_id, status, entitlement_state, auto_renewing, ${sandboxColumnAvailable ? 'is_sandbox,' : ''} expires_at,
               last_validated_at, provider_event_time, provider_period, provider_status,
               provider_subscription_event_type,
               to_char(
@@ -543,11 +546,12 @@ async function upsertSubscription(
     if (String(existing.rows[0].user_id) !== input.userId) {
       throw new RuStorePaymentError('RUSTORE_PURCHASE_OWNED_BY_ANOTHER_USER');
     }
-    if (
-      sandboxColumnAvailable
-      && typeof existing.rows[0].is_sandbox === 'boolean'
-      && existing.rows[0].is_sandbox !== isSandboxPurchase
-    ) {
+    if (existing.rows[0].external_product_id && existing.rows[0].external_product_id !== productId) {
+      throw new RuStorePaymentError('RUSTORE_PURCHASE_PRODUCT_MISMATCH');
+    }
+    if (sandboxColumnAvailable && (isSandboxPurchase
+      ? existing.rows[0].is_sandbox !== true
+      : existing.rows[0].is_sandbox === true)) {
       throw new RuStorePaymentError('RUSTORE_SANDBOX_NOT_ALLOWED');
     }
     const existingProviderEvent = providerEventFromLedger(existing.rows[0]);
@@ -590,7 +594,14 @@ async function upsertSubscription(
           : null,
       };
       await client.query('COMMIT');
-      return { status: snapshot.state, expiresAt: snapshot.expiresAt, snapshot };
+      return { status: snapshot.state, expiresAt: snapshot.expiresAt, snapshot, shouldPrewarm };
+    }
+    // Check provider freshness under lock before treating paymentState 0 as
+    // pending. An older response cannot supersede a newer confirmed period.
+    if (!validationIsOlder && body.paymentState === 0 && snapshot.state === 'expired'
+      && new Date(snapshot.expiresAt!) > validationTime
+      && (!input.providerEvent || ['ACTIVATED', 'RENEWED', 'RESUMED'].includes(input.providerEvent.subscriptionEventType || ''))) {
+      throw new RuStorePaymentError('RUSTORE_PURCHASE_VALIDATION_PENDING');
     }
     if (validationIsOlder && providerEventIsNewer) {
       const storedExpiresAt = existing.rows[0].expires_at
@@ -655,21 +666,24 @@ async function upsertSubscription(
       ],
     );
 
+    // source participates in the unique period key. A test and a live entitlement
+    // ending at the same instant must never replace one another.
+    const source = isSandboxPurchase ? 'rustore_sandbox' : 'rustore';
     if (snapshot.isPremium && expiresAt) {
       await client.query(
         `UPDATE premium_entitlements
          SET status = 'expired', entitlement_state = 'expired', updated_at = CURRENT_TIMESTAMP
          WHERE user_id = $1
-           AND source = 'rustore'
+           AND source = $4
            AND metadata->>'purchaseId' = $2
            AND ends_at <> $3`,
-        [input.userId, purchaseId, expiresAt.toISOString()],
+        [input.userId, purchaseId, expiresAt.toISOString(), source],
       );
       await client.query(
         `INSERT INTO premium_entitlements (
            user_id, tier_name, status, entitlement_state, source, starts_at, ends_at, metadata
          )
-         VALUES ($1, 'premium', 'active', $2, 'rustore', CURRENT_TIMESTAMP, $3, $4::jsonb)
+         VALUES ($1, 'premium', 'active', $2, $5, CURRENT_TIMESTAMP, $3, $4::jsonb)
          ON CONFLICT (user_id, tier_name, ends_at, source) DO UPDATE
            SET status = 'active', entitlement_state = EXCLUDED.entitlement_state,
                metadata = EXCLUDED.metadata, updated_at = CURRENT_TIMESTAMP`,
@@ -680,11 +694,12 @@ async function upsertSubscription(
           JSON.stringify({
             provider: 'rustore',
             purchaseId,
-             productId,
-             autoRenewing: snapshot.autoRenewing,
-             sandbox: isSandboxPurchase,
-             providerEventTime: effectiveProviderEvent?.eventTime || null,
-           }),
+            productId,
+            autoRenewing: snapshot.autoRenewing,
+            sandbox: isSandboxPurchase,
+            providerEventTime: effectiveProviderEvent?.eventTime || null,
+          }),
+          source,
         ],
       );
     } else {
@@ -693,9 +708,9 @@ async function upsertSubscription(
          SET status = 'expired', entitlement_state = 'expired',
              updated_at = CURRENT_TIMESTAMP
          WHERE user_id = $1
-           AND source = 'rustore'
+           AND source = $3
            AND metadata->>'purchaseId' = $2`,
-        [input.userId, purchaseId],
+        [input.userId, purchaseId, source],
       );
     }
 
@@ -713,7 +728,7 @@ async function upsertSubscription(
       : actuallyExpired
         ? 'subscription_expired'
         : null;
-    if (lifecycleEventType) {
+    if (lifecycleEventType && !isSandboxPurchase) {
       await client.query(
         `INSERT INTO user_app_events (user_id, event_type, section, source, payload_json)
          SELECT $1, $2, 'premium', 'rustore_callback', $3::jsonb
@@ -721,7 +736,7 @@ async function upsertSubscription(
            SELECT 1 FROM user_app_events
            WHERE user_id = $1
              AND event_type = $2
-             AND source = 'rustore_callback'
+             AND source IN ('rustore_callback', 'entitlement_expiry')
              AND payload_json->>'purchase_id_hash' = $4
              AND payload_json->>'entitlement_ends_at' IS NOT DISTINCT FROM $5
          )`,
@@ -740,48 +755,55 @@ async function upsertSubscription(
         ],
       );
     }
-    const previousState = String(existing.rows[0].entitlement_state || existing.rows[0].status || 'expired');
-    const previousExpiresAt = existing.rows[0].expires_at
-      ? new Date(existing.rows[0].expires_at).getTime()
-      : 0;
-    const newPaidPeriod = (snapshot.state === 'paid' || snapshot.state === 'cancelled_active')
-      && (inserted || previousState === 'store_trial'
-        || (!!expiresAt && expiresAt.getTime() > previousExpiresAt));
-    const stateChanged = inserted || previousState !== snapshot.state;
-    const eventTypes: string[] = [];
-    if (newPaidPeriod) eventTypes.push('payment_confirmed');
-    if (snapshot.state === 'store_trial' && stateChanged) eventTypes.push('trial_started');
-    if (lifecycleEventType && stateChanged) eventTypes.push(lifecycleEventType);
-    if (snapshot.state === 'grace' && stateChanged) eventTypes.push('subscription_grace');
-    if (snapshot.state === 'paid' && !newPaidPeriod && stateChanged) eventTypes.push('subscription_resumed');
-    const purchaseHash = crypto.createHash('sha256').update(purchaseId).digest('hex');
-    for (const eventType of eventTypes) {
-      // A paid-through date identifies a confirmed period. Other transitions
-      // also use the accepted provider event time, allowing a later cancel
-      // after a resume while repeated validation stays silent.
-      const transitionIdentity = eventType === 'payment_confirmed'
-        ? snapshot.expiresAt || 'unknown'
-        : `${snapshot.expiresAt || 'unknown'}:${appliedProviderEventTime || validationTimestamp}`;
-      const transitionHash = crypto.createHash('sha256').update(transitionIdentity).digest('hex');
-      // RuStore /v4/subscription priceAmountMicros reflects the recurring plan
-      // price rather than the actual debited promo charge, so we intentionally
-      // omit amountMinor/amountRub unless a verified invoice charge is known.
-      await enqueueNeboOpsEvent(client, {
-        eventKey: `rustore:${purchaseHash}:${eventType}:${transitionHash}`,
-        eventType,
-        userId: input.userId,
-        occurredAt: new Date(appliedProviderEventTime || validationTimestamp),
-        payload: {
-          provider: 'rustore',
-          paymentType: 'subscription',
-          productId,
-          state: snapshot.state,
-          expiresAt: snapshot.expiresAt,
-          autoRenewing: snapshot.autoRenewing,
-          sandbox: input.sandbox === true,
-        },
-      });
-      queuedNotification = true;
+    if (!isSandboxPurchase) {
+      const previousState = String(existing.rows[0].entitlement_state || existing.rows[0].status || 'expired');
+      const previousExpiresAt = existing.rows[0].expires_at
+        ? new Date(existing.rows[0].expires_at).getTime()
+        : 0;
+      // Decide while holding the purchase lock. Restore, callback and delayed
+      // retries of the same active period must not all enqueue a generation.
+      shouldPrewarm = snapshot.isPremium && !!expiresAt && (
+        inserted || previousState === 'expired' || expiresAt.getTime() > previousExpiresAt
+      );
+      const newPaidPeriod = (snapshot.state === 'paid' || snapshot.state === 'cancelled_active')
+        && (inserted || previousState === 'store_trial'
+          || (!!expiresAt && expiresAt.getTime() > previousExpiresAt));
+      const stateChanged = inserted || previousState !== snapshot.state;
+      const eventTypes: string[] = [];
+      if (newPaidPeriod) eventTypes.push('payment_confirmed');
+      if (snapshot.state === 'store_trial' && stateChanged) eventTypes.push('trial_started');
+      if (lifecycleEventType && stateChanged) eventTypes.push(lifecycleEventType);
+      if (snapshot.state === 'grace' && stateChanged) eventTypes.push('subscription_grace');
+      if (snapshot.state === 'paid' && !newPaidPeriod && stateChanged) eventTypes.push('subscription_resumed');
+      const purchaseHash = crypto.createHash('sha256').update(purchaseId).digest('hex');
+      for (const eventType of eventTypes) {
+        // A paid-through date identifies a confirmed period. Other transitions
+        // also use the accepted provider event time, allowing a later cancel
+        // after a resume while repeated validation stays silent.
+        const transitionIdentity = eventType === 'payment_confirmed'
+          ? snapshot.expiresAt || 'unknown'
+          : `${snapshot.expiresAt || 'unknown'}:${appliedProviderEventTime || validationTimestamp}`;
+        const transitionHash = crypto.createHash('sha256').update(transitionIdentity).digest('hex');
+        // RuStore /v4/subscription priceAmountMicros reflects the recurring plan
+        // price rather than the actual debited promo charge, so we intentionally
+        // omit amountMinor/amountRub unless a verified invoice charge is known.
+        await enqueueNeboOpsEvent(client, {
+          eventKey: `rustore:${purchaseHash}:${eventType}:${transitionHash}`,
+          eventType,
+          userId: input.userId,
+          occurredAt: new Date(appliedProviderEventTime || validationTimestamp),
+          payload: {
+            provider: 'rustore',
+            paymentType: 'subscription',
+            productId,
+            state: snapshot.state,
+            expiresAt: snapshot.expiresAt,
+            autoRenewing: snapshot.autoRenewing,
+            sandbox: false,
+          },
+        });
+        queuedNotification = true;
+      }
     }
     await client.query('COMMIT');
     if (queuedNotification) wakeNeboOpsDelivery();
@@ -791,7 +813,7 @@ async function upsertSubscription(
   } finally {
     client.release();
   }
-  return { status: snapshot.state, expiresAt: snapshot.expiresAt, snapshot };
+  return { status: snapshot.state, expiresAt: snapshot.expiresAt, snapshot, shouldPrewarm };
 }
 
 async function fetchRuStoreSubscription(
@@ -813,6 +835,9 @@ async function fetchRuStoreSubscription(
   if (providerProductId && providerProductId !== productId) {
     throw new RuStorePaymentError('RUSTORE_PURCHASE_PRODUCT_MISMATCH');
   }
+  if (body?.purchaseId != null && String(body.purchaseId).trim() !== purchaseId) {
+    throw new RuStorePaymentError('RUSTORE_PURCHASE_ID_MISMATCH');
+  }
   return response;
 }
 
@@ -822,19 +847,21 @@ export async function validateRuStorePurchase(input: RuStoreValidationInput) {
   const purchaseId = String(input.purchaseId || '').trim();
   validateProductId(productId);
   if (!purchaseId) throw new RuStorePaymentError('RUSTORE_PURCHASE_ID_REQUIRED');
+  const isSandbox = input.sandbox === true;
+  if (isSandbox && !canUseRuStoreSandbox(input.userId)) {
+    throw new RuStorePaymentError('RUSTORE_SANDBOX_NOT_ALLOWED');
+  }
   const response = await fetchRuStoreSubscription(
     productId,
     purchaseId,
-    input.sandbox === true,
+    isSandbox,
   );
-  if (input.sandbox !== true && Number(response.body?.purchaseType) === 0) {
-    throw new RuStorePaymentError('RUSTORE_SANDBOX_NOT_ALLOWED');
-  }
+  assertRuStoreSubscriptionEnvironment(response.body, isSandbox);
   const result = await upsertSubscription(input, response.body, productId, response.timestamp);
   const entitlement = publicPremiumEntitlementSnapshot(
     await getPremiumEntitlementState(input.userId),
   );
-  if (entitlement.isPremium) {
+  if (result.shouldPrewarm && entitlement.isPremium && !isSandbox) {
     queuePersonalForecastPrewarmForUser({
       userId: input.userId,
       accessTier: 'premium',
@@ -860,16 +887,20 @@ export async function validateRuStorePurchaseFromProviderIdentity(input: {
   const purchaseId = String(input.purchaseId || '').trim();
   validateProductId(productId);
   if (!purchaseId) throw new RuStorePaymentError('RUSTORE_PURCHASE_ID_REQUIRED');
-  const response = await fetchRuStoreSubscription(productId, purchaseId, input.sandbox === true);
-  const body = response.body;
-  if (input.sandbox !== true && Number(body?.purchaseType) === 0) {
+  const isSandbox = input.sandbox === true;
+  if (isSandbox && !resolveRuStoreSandboxMode() && !sandboxTesterIdAllowlist().size) {
     throw new RuStorePaymentError('RUSTORE_SANDBOX_NOT_ALLOWED');
   }
-  const userId = String(body?.externalAccountId || '').trim();
-  if (!userId) throw new RuStorePaymentError('RUSTORE_PURCHASE_ACCOUNT_REQUIRED');
-  if (input.sandbox === true && !resolveRuStoreSandboxMode()) {
-    const allowed = await isAuthorizedRuStoreSandboxTester(userId);
-    if (!allowed) throw new RuStorePaymentError('RUSTORE_SANDBOX_NOT_ALLOWED');
+  const response = await fetchRuStoreSubscription(productId, purchaseId, isSandbox);
+  const body = response.body;
+  assertRuStoreSubscriptionEnvironment(body, isSandbox);
+  const userId = body?.externalAccountId;
+  if (!isRuStoreAccountId(userId)) throw new RuStorePaymentError('RUSTORE_PURCHASE_ACCOUNT_REQUIRED');
+  if (isSandbox && !canUseRuStoreSandbox(userId)) {
+    throw new RuStorePaymentError('RUSTORE_SANDBOX_NOT_ALLOWED');
+  }
+  if (!(await userHasRecoveryIdentity(userId))) {
+    throw new RuStorePaymentError('RUSTORE_PURCHASE_ACCOUNT_REQUIRED');
   }
   const upserted = await upsertSubscription(
     { ...input, userId },
@@ -881,7 +912,7 @@ export async function validateRuStorePurchaseFromProviderIdentity(input: {
   const entitlement = publicPremiumEntitlementSnapshot(
     await getPremiumEntitlementState(result.userId),
   );
-  if (entitlement.isPremium) {
+  if (result.shouldPrewarm && entitlement.isPremium && !isSandbox) {
     queuePersonalForecastPrewarmForUser({
       userId: result.userId,
       accessTier: 'premium',
@@ -946,21 +977,17 @@ export async function processRuStoreCallback(callback: RuStoreCallback) {
   const serverSandbox = resolveRuStoreSandboxMode();
   if (sandbox !== serverSandbox) {
     let allowSandboxCallbackOnProd = false;
-    if (sandbox === true && serverSandbox === false) {
-      if (process.env.RUSTORE_ALLOW_SANDBOX_TESTERS === '1') {
-        allowSandboxCallbackOnProd = true;
-      } else if (purchaseId) {
-        const pool = getPool();
-        allowSandboxCallbackOnProd = await pool
-          .query(
-            `SELECT 1 FROM store_purchases
-             WHERE provider = 'rustore' AND external_purchase_id = $1 AND COALESCE(is_sandbox, FALSE) = TRUE
-             LIMIT 1`,
-            [purchaseId],
-          )
-          .then((res) => Boolean(res.rows[0]))
-          .catch(() => false);
-      }
+    if (sandbox === true && serverSandbox === false && purchaseId && sandboxTesterIdAllowlist().size > 0) {
+      const pool = getPool();
+      allowSandboxCallbackOnProd = await pool
+        .query(
+          `SELECT user_id FROM store_purchases
+           WHERE provider = 'rustore' AND external_purchase_id = $1 AND is_sandbox = TRUE
+             AND external_product_id = $2 LIMIT 1`,
+          [purchaseId, productId],
+        )
+        .then((res) => Boolean(res.rows[0]?.user_id) && isAuthorizedRuStoreSandboxTester(String(res.rows[0].user_id)))
+        .catch(() => false);
     }
     if (!allowSandboxCallbackOnProd) {
       throw new RuStorePaymentError('RUSTORE_CALLBACK_ENVIRONMENT_MISMATCH');
@@ -1001,18 +1028,16 @@ export async function processRuStoreCallback(callback: RuStoreCallback) {
   }
   const pool = getPool();
   if (testEvent) {
-    await pool.query(
+    const receipt = await pool.query(
       `INSERT INTO payment_provider_events (
          provider, external_event_id, event_type, processing_status,
          processed_at, next_attempt_at, event_payload, sandbox
        )
        VALUES ('rustore', $1, $2, 'processed', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, $3::jsonb, $4)
-       ON CONFLICT (provider, external_event_id) DO UPDATE
-         SET processing_status = 'processed', processed_at = CURRENT_TIMESTAMP,
-             processing_started_at = NULL, last_error = NULL`,
+       ON CONFLICT (provider, external_event_id) DO NOTHING RETURNING id`,
       [eventId, notificationType, JSON.stringify({ notificationType, test: true }), sandbox],
     );
-    return { duplicate: false, test: true };
+    return { duplicate: !receipt.rowCount, test: true };
   }
   const inserted = await pool.query(
     `INSERT INTO payment_provider_events (
@@ -1125,14 +1150,39 @@ export async function processPendingRuStoreEvents(limit = 20): Promise<{
   let processed = 0;
   let retried = 0;
   let failed = 0;
+  const isUndefinedSandboxCol = (err: any) => err?.code === '42703' || /column "is_sandbox" does not exist/i.test(String(err?.message || ''));
   for (const event of claimed) {
     try {
-      const record = await pool.query(
-        `SELECT user_id, external_product_id, external_invoice_id
-         FROM store_purchases
-         WHERE provider = 'rustore' AND external_purchase_id = $1 LIMIT 1`,
-        [event.external_purchase_id],
-      );
+      const eventSandbox = event.sandbox === true;
+      const serverSandbox = resolveRuStoreSandboxMode();
+      if (eventSandbox !== serverSandbox) {
+        if (!(eventSandbox === true && serverSandbox === false)) {
+          throw new RuStorePaymentError('RUSTORE_CALLBACK_ENVIRONMENT_MISMATCH');
+        }
+        if (sandboxTesterIdAllowlist().size === 0) {
+          throw new RuStorePaymentError('RUSTORE_SANDBOX_NOT_ALLOWED');
+        }
+      }
+      let record: { rows: any[] };
+      try {
+        record = await pool.query(
+          `SELECT user_id, external_product_id, external_invoice_id, is_sandbox
+           FROM store_purchases
+           WHERE provider = 'rustore' AND external_purchase_id = $1 LIMIT 1`,
+          [event.external_purchase_id],
+        );
+      } catch (lookupError) {
+        if (!isUndefinedSandboxCol(lookupError)) throw lookupError;
+        if (eventSandbox) {
+          throw new RuStorePaymentError('RUSTORE_SANDBOX_SCHEMA_REQUIRED');
+        }
+        record = await pool.query(
+          `SELECT user_id, external_product_id, external_invoice_id, FALSE AS is_sandbox
+           FROM store_purchases
+           WHERE provider = 'rustore' AND external_purchase_id = $1 LIMIT 1`,
+          [event.external_purchase_id],
+        );
+      }
       if (!record.rows[0]) {
         const eventPayload = typeof event.event_payload === 'string'
           ? JSON.parse(event.event_payload)
@@ -1142,7 +1192,7 @@ export async function processPendingRuStoreEvents(limit = 20): Promise<{
         await validateRuStorePurchaseFromProviderIdentity({
           productId,
           purchaseId: String(event.external_purchase_id),
-          sandbox: event.sandbox === true,
+          sandbox: eventSandbox,
           providerEvent: {
             subscriptionEventType: eventPayload.subscriptionEventType,
             status: eventPayload.status,
@@ -1153,15 +1203,24 @@ export async function processPendingRuStoreEvents(limit = 20): Promise<{
         });
       } else {
         const row = record.rows[0];
+        if (row.is_sandbox !== eventSandbox) {
+          throw new RuStorePaymentError('RUSTORE_CALLBACK_ENVIRONMENT_MISMATCH');
+        }
+        if (eventSandbox && !serverSandbox && !isAuthorizedRuStoreSandboxTester(String(row.user_id))) {
+          throw new RuStorePaymentError('RUSTORE_SANDBOX_NOT_ALLOWED');
+        }
         const eventPayload = typeof event.event_payload === 'string'
           ? JSON.parse(event.event_payload)
           : (event.event_payload || {});
+        if (eventPayload.productId && eventPayload.productId !== row.external_product_id) {
+          throw new RuStorePaymentError('RUSTORE_PURCHASE_PRODUCT_MISMATCH');
+        }
         await validateRuStorePurchase({
           userId: String(row.user_id),
           productId: String(row.external_product_id),
           purchaseId: String(event.external_purchase_id),
           invoiceId: row.external_invoice_id || undefined,
-          sandbox: event.sandbox === true,
+          sandbox: eventSandbox,
           providerEvent: {
             subscriptionEventType: eventPayload.subscriptionEventType,
             status: eventPayload.status,

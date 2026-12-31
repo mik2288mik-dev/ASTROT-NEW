@@ -74,6 +74,7 @@ const TERMINAL_BACKEND_VALIDATION_REASONS = new Set([
   'RECOVERY_IDENTITY_REQUIRED',
   'RUSTORE_PURCHASE_ID_REQUIRED',
   'RUSTORE_PURCHASE_PRODUCT_MISMATCH',
+  'RUSTORE_PURCHASE_ID_MISMATCH',
   'RUSTORE_PURCHASE_USER_MISMATCH',
   'RUSTORE_PURCHASE_OWNED_BY_ANOTHER_USER',
   'RUSTORE_SANDBOX_NOT_ALLOWED',
@@ -84,7 +85,6 @@ const SDK_TERMINAL_PURCHASE_FAILURE_REASONS = new Set([
   'RUSTORE_PURCHASE_REJECTED',
   'RUSTORE_PURCHASE_TERMINATED',
   'RUSTORE_PURCHASE_CLOSED',
-  'RUSTORE_SANDBOX_NOT_ALLOWED',
 ]);
 
 type PendingRuStorePurchase = Required<Pick<RuStorePurchase, 'productId' | 'purchaseId'>>
@@ -774,11 +774,17 @@ async function performRuStoreRestore(userId: string): Promise<PaymentResult[]> {
       (purchase) => purchase.productType === 'SUBSCRIPTION' && configuredProductIds.has(purchase.productId),
     );
     durablePendingPurchases.forEach((pendingPurchase) => {
-      const alreadyReturnedByRuStore = subscriptions.some((purchase) => (
+      const fromStore = subscriptions.find((purchase) => (
         purchase.productId === pendingPurchase.productId
         && purchase.purchaseId === pendingPurchase.purchaseId
       ));
-      if (!alreadyReturnedByRuStore) subscriptions.push(pendingPurchase);
+      if (!fromStore) subscriptions.push(pendingPurchase);
+      else if (typeof fromStore.sandbox === 'boolean' && fromStore.sandbox !== pendingPurchase.sandbox) {
+        // Persist the SDK environment even when the first server retry is offline.
+        writePendingPurchase(userId, { ...pendingPurchase, ...fromStore });
+      } else if (fromStore.sandbox == null && pendingPurchase.sandbox === true) {
+        fromStore.sandbox = true;
+      }
     });
     const durablePendingIds = new Set(durablePendingPurchases.map(
       (purchase) => `${purchase.productId}:${purchase.purchaseId}`,

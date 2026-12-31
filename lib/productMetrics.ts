@@ -13,8 +13,7 @@ import { getPremiumPlan } from './premiumPricing';
  * - firstLaunches: legacy API field, counts new accounts (including guests), not first launches or installs;
  * - registration: the first sign-in with VK ID, Яндекс, email, Google or Telegram;
  * - active («заходили»): any trace of a person in the app in the period;
- * - payment: a confirmed paid RuStore period (the first one or a renewal),
- *   valued at the plan's list price; test (sandbox) payments are excluded;
+ * - payments include verified, non-test purchases. Only reported amounts enter revenue.
  * - activation: a first launch that got a natal chart or a first result within 24 hours.
  */
 
@@ -139,7 +138,7 @@ function buildPaymentsSql(excludeInternal = false): string {
   SELECT o.user_id,
          o.payload_json->>'productId' AS product,
          CASE
-           WHEN COALESCE(o.payload_json->>'amountRub', '') ~ '^[0-9]+(\.[0-9]+)?$'
+           WHEN COALESCE(o.payload_json->>'amountRub', '') ~ '^[0-9]+([.][0-9]+)?$'
              THEN (o.payload_json->>'amountRub')::numeric
            WHEN COALESCE(o.payload_json->>'amountMinor', '') ~ '^[0-9]+$'
              AND UPPER(COALESCE(o.payload_json->>'currency', 'RUB')) = 'RUB'
@@ -147,8 +146,10 @@ function buildPaymentsSql(excludeInternal = false): string {
            ELSE NULL
          END AS amount_rub,
          o.occurred_at,
-         EXISTS (SELECT 1 FROM nebo_ops_outbox p WHERE p.user_id = o.user_id AND p.event_type = 'payment_confirmed'
-                   AND COALESCE(p.payload_json->>'provider', 'rustore') <> 'telegram_stars'
+         COALESCE(o.payload_json->>'paymentType', 'subscription') <> 'one_time'
+           AND EXISTS (SELECT 1 FROM nebo_ops_outbox p WHERE p.user_id = o.user_id AND p.event_type = 'payment_confirmed'
+                   AND COALESCE(p.payload_json->>'provider', 'rustore') = COALESCE(o.payload_json->>'provider', 'rustore')
+                   AND COALESCE(p.payload_json->>'paymentType', 'subscription') <> 'one_time'
                    AND COALESCE(p.payload_json->>'productId', '') <> ''
                    AND p.occurred_at < o.occurred_at AND COALESCE(p.payload_json->>'sandbox', 'false') <> 'true') AS renewal
   FROM nebo_ops_outbox o
@@ -354,6 +355,7 @@ export async function collectMetrics(
          (SELECT COUNT(DISTINCT u.id) FROM users u
             LEFT JOIN premium_entitlements pe ON pe.user_id = u.id AND pe.status = 'active'
               AND pe.ends_at > (NOW() AT TIME ZONE 'UTC')
+              AND COALESCE(pe.metadata->>'sandbox', 'false') <> 'true'
            WHERE (u.premium_until > NOW() OR pe.user_id IS NOT NULL)${userFilter})::int AS premium_active`,
       [...params, PAYWALL_EVENTS, CHECKOUT_EVENTS, FIRST_VALUE_EVENTS],
     ),

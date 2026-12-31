@@ -250,6 +250,7 @@ describePostgres('PostgreSQL account, session, deletion, and RuStore integration
             timestamp: new Date().toISOString(),
             body: {
               expiryTimeMillis: expiry,
+              purchaseType: 0,
               paymentState: 1,
               autoRenewing: true,
               externalAccountId: userId,

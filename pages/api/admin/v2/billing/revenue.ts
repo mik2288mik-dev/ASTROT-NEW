@@ -21,17 +21,6 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
           COALESCE(SUM(stars_amount) FILTER (WHERE status = 'refunded'), 0)::bigint AS refunded_stars
         FROM star_payments`).catch(() => ({ rows: [{}] })),
       pool.query(`SELECT
-          COUNT(*) FILTER (WHERE status IN ('paid', 'grace', 'cancelled_active') AND COALESCE(is_sandbox, FALSE) = FALSE)::int AS total_purchases,
-          COUNT(*) FILTER (WHERE status IN ('paid', 'grace', 'cancelled_active') AND COALESCE(is_sandbox, FALSE) = FALSE
-            AND COALESCE(purchased_at, created_at) >= NOW() - INTERVAL '30 days')::int AS purchases_30d,
-          COUNT(*) FILTER (WHERE provider = 'rustore' AND status IN ('paid', 'grace', 'cancelled_active') AND COALESCE(is_sandbox, FALSE) = FALSE)::int AS rustore_subs,
-          COUNT(*) FILTER (WHERE provider = 'rustore' AND status IN ('paid', 'grace', 'cancelled_active') AND COALESCE(is_sandbox, FALSE) = FALSE
-            AND COALESCE(purchased_at, created_at) >= NOW() - INTERVAL '30 days')::int AS rustore_subs_30d,
-          COUNT(*) FILTER (WHERE provider = 'google_play' AND status IN ('paid', 'grace', 'cancelled_active') AND COALESCE(is_sandbox, FALSE) = FALSE)::int AS google_play_subs,
-          COUNT(*) FILTER (WHERE provider = 'google_play' AND status IN ('paid', 'grace', 'cancelled_active') AND COALESCE(is_sandbox, FALSE) = FALSE
-            AND COALESCE(purchased_at, created_at) >= NOW() - INTERVAL '30 days')::int AS google_play_subs_30d
-        FROM store_purchases`).catch(() =>
-        pool.query(`SELECT
           COUNT(*) FILTER (WHERE status IN ('paid', 'grace', 'cancelled_active'))::int AS total_purchases,
           COUNT(*) FILTER (WHERE status IN ('paid', 'grace', 'cancelled_active')
             AND COALESCE(purchased_at, created_at) >= NOW() - INTERVAL '30 days')::int AS purchases_30d,
@@ -41,7 +30,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
           COUNT(*) FILTER (WHERE provider = 'google_play' AND status IN ('paid', 'grace', 'cancelled_active'))::int AS google_play_subs,
           COUNT(*) FILTER (WHERE provider = 'google_play' AND status IN ('paid', 'grace', 'cancelled_active')
             AND COALESCE(purchased_at, created_at) >= NOW() - INTERVAL '30 days')::int AS google_play_subs_30d
-        FROM store_purchases`).catch(() => ({ rows: [{}] }))),
+        FROM store_purchases sp
+        WHERE COALESCE(to_jsonb(sp)->>'is_sandbox', 'false') = 'false'`),
       pool.query(`SELECT
           COUNT(*) FILTER (WHERE COALESCE(sandbox, FALSE) = FALSE)::int AS total_one_time,
           COUNT(*) FILTER (WHERE COALESCE(sandbox, FALSE) = FALSE AND created_at >= NOW() - INTERVAL '30 days')::int AS one_time_30d,
@@ -64,6 +54,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
           FROM users u
           LEFT JOIN premium_entitlements pe ON pe.user_id = u.id
             AND pe.status = 'active' AND pe.ends_at > (NOW() AT TIME ZONE 'UTC')
+            AND COALESCE(pe.metadata->>'sandbox', 'false') <> 'true'
           GROUP BY u.id
         ) premium_users
         `),

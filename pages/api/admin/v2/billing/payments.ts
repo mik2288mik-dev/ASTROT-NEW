@@ -14,19 +14,12 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     const offset = (page - 1) * pageSize;
 
     const pool = getPool();
-    const [hasOneTimeTable, hasStoreSandboxColumn] = await Promise.all([
-      pool
-        .query(`SELECT to_regclass('one_time_purchases') IS NOT NULL AS ready`)
-        .then((result) => result.rows[0]?.ready === true)
-        .catch(() => false),
-      pool
-        .query(`SELECT 1 FROM information_schema.columns WHERE table_name = 'store_purchases' AND column_name = 'is_sandbox' LIMIT 1`)
-        .then((result) => Boolean(result.rows[0]))
-        .catch(() => false),
-    ]);
-    const storeStatusSql = hasStoreSandboxColumn
-      ? `CASE WHEN COALESCE(p.is_sandbox, FALSE) THEN 'sandbox' ELSE p.status END`
-      : `p.status`;
+    const hasOneTimeTable = await pool
+      .query(`SELECT to_regclass('one_time_purchases') IS NOT NULL AS ready`)
+      .then((result) => result.rows[0]?.ready === true);
+    // A row from the pre-067 schema has no is_sandbox key. Never retry
+    // unfiltered on an unrelated database error.
+    const storeStatusSql = `CASE WHEN to_jsonb(p)->>'is_sandbox' = 'true' THEN 'sandbox' ELSE p.status END`;
     const countSql = hasOneTimeTable
       ? `SELECT (
           (SELECT COUNT(*) FROM star_payments) +
@@ -42,7 +35,9 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
              UNION ALL
              SELECT ('onetime:' || COALESCE(p.provider, 'rustore') || ':' || p.id::text) AS id,
                     NULL::integer AS refundable_id,
-                    CASE WHEN p.user_id ~ '^[0-9]+$' THEN p.user_id::bigint ELSE NULL END AS user_id,
+                    CASE WHEN p.user_id ~ '^-?[0-9]+$' AND length(p.user_id) <= 20
+                         THEN CASE WHEN p.user_id::numeric BETWEEN -9223372036854775808 AND 9223372036854775807
+                              THEN p.user_id::bigint END END AS user_id,
                     COALESCE(p.provider, 'rustore') AS provider,
                     CASE WHEN COALESCE(p.sandbox, FALSE) THEN 'sandbox' ELSE 'paid' END AS status,
                     CASE WHEN p.amount_kopecks IS NOT NULL THEN (p.amount_kopecks::numeric / 100.0) ELSE NULL END AS amount,

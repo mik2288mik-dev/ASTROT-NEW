@@ -15,7 +15,7 @@ describe('paid Premium activation convergence', () => {
   });
 
   it('repairs users and canonical entitlement on a duplicate webhook retry', async () => {
-    const entitlementEndsAt = '2026-09-13T00:00:00.000Z';
+    const entitlementEndsAt = new Date(Date.now() + 30 * 86_400_000).toISOString();
     mockQuery.mockImplementation(async (sql: string) => {
       if (sql.includes('SELECT premium_until FROM users')) {
         return { rowCount: 1, rows: [{ premium_until: null }] };
@@ -30,7 +30,7 @@ describe('paid Premium activation convergence', () => {
             user_id: '42',
             status: 'confirmed',
             refunded_at: null,
-            created_at: '2026-08-13T00:00:00.000Z',
+            created_at: new Date().toISOString(),
             payload_json: { entitlementEndsAt },
           }],
         };

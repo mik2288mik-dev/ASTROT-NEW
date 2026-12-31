@@ -1291,6 +1291,25 @@ test('Canvas renders again without sending the same screen, publishes a changed 
 });
 
 describe('Canvas settings, welcome and guest checkout screens', () => {
+  test('the RuStore 1 RUB poster selects the month plan and only starts checkout on the CTA', () => {
+    const Component = loadCanvasComponent();
+    const buy = jest.fn();
+    const app = new Component({ account: 'free', guestCheckout: false, buy });
+    app.setState({ screen: 'today', popup: 'premiumOffer', plan: 'year' });
+    const offer = app.renderVals().premiumOffer;
+    expect(offer.on).toBe(true);
+    offer.go();
+    expect(buy).not.toHaveBeenCalled();
+    const plus = app.renderVals();
+    expect(plus.show.plus).toBe(true);
+    expect(plus.plusCtaLabel).toBe('Попробовать за 1 ₽');
+    plus.buyPlus();
+    expect(buy).toHaveBeenCalledTimes(1);
+    expect(buy).toHaveBeenCalledWith('plus', 'NEBO Premium · 1 месяц', app,
+      expect.objectContaining({ screen: 'plus', plan: 'month' }));
+    expect(app.state.payPrice).toBe('1 ₽');
+  });
+
   test('settings title is not Profile, and welcome shows only current destinations', () => {
     const Component = loadCanvasComponent();
     const app = new Component({ start: 'profile' });

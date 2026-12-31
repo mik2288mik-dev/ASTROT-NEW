@@ -78,13 +78,14 @@ describe('payment profile reconciliation', () => {
   });
 
   it('reduces a refreshed server profile to payment-owned fields', () => {
+    const premiumUntil = new Date(Date.now() + 86_400_000).toISOString();
     expect(paymentProfilePatchFromProfile({
       ...baseProfile,
       isPremium: true,
-      premiumUntil: '2026-10-01T00:00:00.000Z',
+      premiumUntil,
     })).toEqual({
       isPremium: true,
-      premiumUntil: '2026-10-01T00:00:00.000Z',
+      premiumUntil,
       premiumEntitlement: null,
     });
   });

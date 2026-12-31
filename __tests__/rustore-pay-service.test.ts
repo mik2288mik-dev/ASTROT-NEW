@@ -1464,14 +1464,18 @@ describe('RuStore Pay client service', () => {
       purchase: jest.fn(),
     };
     const { apiFetch, service } = loadService(nativeBridge);
-    apiFetch.mockResolvedValueOnce(response({ purchaseActive: true, entitlement }));
+    apiFetch.mockResolvedValueOnce(response({ error: 'RUSTORE_SANDBOX_SCHEMA_REQUIRED' }, false, 503))
+      .mockResolvedValueOnce(response({ purchaseActive: true, entitlement }));
 
     try {
+      await expect(service.restoreRuStorePurchases('42')).resolves.toMatchObject([{ status: 'pending' }]);
+      expect(JSON.parse(stored.get(pendingKey)!)).toMatchObject({ sandbox: true });
+      nativeBridge.getPurchases.mockResolvedValueOnce({ purchases: [] });
       await expect(service.restoreRuStorePurchases('42')).resolves.toEqual([
         { status: 'completed', entitlement },
       ]);
       expect(nativeBridge.purchase).not.toHaveBeenCalled();
-      const validateBody = JSON.parse(String(apiFetch.mock.calls[0][1]?.body || '{}'));
+      const validateBody = JSON.parse(String(apiFetch.mock.calls[1][1]?.body || '{}'));
       expect(validateBody).toMatchObject({
         provider: 'rustore',
         productId: 'premium.month',

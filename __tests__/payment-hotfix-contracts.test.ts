@@ -3,9 +3,9 @@ import path from 'node:path';
 import { sanitizeTraceEvent } from '../lib/appTelemetry';
 import { purchaseReturnState } from '../lib/canvasApp/accessJourney';
 import { canvasCheckoutEvent, canvasTraceView } from '../lib/canvasApp/telemetry';
-import { renderNeboOpsMessage } from '../lib/neboOps';
+import { enqueueNeboOpsEvent, renderNeboOpsMessage, shouldDeliverNeboOpsEvent } from '../lib/neboOps';
 import { collectDailySeriesForPeriod, collectMetrics, planLabel, planPriceRub } from '../lib/productMetrics';
-import { resolveRuStoreRequestSandboxMode, RuStorePaymentError } from '../lib/rustorePayments';
+import { assertRuStoreSubscriptionEnvironment, resolveRuStoreRequestSandboxMode, RuStorePaymentError } from '../lib/rustorePayments';
 import { rustoreValidationErrorStatus } from '../pages/api/payments/rustore/validate';
 
 const ROOT = path.resolve(__dirname, '..');
@@ -124,6 +124,62 @@ describe('payment hotfix regressions and contracts', () => {
     }
   });
 
+  it.each(['RUSTORE_PURCHASE_USER_MISMATCH', 'RUSTORE_PURCHASE_OWNED_BY_ANOTHER_USER'])(
+    'does not block an account with another owner’s unacknowledged invoice (%s)', async (reason) => {
+      const stored = new Map<string, string>();
+      Object.defineProperty(global, 'window', { configurable: true, value: { localStorage: {
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => stored.set(key, value),
+      } } });
+      const native = {
+        getPurchases: jest.fn().mockResolvedValue({ purchases: [{
+          productType: 'CONSUMABLE_PRODUCT', productId: 'spread_one', invoiceId: '716', purchaseId: 'other',
+        }] }),
+        acknowledgePurchase: jest.fn(),
+      };
+      const { apiFetch, service } = loadOneTimeService(native);
+      apiFetch.mockResolvedValueOnce(jsonResponse({ error: reason }, false, 409));
+      try {
+        await expect(service.resumePendingPurchases('42')).resolves.toEqual([{ status: 'failed', reason }]);
+        expect(native.acknowledgePurchase).not.toHaveBeenCalled();
+        expect(JSON.parse(stored.get('nebo.onetime.pending.v1:42') || '[]')).toEqual([]);
+      } finally { Reflect.deleteProperty(global, 'window'); }
+    },
+  );
+
+  it.each([true, false])('reconciles an unconfirmed invoice on a second tap with storage available=%s', async (available) => {
+    const stored = new Map<string, string>();
+    Object.defineProperty(global, 'window', { configurable: true, value: { localStorage: {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        if (!available) throw new Error('Storage quota exceeded');
+        stored.set(key, value);
+      },
+    } } });
+    const native = {
+      getAvailability: jest.fn().mockResolvedValue({ available: true }),
+      purchaseProduct: jest.fn().mockResolvedValue({ productId: 'spread_one', invoiceId: '715', purchaseId: 'p', sandbox: true }),
+      acknowledgePurchase: jest.fn().mockResolvedValue({ state: 'ACKNOWLEDGED' }),
+    };
+    const { apiFetch, service } = loadOneTimeService(native);
+    const auth = jsonResponse({ identities: [{ provider: 'vk' }] });
+    apiFetch.mockResolvedValueOnce(auth)
+      .mockResolvedValueOnce(jsonResponse({ error: 'RUSTORE_INVOICE_NOT_PAID' }, false, 409))
+      .mockResolvedValueOnce(auth)
+      .mockResolvedValueOnce(jsonResponse({ snapshot: { spreadCredits: 1 }, alreadyApplied: true }));
+    try {
+      const buy = () => service.buyOneTimeProduct('-9001', 'spread_one');
+      const [a, b] = await Promise.all([buy(), buy()]);
+      expect(a).toEqual(b);
+      expect(a.status).toBe('pending');
+      expect(native.acknowledgePurchase).not.toHaveBeenCalled();
+      expect((await buy()).status).toBe('completed');
+      expect(native.purchaseProduct).toHaveBeenCalledTimes(1);
+      expect(native.acknowledgePurchase).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(apiFetch.mock.calls[3][1].body)).toEqual({ productId: 'spread_one', invoiceId: '715', sandbox: true });
+    } finally { Reflect.deleteProperty(global, 'window'); }
+  });
+
   it('preserves rich bounded checkout telemetry metadata across channels without leaking PII', () => {
     const payload = canvasCheckoutEvent('failed', {
       channel: 'rustore',
@@ -173,44 +229,85 @@ describe('payment hotfix regressions and contracts', () => {
     expect(canvasApp).not.toContain("if (String(product).startsWith('tips_'))");
   });
 
-  it('includes one_time_purchases in admin billing revenue and payments endpoints with channel isolation', () => {
+  it('includes one_time_purchases in admin billing revenue and payments endpoints with channel, sandbox, and negative-bigint isolation', () => {
     const revenue = read('pages/api/admin/v2/billing/revenue.ts');
     const payments = read('pages/api/admin/v2/billing/payments.ts');
+    const analyticsStudio = read('lib/admin/analyticsStudio.ts');
+    const ownerAlerts = read('lib/ownerCriticalAlerts.ts');
     expect(revenue).toContain('FROM one_time_purchases');
     expect(revenue).toContain('oneTimeRevenueRub');
     expect(revenue).toContain('oneTimeUnpriced');
     expect(revenue).toContain('byChannel');
+    expect(revenue).toContain("COALESCE(pe.metadata->>'sandbox', 'false') <> 'true'");
     expect(payments).toContain('FROM one_time_purchases');
     expect(payments).toContain("to_regclass('one_time_purchases')");
     expect(payments).toContain('is_sandbox');
+    expect(payments).toContain("p.user_id ~ '^-?[0-9]+$'");
+    expect(analyticsStudio).toContain("COALESCE(to_jsonb(sp)->>'is_sandbox', 'false') = 'false'");
+    expect(ownerAlerts).toContain("COALESCE(payload_json->>'sandbox', 'false') <> 'true'");
   });
 
-  it('isolates sandbox validation on production strictly to authorized testers/admins and never downgrades real purchases', async () => {
+  it('isolates sandbox validation on production strictly to exact allowlisted tester IDs (including negative bigint), ignores RUSTORE_ALLOW_SANDBOX_TESTERS=1, and blocks sandbox ops delivery', async () => {
     const prevMode = process.env.RUSTORE_PAY_MODE;
     const prevAllow = process.env.RUSTORE_ALLOW_SANDBOX_TESTERS;
     const prevIds = process.env.RUSTORE_SANDBOX_TESTER_USER_IDS;
+    const prevOpsEnabled = process.env.NEBO_OPS_TELEGRAM_ENABLED;
     process.env.RUSTORE_PAY_MODE = 'production';
-    delete process.env.RUSTORE_ALLOW_SANDBOX_TESTERS;
-    process.env.RUSTORE_SANDBOX_TESTER_USER_IDS = '777';
-
-    const nonAdminPool = { query: jest.fn().mockResolvedValue({ rows: [{ allowed: false }] }) } as any;
-    const adminPool = { query: jest.fn().mockResolvedValue({ rows: [{ allowed: true }] }) } as any;
+    process.env.RUSTORE_ALLOW_SANDBOX_TESTERS = '1';
+    process.env.RUSTORE_SANDBOX_TESTER_USER_IDS = '777, -9001, *, all';
+    process.env.NEBO_OPS_TELEGRAM_ENABLED = '1';
 
     try {
       // Real purchase strictly stays on production endpoint (never falls back to sandbox).
-      await expect(resolveRuStoreRequestSandboxMode(false, '999', nonAdminPool)).resolves.toBe(false);
-      // Ordinary user attempting sandbox=true on production is rejected with terminal 403.
-      await expect(resolveRuStoreRequestSandboxMode(true, '999', nonAdminPool)).rejects.toMatchObject({
+      await expect(resolveRuStoreRequestSandboxMode(false, '999')).resolves.toBe(false);
+      // Global RUSTORE_ALLOW_SANDBOX_TESTERS=1 has ZERO effect on production; non-listed users/admins are rejected with 403.
+      await expect(resolveRuStoreRequestSandboxMode(true, '999')).rejects.toMatchObject({
+        code: 'RUSTORE_SANDBOX_NOT_ALLOWED',
+      });
+      await expect(resolveRuStoreRequestSandboxMode(true, '42')).rejects.toMatchObject({
+        code: 'RUSTORE_SANDBOX_NOT_ALLOWED',
+      });
+      // Wildcards in RUSTORE_SANDBOX_TESTER_USER_IDS are ignored; sign must match exact ID (-9001 != 9001).
+      await expect(resolveRuStoreRequestSandboxMode(true, '*')).rejects.toMatchObject({
+        code: 'RUSTORE_SANDBOX_NOT_ALLOWED',
+      });
+      await expect(resolveRuStoreRequestSandboxMode(true, '9001')).rejects.toMatchObject({
         code: 'RUSTORE_SANDBOX_NOT_ALLOWED',
       });
       expect(rustoreValidationErrorStatus(new RuStorePaymentError('RUSTORE_SANDBOX_NOT_ALLOWED'))).toBe(403);
-      // Admin user or allowlisted tester can validate sandbox purchase on /public/sandbox/v4 without changing global prod mode.
-      await expect(resolveRuStoreRequestSandboxMode(true, '42', adminPool)).resolves.toBe(true);
-      await expect(resolveRuStoreRequestSandboxMode(true, '777', nonAdminPool)).resolves.toBe(true);
+      expect(rustoreValidationErrorStatus(new RuStorePaymentError('RUSTORE_SANDBOX_SCHEMA_REQUIRED'))).toBe(503);
+      // Exact positive and negative bigint tester IDs are allowed on production without changing global RUSTORE_PAY_MODE.
+      await expect(resolveRuStoreRequestSandboxMode(true, '777')).resolves.toBe(true);
+      await expect(resolveRuStoreRequestSandboxMode(true, '-9001')).resolves.toBe(true);
+
+      process.env.RUSTORE_SANDBOX_TESTER_USER_IDS = '9223372036854775807,-9223372036854775808,9223372036854775808,-9223372036854775809,007,0';
+      for (const id of ['9223372036854775807', '-9223372036854775808']) {
+        await expect(resolveRuStoreRequestSandboxMode(true, id)).resolves.toBe(true);
+        await expect(resolveRuStoreRequestSandboxMode(false, id)).resolves.toBe(false);
+      }
+      for (const id of ['9223372036854775808', '-9223372036854775809', '007', '0', '-0', '7']) {
+        await expect(resolveRuStoreRequestSandboxMode(true, id)).rejects.toMatchObject({ code: 'RUSTORE_SANDBOX_NOT_ALLOWED' });
+      }
+      for (const marker of [false, null, [], ' ', undefined, 1]) {
+        expect(() => assertRuStoreSubscriptionEnvironment({ purchaseType: marker }, true)).toThrow('RUSTORE_SANDBOX_NOT_ALLOWED');
+      }
+      expect(() => assertRuStoreSubscriptionEnvironment({}, false)).not.toThrow();
+      // Defense-in-depth: sandbox events never enter nebo_ops_outbox or pass Telegram delivery filter.
+      expect(shouldDeliverNeboOpsEvent('payment_confirmed', { sandbox: true })).toBe(false);
+      expect(shouldDeliverNeboOpsEvent('payment_confirmed', { sandbox: false })).toBe(true);
+      const fakeDb = { query: jest.fn() };
+      await enqueueNeboOpsEvent(fakeDb, {
+        eventKey: 'rustore:test:payment_confirmed',
+        eventType: 'payment_confirmed',
+        userId: '-9001',
+        payload: { provider: 'rustore', productId: 'premium_month', sandbox: true },
+      });
+      expect(fakeDb.query).not.toHaveBeenCalled();
     } finally {
       if (prevMode === undefined) delete process.env.RUSTORE_PAY_MODE; else process.env.RUSTORE_PAY_MODE = prevMode;
       if (prevAllow === undefined) delete process.env.RUSTORE_ALLOW_SANDBOX_TESTERS; else process.env.RUSTORE_ALLOW_SANDBOX_TESTERS = prevAllow;
       if (prevIds === undefined) delete process.env.RUSTORE_SANDBOX_TESTER_USER_IDS; else process.env.RUSTORE_SANDBOX_TESTER_USER_IDS = prevIds;
+      if (prevOpsEnabled === undefined) delete process.env.NEBO_OPS_TELEGRAM_ENABLED; else process.env.NEBO_OPS_TELEGRAM_ENABLED = prevOpsEnabled;
     }
   });
 

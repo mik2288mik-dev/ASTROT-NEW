@@ -111,10 +111,12 @@ type PendingPurchase = { productId: OneTimeProductId; orderId: string; invoiceId
 
 const pendingKey = (userId: string) => `nebo.onetime.pending.v1:${userId}`;
 const PENDING_TTL_MS = 3 * 24 * 60 * 60_000;
+// Keep retries on the same invoice even when the WebView denies writes or runs out of space.
+const unsavedPending = new Map<string, PendingPurchase[]>();
 
 function readPending(userId: string): PendingPurchase[] {
   try {
-    const parsed = JSON.parse(window.localStorage.getItem(pendingKey(userId)) || '[]');
+    const parsed = unsavedPending.get(userId) ?? JSON.parse(window.localStorage.getItem(pendingKey(userId)) || '[]');
     return Array.isArray(parsed) ? parsed.filter((item) => item && item.orderId && Date.now() - Number(item.startedAt) < PENDING_TTL_MS) : [];
   } catch {
     return [];
@@ -122,7 +124,12 @@ function readPending(userId: string): PendingPurchase[] {
 }
 
 function writePending(userId: string, items: PendingPurchase[]) {
-  try { window.localStorage.setItem(pendingKey(userId), JSON.stringify(items)); } catch { /* storage may be unavailable */ }
+  try {
+    window.localStorage.setItem(pendingKey(userId), JSON.stringify(items));
+    unsavedPending.delete(userId);
+  } catch {
+    unsavedPending.set(userId, items);
+  }
 }
 
 function upsertPending(userId: string, item: PendingPurchase) {
@@ -136,7 +143,8 @@ function dropPending(userId: string, orderId: string) {
 const TERMINAL_ERRORS = new Set([
   'RUSTORE_PRODUCT_NOT_ALLOWED', 'RUSTORE_INVOICE_ID_REQUIRED', 'RUSTORE_PURCHASE_PRODUCT_MISMATCH',
   'RUSTORE_PURCHASE_USER_MISMATCH', 'RUSTORE_PURCHASE_OWNED_BY_ANOTHER_USER', 'RECOVERY_IDENTITY_REQUIRED',
-  'RUSTORE_SANDBOX_NOT_ALLOWED',
+  'RUSTORE_SANDBOX_NOT_ALLOWED', 'RUSTORE_INVOICE_CLOSED', 'RUSTORE_INVOICE_ID_MISMATCH',
+  'RUSTORE_PURCHASE_ID_MISMATCH', 'RUSTORE_PURCHASE_APP_MISMATCH',
 ]);
 
 const PRE_SHEET_NATIVE_ERRORS = new Set([
@@ -178,10 +186,17 @@ async function validate(userId: string, item: PendingPurchase): Promise<OneTimeP
     if (!response.ok) {
       const reason = String(body?.error || 'PRODUCT_VALIDATION_FAILED');
       if (TERMINAL_ERRORS.has(reason)) {
-        dropPending(userId, item.orderId);
+        // The SDK may return another NEBO account's order. Leave it unacknowledged for its owner.
+        if (reason === 'RUSTORE_INVOICE_CLOSED' || reason === 'RUSTORE_INVOICE_ID_REQUIRED'
+          || reason === 'RUSTORE_PURCHASE_USER_MISMATCH' || reason === 'RUSTORE_PURCHASE_OWNED_BY_ANOTHER_USER') {
+          dropPending(userId, item.orderId);
+        }
         return { status: 'failed', reason };
       }
       return { status: 'pending', reason };
+    }
+    if (!body?.snapshot || typeof body.snapshot !== 'object' || Array.isArray(body.snapshot)) {
+      return { status: 'pending', reason: 'PRODUCT_VALIDATION_FAILED' };
     }
     dropPending(userId, item.orderId);
     setSnapshot({ ...EMPTY_PURCHASES, ...body.snapshot }, userId);
@@ -222,7 +237,7 @@ export async function resumePendingPurchases(userId: string): Promise<OneTimePur
   const results: OneTimePurchaseResult[] = [];
   for (const item of pending) {
     let current = item;
-    const found = known.find((purchase) => (
+    const found = known.find((purchase) => purchase.productId === item.productId && (
       (purchase.orderId && purchase.orderId === item.orderId)
       || (item.invoiceId && purchase.invoiceId && String(purchase.invoiceId) === item.invoiceId)
     ));
@@ -264,8 +279,20 @@ export async function resumePendingPurchases(userId: string): Promise<OneTimePur
   return results;
 }
 
-/** Buys a one-time product through the active store rail and delivers it after server verification. */
-export async function buyOneTimeProduct(userId: string, productId: OneTimeProductId): Promise<OneTimePurchaseResult> {
+const activeRuStoreOrders = new Map<string, Promise<OneTimePurchaseResult>>();
+
+/** Double taps join the original checkout. A retry reconciles the invoice first. */
+export function buyOneTimeProduct(userId: string, productId: OneTimeProductId): Promise<OneTimePurchaseResult> {
+  if (resolveDistributionChannel() !== 'rustore') return performOneTimePurchase(userId, productId);
+  const key = `${userId}:${productId}`;
+  const current = activeRuStoreOrders.get(key);
+  if (current) return current;
+  const order = performOneTimePurchase(userId, productId).finally(() => activeRuStoreOrders.delete(key));
+  activeRuStoreOrders.set(key, order);
+  return order;
+}
+
+async function performOneTimePurchase(userId: string, productId: OneTimeProductId): Promise<OneTimePurchaseResult> {
   if (!userId) return { status: 'unavailable', reason: 'ACCOUNT_REQUIRED' };
   if (resolveDistributionChannel() === 'google_play') {
     const region = await getInstalledPlayRegionMode().catch(() => 'ru' as const);
@@ -289,6 +316,20 @@ export async function buyOneTimeProduct(userId: string, productId: OneTimeProduc
   const recoveryIdentity = await hasOneTimeRecoveryIdentity();
   if (recoveryIdentity === false) return { status: 'unavailable', reason: 'RECOVERY_IDENTITY_REQUIRED' };
   if (recoveryIdentity === null) return { status: 'unavailable', reason: 'RECOVERY_IDENTITY_CHECK_FAILED' };
+  const pending = readPending(userId).find((item) => item.productId === productId);
+  if (pending) {
+    if (pending.invoiceId) return validate(userId, pending);
+    const recovered = await native.getPurchases().catch(() => null);
+    const item = recovered?.purchases?.find((purchase) => purchase.orderId === pending.orderId && purchase.productId === productId);
+    if (item && ['CANCELLED', 'EXPIRED', 'REJECTED', 'REVERSED', 'REFUNDED'].includes(String(item.status).toUpperCase())) {
+      dropPending(userId, pending.orderId);
+      return { status: 'cancelled' };
+    }
+    if (!item?.invoiceId) return { status: 'pending', reason: 'RUSTORE_INVOICE_PENDING' };
+    const tracked = { ...pending, invoiceId: String(item.invoiceId), purchaseId: item.purchaseId, sandbox: item.sandbox };
+    upsertPending(userId, tracked);
+    return validate(userId, tracked);
+  }
   const availability = await native.getAvailability().catch(() => ({ available: false, reason: 'RUSTORE_NOT_AVAILABLE' }));
   if (!availability.available) return { status: 'unavailable', reason: availability.reason || 'RUSTORE_NOT_AVAILABLE' };
 

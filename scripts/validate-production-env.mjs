@@ -295,6 +295,13 @@ if (enabled('NEXT_PUBLIC_RUSTORE_PAYMENTS_ENABLED')) {
   if (raw('RUSTORE_PAY_MODE').toLowerCase() !== 'production') {
     errors.push('RUSTORE_PAY_MODE must be production when RuStore payments are enabled');
   }
+  if (raw('RUSTORE_ALLOW_SANDBOX_TESTERS')) {
+    errors.push('RUSTORE_ALLOW_SANDBOX_TESTERS is forbidden on production; use explicit RUSTORE_SANDBOX_TESTER_USER_IDS instead');
+  }
+  const sandboxTesterIds = csv('RUSTORE_SANDBOX_TESTER_USER_IDS');
+  if (sandboxTesterIds.some((id) => !/^-?[1-9]\d{0,18}$/.test(id) || BigInt.asIntN(64, BigInt(id)).toString() !== id)) {
+    errors.push('RUSTORE_SANDBOX_TESTER_USER_IDS must contain only exact integer NEBO user IDs (positive or negative bigint)');
+  }
   const callbackKey = configured('RUSTORE_NOTIFICATION_AES_KEY');
   if (callbackKey && !isBase64Aes256Key(callbackKey)) {
     errors.push('RUSTORE_NOTIFICATION_AES_KEY must be a base64-encoded 32-byte AES-256 key');

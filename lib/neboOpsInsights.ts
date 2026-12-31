@@ -62,16 +62,20 @@ export async function buildLatestVisitors(limit = 10): Promise<string> {
 }
 
 export async function buildPremiumList(): Promise<string> {
-  const result = await getPool().query(
+  const pool = getPool();
+  const result = await pool.query(
     `SELECT u.id, u.name,
             GREATEST(u.premium_until, MAX(pe.ends_at) AT TIME ZONE 'UTC') AS until,
             (SELECT sp.external_product_id FROM store_purchases sp WHERE sp.user_id = u.id
+              AND COALESCE(to_jsonb(sp)->>'is_sandbox', 'false') = 'false'
               ORDER BY COALESCE(sp.purchased_at, sp.created_at) DESC LIMIT 1) AS product,
             (SELECT COUNT(*) FROM store_purchases sp WHERE sp.user_id = u.id
+              AND COALESCE(to_jsonb(sp)->>'is_sandbox', 'false') = 'false'
               AND sp.status NOT IN ('store_trial', 'refunded'))::int AS paid
      FROM users u
      LEFT JOIN premium_entitlements pe ON pe.user_id = u.id AND pe.status = 'active'
        AND pe.ends_at > (NOW() AT TIME ZONE 'UTC')
+       AND COALESCE(pe.metadata->>'sandbox', 'false') <> 'true'
      GROUP BY u.id
      HAVING GREATEST(u.premium_until, MAX(pe.ends_at) AT TIME ZONE 'UTC') > NOW()
      ORDER BY until ASC LIMIT 30`,

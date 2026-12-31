@@ -730,8 +730,11 @@ export async function collectMoneyAndAi(
       `WITH active_p AS (
          SELECT u.id,
                 GREATEST(COALESCE(u.premium_until, '-infinity'::timestamptz),
-                  COALESCE((SELECT MAX(pe.ends_at) FROM premium_entitlements pe WHERE pe.user_id = u.id AND pe.status = 'active') AT TIME ZONE 'UTC', '-infinity'::timestamptz)) AS until_at,
-                EXISTS (SELECT 1 FROM store_purchases sp WHERE sp.user_id = u.id AND sp.status IN ('paid', 'grace', 'cancelled_active') AND COALESCE(sp.expires_at, NOW() + INTERVAL '1 day') > NOW()) AS has_rustore
+                  COALESCE((SELECT MAX(pe.ends_at) FROM premium_entitlements pe WHERE pe.user_id = u.id AND pe.status = 'active' AND COALESCE(pe.metadata->>'sandbox', 'false') <> 'true') AT TIME ZONE 'UTC', '-infinity'::timestamptz)) AS until_at,
+                EXISTS (SELECT 1 FROM store_purchases sp WHERE sp.user_id = u.id AND sp.provider = 'rustore'
+                  AND sp.status IN ('paid', 'grace', 'cancelled_active')
+                  AND COALESCE(to_jsonb(sp)->>'is_sandbox', 'false') = 'false'
+                  AND COALESCE(sp.expires_at, NOW() + INTERVAL '1 day') > NOW()) AS has_rustore
          FROM users u
        )
        SELECT

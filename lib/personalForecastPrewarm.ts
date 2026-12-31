@@ -375,9 +375,9 @@ export function queuePersonalForecastPrewarm(input: {
   if (frequentKey && !reserveFrequentPrewarm(frequentKey)) return;
   void (async () => {
     if (!(await hasCurrentSavedChart(input.userId, input.profile))) return;
-    const freeFrom = input.accessTier === 'premium'
-      ? freeFallbackStartDay(await getPremiumEntitlementState(input.userId), input.profile)
-      : null;
+    const entitlement = input.accessTier === 'premium' ? await getPremiumEntitlementState(input.userId) : null;
+    if (entitlement?.entitlement?.metadata?.sandbox === true) return;
+    const freeFrom = entitlement ? freeFallbackStartDay(entitlement, input.profile) : null;
     const failed = await prewarmTriggeredHorizon(input, freeFrom);
     if (failed && frequentKey) appOpenPrewarmUntil.delete(frequentKey);
   })().catch((error) => {
@@ -408,6 +408,7 @@ export function queuePersonalForecastPrewarmForUser(input: {
       birthProfileRepository.get(input.userId),
       getPremiumEntitlementState(input.userId),
     ]);
+    if (entitlement.entitlement?.metadata?.sandbox === true) return;
     const profile = buildPersonalForecastPrewarmProfile(input.userId, user, birthSettings);
     if (!profile || !(await hasCurrentSavedChart(input.userId, profile))) return;
     const accessTier = entitlement.isPremium ? 'premium' : 'free';
@@ -471,6 +472,7 @@ const SCHEDULED_RUNTIME: PersonalForecastIncrementRuntime = {
       birthProfileRepository.get(userId),
       getPremiumEntitlementState(userId),
     ]);
+    if (entitlement.entitlement?.metadata?.sandbox === true) return null;
     const profile = buildPersonalForecastPrewarmProfile(userId, user, settings);
     return profile && await hasCurrentSavedChart(userId, profile)
       ? {

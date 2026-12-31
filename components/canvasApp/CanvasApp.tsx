@@ -1000,6 +1000,7 @@ export default function CanvasApp() {
           if (phase === 'started') sdkStartLogged = true;
           emitCheckout(profileId, phase, { channel: 'rustore', product: planLabel, kind: 'subscription' });
         } : undefined);
+        if (cancelled || instance.current !== app || String(currentProfile?.id) !== profileId) return;
         if (!sdkStartLogged) {
           // Preflight returned before native purchase sheet opened: still record start + exact failure/pending reason.
           emitCheckout(profileId, 'started', { channel: 'rustore', product: planLabel, kind: 'subscription' });
@@ -1042,6 +1043,7 @@ export default function CanvasApp() {
       const fromOracleSelection = oracleKind && app.isOracleDrawSelection(oracleKind);
       emitCheckout(profileId, 'started', { channel: 'rustore', product: oneTimeSku, kind: 'one_time' });
       const result = await buyOneTimeProduct(profileId, oneTimeSku);
+      if (cancelled || instance.current !== app || String(currentProfile?.id) !== profileId) return;
       if (result.status === 'completed') {
         emitCheckout(profileId, 'succeeded', { channel: 'rustore', product: oneTimeSku, kind: 'one_time' });
         await afterPurchase?.(oneTimeSku);
@@ -2034,8 +2036,9 @@ export default function CanvasApp() {
       };
       onPremiumActivated = async () => {
         if (!loaded) return;
+        const ownerId = String(loaded.profile.id);
         const fresh = await getProfile({ maxAttempts: 2 }).catch(() => null);
-        if (cancelled) return;
+        if (cancelled || String(currentProfile?.id) !== ownerId || (fresh && String(fresh.id) !== ownerId)) return;
         if (fresh) {
           loaded.profile = fresh;
           currentProfile = fresh;
@@ -2116,10 +2119,13 @@ export default function CanvasApp() {
                 }
               }
             } else if (canBuyOneTimeProducts()) {
-              const subResults = await restoreRuStorePurchases(String(loaded.profile.id));
+              const ownerId = String(loaded.profile.id);
+              const subResults = await restoreRuStorePurchases(ownerId);
+              if (cancelled || instance.current !== app || String(currentProfile?.id) !== ownerId) return;
               restoredPremium = subResults.some((item) => item.status === 'completed');
               restoreFailure = subResults.find((item) => item.status === 'failed' || item.status === 'inactive')?.reason;
-              await resumePendingPurchases(String(loaded.profile.id));
+              await resumePendingPurchases(ownerId);
+              if (cancelled || instance.current !== app || String(currentProfile?.id) !== ownerId) return;
             }
           }
           if (restoredPremium) {

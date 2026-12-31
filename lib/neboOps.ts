@@ -333,6 +333,7 @@ export async function enqueueNeboOpsEventNow(input: NeboOpsEvent): Promise<void>
 }
 
 export function shouldDeliverNeboOpsEvent(eventType: string, payload: Payload = {}): boolean {
+  if (payload?.sandbox === true) return false;
   return DELIVERED_EVENT_TYPES.includes(eventType)
     || (eventType === 'activity' && DELIVERED_ACTIVITY.includes(String(payload?.eventType)));
 }
@@ -343,6 +344,7 @@ export async function enqueueNeboOpsEvent(db: Queryable, input: NeboOpsEvent): P
     console.warn('[nebo-ops] invalid notification event rejected');
     return;
   }
+  if (input.payload?.sandbox === true) return;
   // Call inside the business transaction. Notification storage is isolated so
   // a missing/outage-affected outbox cannot deny authentication or a paid entitlement.
   await db.query('SAVEPOINT nebo_ops_enqueue');
@@ -899,6 +901,7 @@ export async function processNeboOpsOutbox(limit = MAX_BATCH): Promise<{ sent: n
               (SELECT COUNT(DISTINCT ((e.occurred_at AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Moscow')::date)
                  FROM user_app_events e WHERE e.user_id = u.id)::int AS visit_days,
               (SELECT COUNT(*) FROM nebo_ops_outbox o WHERE o.user_id = u.id AND o.event_type = 'payment_confirmed'
+                 AND COALESCE(o.payload_json->>'paymentType', 'subscription') <> 'one_time'
                  AND o.occurred_at < $2::timestamptz AND COALESCE(o.payload_json->>'sandbox', 'false') <> 'true')::int AS paid_before,
               (SELECT MIN(ai.created_at) FROM account_identities ai WHERE ai.user_id = u.id) AT TIME ZONE 'UTC' AS first_identity_at,
               (SELECT o.payload_json FROM nebo_ops_outbox o WHERE o.user_id = u.id AND o.payload_json ? 'deviceModel'
@@ -910,6 +913,7 @@ export async function processNeboOpsOutbox(limit = MAX_BATCH): Promise<{ sent: n
        LEFT JOIN LATERAL (
          SELECT MAX(ends_at) AS active_until FROM premium_entitlements
          WHERE user_id = u.id AND status = 'active' AND ends_at > (NOW() AT TIME ZONE 'UTC')
+           AND COALESCE(metadata->>'sandbox', 'false') <> 'true'
        ) p ON TRUE
        WHERE u.id = $1`, [row.user_id, validDate(row.occurred_at)?.toISOString() || new Date().toISOString()],
     )).rows[0] : undefined;

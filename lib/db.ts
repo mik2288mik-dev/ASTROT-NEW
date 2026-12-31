@@ -10,6 +10,7 @@ import { AsyncLocalStorage } from 'async_hooks';
 import { Pool, Client, types as pgTypes } from 'pg';
 import { LEGACY_NOTIFICATION_SEEDS, SCHEDULED_NOTIFICATION_SEEDS } from './adminNotificationSeedCatalog';
 import { resolveDatabaseUrl } from './database-url';
+import { canUseRuStoreSandbox } from './rustoreSandbox';
 import {
   generateReferralCode,
   normalizeReferralCode,
@@ -263,7 +264,7 @@ function mapPremiumEntitlementRow(row: any) {
           ? 'cancelled_active'
           : row.source === 'rustore' ? 'paid' : 'gift'
     ),
-    source: row.source,
+    source: row.source === 'rustore_sandbox' ? 'rustore' : row.source,
     startsAt: new Date(row.starts_at).toISOString(),
     endsAt: new Date(row.ends_at).toISOString(),
     metadata: normalizeJsonColumn<Record<string, any> | null>(row.metadata),
@@ -299,6 +300,7 @@ const ADMIN_USER_METRICS_CTE = `
       SELECT user_id, MAX(ends_at) AS entitlement_premium_until
       FROM premium_entitlements
       WHERE status = 'active' AND ends_at > NOW()
+        AND COALESCE(metadata->>'sandbox', 'false') <> 'true'
       GROUP BY user_id
     ) pe ON pe.user_id = u.id
     LEFT JOIN (
@@ -682,10 +684,12 @@ export const db = {
              EXISTS(
                SELECT 1 FROM premium_entitlements pe
                WHERE pe.user_id = u.id AND pe.status = 'active' AND pe.ends_at > NOW()
+                  AND ($2::boolean OR COALESCE(pe.metadata->>'sandbox', 'false') <> 'true')
              ) AS has_active_premium_entitlement,
              (
                SELECT MAX(pe.ends_at) FROM premium_entitlements pe
                WHERE pe.user_id = u.id AND pe.status = 'active' AND pe.ends_at > NOW()
+                  AND ($2::boolean OR COALESCE(pe.metadata->>'sandbox', 'false') <> 'true')
              ) AS entitlement_premium_until,
              (
                SELECT json_build_object(
@@ -711,7 +715,7 @@ export const db = {
                LIMIT 1
              ) AS primary_chart_summary
            FROM users u WHERE u.id = $1`,
-          [id]
+          [id, canUseRuStoreSandbox(id)]
         );
         if (result.rows.length === 0) return null;
         const u = result.rows[0];
@@ -2550,7 +2554,7 @@ export const db = {
           [id]
         );
         for (const row of expired.rows || []) {
-          if (row.source !== 'rustore' || !row.metadata?.purchaseId) continue;
+          if (row.source !== 'rustore' || row.metadata?.sandbox === true || !row.metadata?.purchaseId) continue;
           const purchaseIdHash = crypto
             .createHash('sha256')
             .update(String(row.metadata.purchaseId))
@@ -2587,7 +2591,9 @@ export const db = {
              AND status IN ('active', 'cancelled')
              AND entitlement_state IN ('gift', 'store_trial', 'paid', 'grace', 'cancelled_active')
              AND ends_at > NOW()
+             AND ($2::boolean OR COALESCE(metadata->>'sandbox', 'false') <> 'true')
            ORDER BY
+             CASE WHEN metadata->>'sandbox' = 'true' THEN 1 ELSE 0 END,
              CASE
                WHEN source = 'rustore' THEN 0
                WHEN source IN ('telegram_stars', 'stars') THEN 1
@@ -2599,7 +2605,7 @@ export const db = {
              updated_at DESC,
              id DESC
            LIMIT 1`,
-          [id]
+          [id, canUseRuStoreSandbox(id)]
         );
         return result.rows[0] ? mapPremiumEntitlementRow(result.rows[0]) : null;
       } catch (error: any) {
@@ -2618,7 +2624,9 @@ export const db = {
           `SELECT *
            FROM premium_entitlements
            WHERE user_id = $1
+             AND ($2::boolean OR COALESCE(metadata->>'sandbox', 'false') <> 'true')
            ORDER BY
+             CASE WHEN metadata->>'sandbox' = 'true' THEN 1 ELSE 0 END,
              CASE
                WHEN source = 'rustore' THEN 0
                WHEN source IN ('telegram_stars', 'stars') THEN 1
@@ -2630,7 +2638,7 @@ export const db = {
              ends_at DESC,
              id DESC
            LIMIT 1`,
-          [id],
+          [id, canUseRuStoreSandbox(id)],
         );
         return result.rows[0] ? mapPremiumEntitlementRow(result.rows[0]) : null;
       } catch (error: any) {
