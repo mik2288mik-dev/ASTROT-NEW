@@ -14,11 +14,12 @@ import { feedCommunity, getUnreadFeedCount, loadNeboFeed, markFeedSeen, type Neb
 import Component from '../../lib/canvasApp/canvasLogic';
 import { CANVAS_CSS, CANVAS_FONTS } from '../../lib/canvasApp/canvasStyles';
 import { createCanvasAccessJourney, createdDuringSignIn, purchaseReturnState } from '../../lib/canvasApp/accessJourney';
-import { buildCanvasChapters, buildCanvasDayCard, buildCanvasDayRune, buildCanvasMood, buildCanvasOracle, buildCanvasPeriod, buildCanvasPeople, buildCanvasYear, buildCanvasPurchases, buildCanvasRealData, buildCanvasToday, canvasDateLine, canvasSignKey, type CanvasRealData } from '../../lib/canvasApp/realData';
+import { buildCanvasChapters, buildCanvasDayCard, buildCanvasDayRune, buildCanvasMood, buildCanvasOracle, buildCanvasPeriod, buildCanvasPeople, buildCanvasYear, buildCanvasPurchases, buildCanvasRealData, buildCanvasToday, canvasDateLine, canvasSignKey, isCanvasChart, type CanvasRealData } from '../../lib/canvasApp/realData';
 import { calculateExtendedSynastry, getCachedDailySignHoroscope, getCachedWeeklySignHoroscope, getCompatibilityPreview, type CompatibilityPreviewPerson } from '../../services/astrologyService';
 import { apiFetch, apiUrl, clearAppSessionAndLocalData, hasNativeAppSession } from '../../services/apiClient';
 import { drawPoster, POSTER_STYLES, savePoster, type PosterStyle } from '../../lib/canvasApp/poster';
 import { isCanonicalNatalChart } from '../../lib/natalCalculationProof';
+import { getSelfChart } from '../../lib/chartAccessPolicy';
 import type { NatalChartDataV2 } from '../../lib/natalChartV2Types';
 import { RELATIONSHIP_CONTEXT_OPTIONS } from '../../lib/synastry/relationshipContext';
 import type { CompatibilityPreview } from '../../lib/synastry/compatibilityPreview';
@@ -29,7 +30,7 @@ import type { NatalUnifiedReading } from '../../lib/natalReading/unifiedReading'
 import { clearNatalUnifiedReadingCache, ensureNatalUnifiedReading } from '../../services/natalUnifiedReadingService';
 import type { NatalChartData, UserProfile } from '../../types';
 import { clearLocalNatalChart, readLocalNatalChartCache } from '../../lib/localNatalChartCache';
-import { getChartData, createChart, deleteChart, deleteCurrentAccount, getCharts, getProfile, logoutCurrentAccount } from '../../services/storageService';
+import { createChart, deleteChart, deleteCurrentAccount, getCharts, getProfile, logoutCurrentAccount, saveDisplayName, type ChartListItem } from '../../services/storageService';
 import { clearQueuedUserAppEvents } from '../../services/sessionService';
 import { addFriend, friendErrorText, inviteLink, loadFriends, loadMessages, postMessage, type FriendMessage, type FriendsState } from '../../services/friendsService';
 import { getAmbientState, pauseAmbient, playSoundscape, resumeAmbient, setAmbientTimer, stopAmbient, subscribeAmbient } from '../../services/ambientPlayer';
@@ -338,7 +339,7 @@ const writePref = (key: string, value: string): void => {
 
 const BACKEND_CONTEXT = Object.fromEntries(RELATIONSHIP_CONTEXT_OPTIONS.map((option) => [option.value, option.backendValue])) as Record<RelationshipContext, string>;
 
-type LoadedAccount = { profile: UserProfile; chart: NatalChartData | null; real: CanvasRealData };
+type LoadedAccount = { profile: UserProfile; chart: NatalChartData | null; real: CanvasRealData; initialCharts?: ChartListItem[] };
 
 /** Set when the server or the network failed, so the person sees a retry instead of the sign-in screen. */
 let accountLoadBroken = false;
@@ -349,10 +350,16 @@ async function loadAccount(): Promise<LoadedAccount | null> {
   try {
     const profile = await getProfile({ maxAttempts: 2 });
     if (!profile) return null;
-    const chart = profile.isSetup
-      ? readLocalNatalChartCache(profile)?.chartData ?? await getChartData().catch(() => null)
-      : null;
-    return { profile, chart, real: buildCanvasRealData(profile, chart, getUiLanguage()) };
+    const cached = profile.isSetup ? readLocalNatalChartCache(profile)?.chartData : null;
+    // The list includes the owner of every row. The legacy single-chart URL can
+    // silently follow a changed session and return another user's bare chart.
+    const initialCharts = profile.isSetup && !isCanvasChart(cached)
+      ? await getCharts(String(profile.id), { repairPrimary: false }).then(result => result.charts).catch(() => undefined)
+      : undefined;
+    const primary = initialCharts && getSelfChart(initialCharts);
+    const candidate = initialCharts ? primary?.chart_data : cached;
+    const chart = isCanvasChart(candidate) ? candidate : null;
+    return { profile, chart, initialCharts, real: buildCanvasRealData(profile, chart, getUiLanguage()) };
   } catch (error) {
     const status = (error as { status?: number }).status;
     accountLoadBroken = !(typeof status === 'number' && status >= 400 && status < 500);
@@ -668,6 +675,24 @@ export default function CanvasApp() {
     const instance = instanceRef;
     let handlePendingTap: (() => void) | undefined;
     let currentProfile: UserProfile | null = null;
+    let signingOut = false;
+    // Only the mounted account view may render results from its async work.
+    let activeView: symbol | null = null;
+    const beginView = () => {
+      const view = Symbol();
+      activeView = view;
+      return () => !cancelled && activeView === view && !signingOut;
+    };
+    const renameProfile = async (value: string, app: CanvasInstance, apply: (profile: UserProfile) => void) => {
+      const owner = currentProfile?.id;
+      const view = activeView;
+      if (!owner || currentProfile?.isGuest || !view || cancelled || signingOut || instance.current !== app) return;
+      const name = await saveDisplayName(String(owner), value);
+      if (cancelled || signingOut || view !== activeView || currentProfile?.id !== owner || instance.current !== app) return;
+      currentProfile = { ...currentProfile, name };
+      apply(currentProfile);
+      return name;
+    };
     let googleSignInAvailable = false;
     let playInternationalAuth = false;
     const storeChannel = resolveDistributionChannel();
@@ -822,7 +847,6 @@ export default function CanvasApp() {
     refreshGoogleSignIn();
     refreshRuStorePrices();
     let renderAccessRef: ((profile: UserProfile | null, startOverride?: 'auth' | 'entry' | 'email', initialToast?: string) => void) | null = null;
-    let signingOut = false;
     const performCleanSignOut = async (mode: 'logout' | 'delete') => {
       if (signingOut) return;
       signingOut = true;
@@ -841,6 +865,12 @@ export default function CanvasApp() {
         }
       }
       clearQueuedUserAppEvents();
+      activeView = null;
+      guestProfilePromise = null;
+      cancelPurchaseAuth = null;
+      window.clearTimeout(welcomeTimer);
+      setFreeTablePremium(false);
+      setFreeTableOpen(false);
       void clearNativeNotifications();
       if (activeProfile) {
         clearLocalNatalChart(activeProfile);
@@ -1225,6 +1255,7 @@ export default function CanvasApp() {
     let renderBrowseNoChart: (profile: UserProfile | null, purchase?: Record<string, unknown> | null) => void = () => undefined;
     let guestProfilePromise: Promise<UserProfile | null> | null = null;
     const cameIn = () => {
+      activeView = null;
       cancelPurchaseAuth = null;
       writeBrowseNoChart(false);
       window.location.replace('/');
@@ -1252,6 +1283,16 @@ export default function CanvasApp() {
     };
     const renderAccess = (profile: UserProfile | null, startOverride?: 'auth' | 'entry' | 'email', initialToast?: string, cancel?: () => void) => {
       setCanvasReady(true);
+      const previous = activeView;
+      const isAccess = beginView();
+      if (cancel) {
+        const resume = cancel;
+        cancel = () => {
+          if (!isAccess()) return;
+          activeView = previous;
+          resume();
+        };
+      }
       cancelPurchaseAuth = cancel ?? null;
       let challengeId = '';
       let cityTimer = 0;
@@ -1386,7 +1427,7 @@ export default function CanvasApp() {
       const startScreen = startOverride ?? (profile ? 'entry' : 'auth');
       root?.render(
         <CanvasRoot
-          key={`access-${startScreen}`}
+          key={`access-${startScreen}-${profile?.id ?? 'anonymous'}`}
           onTelemetryView={(snap: CanvasTraceSnapshot) => updateTrace(profile?.id==null ? null : String(profile.id),snap)}
           ref={(app: CanvasInstance | null) => {
             attachCanvas(app);
@@ -1439,6 +1480,7 @@ export default function CanvasApp() {
       renderAccess(profile, method === 'email' ? 'email' : 'auth', undefined, close);
     };
     renderBrowseNoChart = (profile: UserProfile | null, purchase?: Record<string, unknown> | null) => {
+      const isBrowse = beginView();
       setCanvasReady(true);
       currentProfile = profile;
       const isGuest = !profile?.id || profile.isGuest;
@@ -1462,9 +1504,9 @@ export default function CanvasApp() {
       let browseMoonDays: unknown[][] | undefined;
       let browseMoonSummary: { moonPhase: string; moonSign: string; moonIllum: string; condition: string } | undefined;
       let activeProfile: UserProfile | null = profile;
-      if (guestProfilePromise) {
+      if (isGuest && guestProfilePromise) {
         void guestProfilePromise.then((resolved) => {
-          if (resolved) { activeProfile = resolved; if (!cancelled) currentProfile = resolved; }
+          if (isBrowse() && resolved?.isGuest) { activeProfile = resolved; currentProfile = resolved; }
         }).catch(() => undefined);
       }
       let renderBrowseNow: () => void = () => undefined;
@@ -1510,8 +1552,9 @@ export default function CanvasApp() {
       };
       const buildBrowseReal = (): CanvasRealData & { feed?: NeboFeedPost[] } => ({
         account: accountMode === 'guest' ? 'free' : accountMode,
-        signIdx: 11,
-        me: { name: isGuest ? 'Гость' : (profile?.name || 'Мой аккаунт'), letter: isGuest ? 'Г' : (profile?.name?.trim()[0] || 'Н').toUpperCase(), sign: 11, signLabel: 'Рыбы' },
+        signIdx: -1,
+        me: { name: isGuest ? 'Гость' : activeProfile?.name || 'Мой аккаунт', sub: '', over: '',
+          nat: [], big3: [['', ''], ['', ''], ['', '']], highlights: [], chartMissing: true },
         dayCard: buildCanvasDayCard(activeProfile ? String(activeProfile.id) : 'guest'),
         dayRune: buildCanvasDayRune(activeProfile ? String(activeProfile.id) : 'guest'),
         today: {
@@ -1527,9 +1570,15 @@ export default function CanvasApp() {
         purchases: [],
         feed: browseFeed,
       });
-      renderBrowseNow = () => root?.render(
-        <CanvasErrorBoundary>
+      renderBrowseNow = () => isBrowse() && root?.render(
+        <CanvasErrorBoundary key={`browse-${profile?.id ?? 'guest'}`}>
           <CanvasRoot
+            accountId={activeProfile?.id}
+            saveDisplayName={isGuest ? undefined : (value: string, app: CanvasInstance) =>
+              renameProfile(value, app, updated => {
+                activeProfile = updated;
+                renderBrowseNow();
+              })}
             onTelemetryView={(snap: CanvasTraceSnapshot) => updateTrace(activeProfile?.id==null ? null : String(activeProfile.id),snap)}
             key="browse"
             ref={attachCanvas}
@@ -1690,6 +1739,7 @@ export default function CanvasApp() {
         const cover = pickForecastCover(getMoscowTodayKey(), [snapshot.today.theme, snapshot.today.dayTitle].filter(Boolean).join(' '));
         Object.assign(snapshot.today, { coverUrl: cover.url, coverAlt: cover.altRu, coverObjectPosition: forecastCoverObjectPosition(cover) });
       }
+      const isApp = beginView();
       // Saved sign horoscopes only: reading them never starts a generation.
       const signTexts = new Map<string, string | null>();
       let renderNow: () => void = () => undefined;
@@ -1779,8 +1829,8 @@ export default function CanvasApp() {
       const contextOf: Record<string, RelationshipContext> = { general: 'relationship', romance: 'romance', relationship: 'relationship', ex: 'ex', friendship: 'friendship', family: 'family', work: 'work', boss: 'work', business: 'work' };
       const personOf = (key: string): CompatibilityPreviewPerson | null => {
         if (key === 'me') return primaryChartId != null ? { source: 'saved', chartId: primaryChartId } : { source: 'birth', name: loaded?.profile.name, date: loaded?.profile.birthDate, place: loaded?.profile.birthPlace };
-        const id = Number(key.replace('chart', ''));
-        return Number.isFinite(id) ? { source: 'saved', chartId: id } : null;
+        if (!people.some(person => person.key === key)) return null;
+        return { source: 'saved', chartId: Number(key.slice('chart'.length)) };
       };
       const pairPreview = (a: string, b: string, context: string) => {
         const key = `${a}|${b}|${context}`;
@@ -1792,9 +1842,9 @@ export default function CanvasApp() {
         const entry = { status: 'loading' as const };
         pairResults.set(key, entry);
         void getCompatibilityPreview(loaded.profile, first, second, contextOf[context] ?? 'relationship')
-          .then((preview) => { pairResults.set(key, { status: 'ready', preview }); })
-          .catch(() => { pairResults.set(key, { status: 'error' }); })
-          .finally(() => { if (!cancelled) renderNow(); });
+          .then((preview) => { if (isApp() && pairResults.get(key) === entry) pairResults.set(key, { status: 'ready', preview }); })
+          .catch(() => { if (isApp() && pairResults.get(key) === entry) pairResults.set(key, { status: 'error' }); })
+          .finally(() => { if (isApp()) renderNow(); });
         return entry;
       };
       // Friends and messages: the same service as the old screen.
@@ -1832,13 +1882,17 @@ export default function CanvasApp() {
           };
         });
       };
-      const reloadPeople = async () => {
-        if (!loaded) return;
-        const response = await getCharts(String(loaded.profile.id), { repairPrimary: false });
-        if (cancelled) return;
-        primaryChartId = (response.charts ?? []).find((chart) => chart.is_primary)?.id ?? null;
-        people = buildCanvasPeople(response.charts ?? []);
-        (response.charts ?? []).forEach((chart) => chartsByKey.set(`chart${chart.id}`, chart.chart_data));
+      let peopleRequest = 0;
+      const reloadPeople = async (initial?: ChartListItem[]) => {
+        if (!loaded || !isApp()) return;
+        const request = ++peopleRequest;
+        const charts = initial ?? (await getCharts(String(loaded.profile.id), { repairPrimary: false })).charts;
+        if (!isApp() || request !== peopleRequest) return;
+        primaryChartId = getSelfChart(charts)?.id ?? null;
+        people = buildCanvasPeople(charts);
+        chartsByKey.clear();
+        pairResults.clear();
+        charts.forEach(chart => { if (chart.chart_data) chartsByKey.set(`chart${chart.id}`, chart.chart_data); });
         renderNow();
       };
       const chartAdd = (draft: { name?: string; date?: string; time?: string; place?: string }, app: CanvasInstance) => {
@@ -2293,10 +2347,17 @@ export default function CanvasApp() {
         app.toast('Не получилось открыть окно отправки');
       };
       let purchaseStart = returnedPurchase;
-      const render = (real: (CanvasRealData & { feed?: NeboFeedPost[] }) | null) => root?.render(
-        <CanvasErrorBoundary>
+      const render = (real: (CanvasRealData & { feed?: NeboFeedPost[] }) | null) => isApp() && root?.render(
+        <CanvasErrorBoundary key={`account-${loaded?.profile.id ?? 'preview'}`}>
         <CanvasRoot
           key="app"
+          accountId={loaded?.profile.id}
+          saveDisplayName={loaded && !loaded.profile.isGuest ? (value: string, app: CanvasInstance) =>
+            renameProfile(value, app, updated => {
+              loaded.profile = updated;
+              loaded.real = buildCanvasRealData(updated, loaded.chart, getUiLanguage());
+              renderNow();
+            }) : undefined}
           onTelemetryView={real ? (snap: CanvasTraceSnapshot) => {
             updateTrace(loaded?.profile.id==null ? null : String(loaded.profile.id),snap);
             if (snap.screen === 'year') ensureYearAiGenerated();
@@ -2323,7 +2384,10 @@ export default function CanvasApp() {
           feedTransition={params.get('feedTransition') ?? 't3'}
           heroStyle={params.get('heroStyle') ?? 'default'}
           nextPage={params.get('nextPage') ?? 'home'}
-          start={params.get('start') ?? (real?.me.chartMissing ? 'error' : 'today')}
+          start={params.get('start') ?? (real?.me.chartMissing && !loaded?.initialCharts ? 'error' : 'today')}
+          noChart={!!real?.me.chartMissing}
+          profileSetup={loaded?.profile.isSetup}
+          requestSetup={loaded && real?.me.chartMissing ? () => renderAccess(loaded.profile, 'entry') : undefined}
           popup={params.get('popup') ?? undefined}
           account={real?.account ?? (demo ? params.get('account') ?? undefined : undefined)}
           real={real}
@@ -2447,7 +2511,7 @@ export default function CanvasApp() {
       }).catch(() => undefined);
       if (loaded) {
         const refreshToday = (force = false) => {
-          if (!loaded.profile.isSetup) return;
+          if (!isApp() || !loaded.profile.isSetup || !loaded.chart) return;
           const activeLang = getUiLanguage();
           const periodKey = getPersonalForecastPeriodKey('day');
           const requestKey = `${periodKey}:${activeLang}`;
@@ -2530,9 +2594,7 @@ export default function CanvasApp() {
           applyFriends(state);
           render(compose());
         }).catch(() => undefined);
-        void getCharts(String(loaded.profile.id), { repairPrimary: false })
-          .then((response) => { if (!cancelled) { primaryChartId = (response.charts ?? []).find((chart) => chart.is_primary)?.id ?? null; people = buildCanvasPeople(response.charts ?? []); (response.charts ?? []).forEach((chart) => chartsByKey.set(`chart${chart.id}`, chart.chart_data)); render(compose()); } })
-          .catch(() => undefined);
+        void reloadPeople(loaded.initialCharts).catch(() => undefined);
         void loadReading(loaded).then((value) => { if (!cancelled && value) { reading = value; render(compose()); } });
       }
     });

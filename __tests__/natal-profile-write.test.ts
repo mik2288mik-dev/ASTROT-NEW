@@ -6,6 +6,10 @@ const mockEnsureChart = jest.fn();
 const mockEnqueueReading = jest.fn();
 const mockBirthGet = jest.fn();
 const mockBirthSet = jest.fn();
+const mockApiFetch = jest.fn();
+jest.mock('../services/apiClient', () => ({ apiFetch: (...args: unknown[]) => mockApiFetch(...args) }));
+jest.mock('../services/sessionService', () => ({ getTelegramInitDataHeaders: () => ({}) }));
+jest.mock('../services/accountAuthService', () => ({}));
 jest.mock('../lib/db', () => ({
   db: { users: { get: (...args: unknown[]) => mockGetUser(...args), updateExisting: (...args: unknown[]) => mockUpdateUser(...args), ensureReferralCode: async () => 'TEST' } },
   getPool: () => ({ query: async () => ({ rows: [] }) }),
@@ -22,6 +26,9 @@ jest.mock('../lib/contentArchitecture', () => ({ getPremiumEntitlementState: asy
 jest.mock('../lib/personalForecastPrewarm', () => ({ buildPersonalForecastPrewarmProfile: () => null, queuePersonalForecastPrewarm: jest.fn(), queuePersonalForecastPrewarmForUser: jest.fn() }));
 
 import handler from '../pages/api/users/[id]';
+import { chartsForOwner, saveDisplayName, getProfile, type ChartListItem } from '../services/storageService';
+import { toPublicAppProfile } from '../lib/auth/profile';
+import type { AppUserContext } from '../lib/auth/appAuth';
 
 async function request(body: Record<string, unknown>, method = 'POST') {
   const response = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() };
@@ -36,6 +43,53 @@ describe('birth profile writes use the canonical snapshot transaction', () => {
     mockBirthGet.mockResolvedValue({ birth_time_mode: 'exact' });
     mockUpdateUser.mockResolvedValue({ id: '42', name: 'Mira' });
     mockEnsureChart.mockResolvedValue({ chart: { id: 1 }, source: 'cache' });
+  });
+
+  it('PATCH only updates name, keeps the signed-in identity and returns the saved name on a fresh profile read', async () => {
+    const stored = { id: '42', name: 'Ватер', birth_date: '1990-01-01', birth_place: 'Москва', is_setup: true };
+    mockUpdateUser.mockImplementationOnce(async (_id: string, data: { name: string }) => Object.assign(stored, data));
+    mockApiFetch.mockImplementationOnce(async (url: string, options: RequestInit) => {
+      expect(url).toBe('/api/users/42');
+      expect(options.method).toBe('PATCH');
+      const body = JSON.parse(String(options.body));
+      expect(body).toEqual({ name: 'Анна Мария' });
+      const res = await request(body, options.method);
+      return Response.json(res.json.mock.calls[0][0], { status: res.status.mock.calls[0][0] });
+    });
+    await expect(saveDisplayName('42', '  Анна   Мария ')).resolves.toBe('Анна Мария');
+    expect(mockUpdateUser).toHaveBeenCalledWith('42', { name: 'Анна Мария' });
+    expect(mockBirthGet).not.toHaveBeenCalled();
+    expect(mockEnsureChart).not.toHaveBeenCalled();
+    expect(mockEnqueueReading).not.toHaveBeenCalled();
+    mockApiFetch.mockImplementationOnce(async (url: string, options: RequestInit) => {
+      expect(url).toBe('/api/users/me');
+      expect(options.cache).toBe('no-store');
+      return Response.json(toPublicAppProfile(stored, { userId: '42' } as AppUserContext));
+    });
+    await expect(getProfile({ maxAttempts: 1 })).resolves.toMatchObject({
+      id: '42', name: 'Анна Мария', birthDate: '1990-01-01', birthPlace: 'Москва',
+    });
+  });
+
+  it('rejects invalid names, foreign profiles and fields outside a display name edit', async () => {
+    for (const name of ['', '  ', 'a\nb', '\u200b', 'x'.repeat(201), '<b>Anne</b>', null, {}, 12]) {
+      expect((await request({ name }, 'PATCH')).status).toHaveBeenCalledWith(400);
+    }
+    expect((await request({ name: 'Ева', isPremium: true }, 'PATCH')).status).toHaveBeenCalledWith(400);
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() };
+    await handler({ method: 'PATCH', query: { id: '43' }, body: { name: 'Ева' } } as unknown as NextApiRequest, res as unknown as NextApiResponse);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(mockUpdateUser).not.toHaveBeenCalled();
+    mockApiFetch.mockResolvedValueOnce(Response.json({ id: '43', name: 'Ева' }));
+    await expect(saveDisplayName('42', 'Ева')).rejects.toThrow('NAME_SAVE_FAILED');
+  });
+
+  it('only accepts active chart IDs for the requested account when the session changes', () => {
+    const charts = [null, { id: 1, user_id: '42' }, { id: 2, user_id: '-83', archived_at: '2025-02-01' },
+      { id: 3, user_id: '-83' }, { id: 3, user_id: '-83' }, { id: 4 }, { id: 'bad', user_id: '-83' }] as unknown as ChartListItem[];
+    expect(chartsForOwner(charts, '-83').map(chart => chart.id)).toEqual([3]);
+    expect(chartsForOwner(charts, '42').map(chart => chart.id)).toEqual([1]);
+    expect(chartsForOwner(charts, '100')).toEqual([]);
   });
 
   it('creates the complete snapshot before applying profile attributes and never rewrites birth fields afterward', async () => {

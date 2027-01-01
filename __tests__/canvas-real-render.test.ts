@@ -35,8 +35,14 @@ import { computeNameCompatibility } from '../lib/nameCompatibility';
 import { getRuneDayTheme, getTarotDayTheme } from '../lib/oracleThemes';
 import { ONE_TIME_PRODUCTS } from '../lib/oneTimeProducts';
 import { buildCanvasChapters } from '../lib/canvasApp/natalChapters';
+import { buildCanvasPeople, buildCanvasRealData } from '../lib/canvasApp/realData';
+import type { ChartListItem } from '../services/storageService';
+import type { UserProfile } from '../types';
+import { normalizeDisplayName } from '../lib/displayName';
 import { buildNatalInterpretation } from '../lib/natalInterpretation';
 import { canonicalNatalChart } from './fixtures/canonicalNatalChart';
+
+jest.mock('../components/nebo/PeriodViews', () => ({}));
 
 function loadCanvasComponent() {
   const file = path.join(process.cwd(), 'lib', 'canvasApp', 'canvasLogic.js');
@@ -102,6 +108,65 @@ function loadCanvasComponent() {
 }
 
 describe('CanvasApp real-account render smoke', () => {
+  test('VK after Yandex: home, saved people and compatibility use the current chart keys, even without calculations', () => {
+    const Component = loadCanvasComponent();
+    const me = { id: '-802', name: 'Ватер', birthDate: '2000-02-02', isSetup: true } as UserProfile;
+    const saved = (id: number, name: string) => ({
+      id, user_id: me.id, subject_type: 'saved_person', is_primary: false, name,
+      birth_date: '1997-08-03', chart_data: null,
+    } as unknown as ChartListItem);
+    const real = { ...buildCanvasRealData(me, null, 'ru'), people: buildCanvasPeople([
+      saved(101, 'Соня'), saved(509, 'Игорь'), { ...saved(301, 'Старая'), archived_at: '2025-01-01' },
+    ], 'ru') };
+    const pairPreview = jest.fn().mockReturnValue({ status: 'loading' });
+    const app = new Component({ start: 'today', vr: 'navN4', homeNov: 'true', real, account: 'free', pairPreview });
+    expect(app.renderVals().chip.fullName).toBe('Ватер');
+    app.setState({ screen: 'pair', navHub: null, pairA: 'me', pairB: null, pairPick: 'B' });
+    const list = app.renderVals().pPick.rows;
+    expect(list.map((row: { name: string }) => row.name)).toEqual(['Соня', 'Игорь']);
+    expect(list[0].letter).toBe('С');
+    expect(list[0].meta).not.toContain('undefined');
+    list[0].pick();
+    expect(app.state.pairB).toBe('chart101');
+    const selected = app.renderVals();
+    expect(selected.pairSlotA.name).toBe('Ватер');
+    expect(selected.pairSlotB.name).toBe('Соня');
+    expect(selected.pairSlotB.hasBadge).toBe(false);
+    selected.pairSlotA.pick();
+    app.renderVals().pPick.rows.find((row: { name: string }) => row.name === 'Игорь').pick();
+    app.renderVals().pairInfo.go();
+    expect(app.renderVals().cres.names).toBe('Игорь и Соня');
+    expect(pairPreview).toHaveBeenCalledWith('chart509', 'chart101', expect.any(String));
+    pairPreview.mockClear();
+    app.props.real = { ...real, people: [] };
+    app.setState({ screen: 'pairResult', chartOf: 'chart101' });
+    const stale = app.renderVals();
+    expect(stale.show.pair).toBe(true);
+    expect(stale.who.name).toBe('Ватер');
+    expect(stale.pairSlotB.empty).toBe(true);
+    expect(pairPreview).not.toHaveBeenCalled();
+  });
+
+  test('saved card opens without a demo chapter when its calculation is incomplete or birth time is unknown', () => {
+    const Component = loadCanvasComponent();
+    const profile = { id: '531', name: 'Элина', birthDate: '2000-02-02' } as UserProfile;
+    const incomplete = { schemaVersion: 'natal-chart-data-v2', positions: {}, birth: {} };
+    const unknownTime = canonicalNatalChart({ time: { mode: 'unknown', localTime: null,
+      uncertaintyMinutes: null, rangeStart: null, rangeEnd: null } });
+    for (const chart of [null, incomplete, canonicalNatalChart(), unknownTime]) {
+      const real = { ...buildCanvasRealData(profile, chart as never, 'ru'), people: buildCanvasPeople([{
+        id: 304, user_id: '531', name: 'Виктор', birth_date: '1997-08-03', subject_type: 'saved_person', chart_data: chart,
+      } as unknown as ChartListItem], 'ru') };
+      const app = new Component({ account: 'free', real, start: 'myCharts' });
+      expect(app.renderVals().charts.rows[1].name).toBe('Виктор');
+      app.setState({ screen: 'mine', chartOf: 'chart304', seg: 'natal' });
+      const mine = app.renderVals();
+      expect(mine.who.name).toBe('Виктор');
+      expect(mine.chapterPage.paras).toEqual([]);
+      expect(mine.who.chartMissing === true).toBe(!chart || chart === incomplete);
+    }
+  });
+
   test('renders all main tabs and screens with a real logged-in account (empty friends) without throwing', () => {
     const Component = loadCanvasComponent();
 
@@ -1291,6 +1356,60 @@ test('Canvas renders again without sending the same screen, publishes a changed 
 });
 
 describe('Canvas settings, welcome and guest checkout screens', () => {
+  test('an empty chart does not hide account screens from a previously set up profile', () => {
+    const Component = loadCanvasComponent();
+    const requestSetup = jest.fn();
+    const app = new Component({ account: 'free', start: 'profile', noChart: true, profileSetup: true, requestSetup });
+    app.setState({ screen: 'purchases' });
+    expect(app.state.screen).toBe('purchases');
+    expect(requestSetup).not.toHaveBeenCalled();
+    app.setState({ screen: 'mine', seg: 'natal' });
+    expect(requestSetup).toHaveBeenCalledWith('mine');
+  });
+
+  test.each(['free', 'plus'])('edits the display name from Settings repeatedly for %s without changing account data', async account => {
+    const Component = loadCanvasComponent();
+    const profile = { id: '-802', name: 'Ватер', birthDate: '2000-02-02', isPremium: account === 'plus' } as UserProfile;
+    const save = jest.fn(async (value: string, app) => {
+      const name = normalizeDisplayName(value);
+      if (!name) throw new Error('INVALID_DISPLAY_NAME');
+      app.props.real = buildCanvasRealData({ ...profile, name }, null, 'ru');
+      return name;
+    });
+    const app = new Component({ account, accountId: profile.id, start: 'profile', noChart: account === 'free',
+      real: buildCanvasRealData(profile, null, 'ru'), saveDisplayName: save, vr: 'navN4', homeNov: 'true', forecastCover: 'photo' });
+    app.toast = jest.fn();
+    const nameRow = () => app.renderVals().settingsGroups.find((group: {title: string}) => group.title === 'Мои данные')
+      .rows.find((item: {label: string}) => item.label === 'Имя');
+    expect(nameRow().value).toBe('Ватер');
+    nameRow().go();
+    const popup = () => app.renderVals().pop;
+    expect(popup().editName).toBe(true);
+    expect(popup().nameDraft).toBe('Ватер');
+    popup().onName({ target: { value: '   ' } });
+    await popup().buttons[0].go();
+    expect(popup().nameError).toContain('имя');
+    save.mockRejectedValueOnce(new Error('offline'));
+    popup().onName({ target: { value: 'Миша' } });
+    await popup().buttons[0].go();
+    expect(popup().nameError).toContain('Не удалось');
+    expect(nameRow().value).toBe('Ватер');
+    popup().buttons[1].go();
+    expect(app.state.popup).toBeNull();
+    for (const name of ['Миша', '李 明', 'Ana María', 'Михаил']) {
+      nameRow().go();
+      popup().onName({ target: { value: '  ' + name + '  ' } });
+      const submit = popup().buttons[0].go;
+      await Promise.all([submit(), submit()]);
+      expect(app.renderVals().chip.fullName).toBe(name);
+      expect(nameRow().value).toBe(name);
+      expect(app.state.uname).toBe(name);
+      expect(app.state.account).toBe(account);
+      expect(app.props.accountId).toBe('-802');
+    }
+    expect(save).toHaveBeenCalledTimes(6);
+  });
+
   test('the RuStore 1 RUB poster selects the month plan and only starts checkout on the CTA', () => {
     const Component = loadCanvasComponent();
     const buy = jest.fn();

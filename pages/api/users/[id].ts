@@ -10,6 +10,7 @@ import { normalizeBirthTimeInput as normalizeLegacyBirthTime } from '../../../li
 import { ensureCanonicalPrimaryChart } from '../../../lib/natalChartPersistence';
 import { enqueueNatalReadingPreparation } from '../../../lib/natalReading/preparation';
 import { invalidUserIdPayload, isValidUserId } from '../../../lib/userId';
+import { normalizeDisplayName } from '../../../lib/displayName';
 import { getPremiumEntitlementState, publicPremiumEntitlementSnapshot } from '../../../lib/contentArchitecture';
 import {
   buildPersonalForecastPrewarmProfile,
@@ -45,7 +46,18 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
   if(!isValidUserId(rawId))return res.status(400).json(invalidUserIdPayload('ru'));
   const userId=String(rawId).trim();
   try{
-    await requireAppUser(req,{expectedUserId:userId,allowGuest:true});
+    const auth = await requireAppUser(req,{expectedUserId:userId,allowGuest:true});
+    if (req.method === 'PATCH') {
+      // Editing the display name must not replay a possibly stale birth profile.
+      if (String(auth.userId) !== userId) return res.status(403).json({ error: 'ACCOUNT_MISMATCH' });
+      const name = normalizeDisplayName(req.body?.name);
+      if (!name || Object.keys(req.body).some(field => field !== 'name')) {
+        return res.status(400).json({ error: 'INVALID_DISPLAY_NAME' });
+      }
+      const saved = await db.users.updateExisting(userId, { name });
+      if (!saved) return res.status(401).json({ error: 'APP_SESSION_REVOKED' });
+      return res.status(200).json({ id: String(saved.id), name: saved.name });
+    }
     if(req.method==='GET'){
       if(!hasDatabaseUrl())return res.status(404).json({error:'User not found'});
       const user=await db.users.get(userId,{hydratePrimaryChart:false});

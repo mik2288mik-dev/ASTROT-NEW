@@ -4,6 +4,7 @@ import {
 } from "../types";
 import { toDateInputValue } from "../lib/date-utils";
 import { isValidUserId } from "../lib/userId";
+import { normalizeDisplayName } from '../lib/displayName';
 import { ensureWebGuestSession, getTelegramInitDataHeaders } from "./sessionService";
 import { apiFetch, clearNativeSession, isNativeAppRuntime } from "./apiClient";
 import { clearNativeProviderCredentialState } from './accountAuthService';
@@ -104,6 +105,22 @@ log.info('StorageService initialized', {
  * Save profile to Timeweb Database
  * WARNING: This is the ONLY persistence layer. No local storage fallback.
  */
+export async function saveDisplayName(userId: string, value: string): Promise<string> {
+  const name = normalizeDisplayName(value);
+  if (!name) throw new Error('INVALID_DISPLAY_NAME');
+  if (!isValidUserId(userId)) throw new Error('ACCOUNT_REQUIRED');
+  const response = await apiFetch(`/api/users/${encodeURIComponent(userId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getTelegramInitDataHeaders() },
+    body: JSON.stringify({ name }),
+  }, PROFILE_SAVE_TIMEOUT_MS);
+  const saved = await response.json().catch(() => null);
+  if (!response.ok || String(saved?.id) !== userId || saved?.name !== name) {
+    throw new Error(saved?.error === 'INVALID_DISPLAY_NAME' ? 'INVALID_DISPLAY_NAME' : 'NAME_SAVE_FAILED');
+  }
+  return name;
+}
+
 export const saveProfile = async (profile: UserProfile): Promise<void> => {
   const userId = profile.id;
   
@@ -509,6 +526,19 @@ export const normalizeChartListItem = (chart: ChartListItem): ChartListItem => (
   birth_time: normalizeBirthClockTime(chart.birth_time),
 });
 
+/** The authenticated session can change while a chart list is in flight. */
+export function chartsForOwner(charts: readonly ChartListItem[], userId: string): ChartListItem[] {
+  if (!isValidUserId(userId) || !Array.isArray(charts)) return [];
+  const seen = new Set<number>();
+  return charts.filter((chart) => {
+    if (!chart || String(chart.user_id) !== userId || chart.archived_at) return false;
+    const id = Number(chart.id);
+    if (!Number.isSafeInteger(id) || id <= 0 || String(id) !== String(chart.id) || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  }).map(normalizeChartListItem);
+}
+
 /**
  * Get all charts for user (multi-chart flow)
  */
@@ -518,7 +548,7 @@ export const getCharts = async (
 ): Promise<ChartsResponse> => {
   if (!isValidUserId(userId)) throw new Error('UserId is required');
   const url = options.repairPrimary === false ? '/api/charts?repairPrimary=0' : '/api/charts';
-  const res = await apiFetch(url, { headers: getTelegramInitDataHeaders() });
+  const res = await apiFetch(url, { cache: 'no-store', headers: getTelegramInitDataHeaders() });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.error || `Failed to fetch charts: ${res.status}`);
@@ -526,7 +556,7 @@ export const getCharts = async (
   const data = await res.json() as ChartsResponse;
   return {
     ...data,
-    charts: (data.charts || []).map(normalizeChartListItem),
+    charts: chartsForOwner(data.charts, String(userId)),
   };
 };
 
