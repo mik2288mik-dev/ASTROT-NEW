@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 import { getPool } from '../db';
+import { isOneTimeProductId } from '../oneTimeProducts';
 import { ACTIONS } from '../neboOps';
 import { ACTION_LABELS, STEP_LABELS } from '../journeyTelemetry';
 import { TRACE_LABELS, TRACE_SCREEN_LABELS } from '../appTelemetry';
@@ -8,7 +9,6 @@ import {
   PERSON_SOURCE_JOINS,
   PERSON_SOURCE_SQL,
   planLabel,
-  planPriceRub,
   PROVIDER_LABELS,
   SCREEN_LABELS,
 } from '../productMetrics';
@@ -43,7 +43,11 @@ const iso = (value: unknown) => {
 const PERSON_FIELDS = `u.id, u.name, u.is_guest, u.auth_provider, u.platform, u.created_at,
   ${PERSON_SOURCE_SQL} AS source,
   NULLIF(GREATEST(COALESCE(u.premium_until, '-infinity'::timestamptz),
-    COALESCE((SELECT MAX(pe.ends_at) FROM premium_entitlements pe WHERE pe.user_id = u.id AND pe.status = 'active') AT TIME ZONE 'UTC', '-infinity'::timestamptz)),
+    COALESCE((SELECT MAX(pe.ends_at) FROM premium_entitlements pe WHERE pe.user_id = u.id
+      AND pe.tier_name = 'premium' AND pe.status IN ('active', 'cancelled')
+      AND pe.entitlement_state IN ('gift','paid','grace','store_trial','cancelled_active')
+      AND pe.source NOT LIKE 'rustore_sandbox%' AND COALESCE(pe.metadata->>'sandbox','false') <> 'true'
+    ) AT TIME ZONE 'UTC', '-infinity'::timestamptz)),
     '-infinity'::timestamptz) AS premium_until,
   NULLIF(GREATEST(
     COALESCE((SELECT MAX(e.occurred_at) FROM user_app_events e WHERE e.user_id = u.id
@@ -252,12 +256,12 @@ export async function getPersonStory(id: string, options: { days?: number; inclu
           CHANNEL_LABELS[String(p.distributionChannel || '')]].filter(Boolean).join(' · ') || undefined });
       continue;
     }
+    const product = String(p.productId || '');
     const titles: Record<string, string> = {
-      payment_confirmed: p.paymentType === 'one_time' ? 'Разовая покупка' : 'Оплатил Premium', trial_started: 'Начал пробный период', subscription_grace: 'Продление ждёт оплаты',
+      payment_confirmed: p.paymentType === 'one_time' || isOneTimeProductId(product) ? 'Разовая покупка' : 'Оплатил Premium', trial_started: 'Начал пробный период', subscription_grace: 'Продление ждёт оплаты',
       subscription_cancelled: 'Отключил автопродление', subscription_expired: 'Premium закончился', subscription_resumed: 'Подписка восстановлена',
       payment_refunded: 'Возврат денег', support_ticket: 'Написал в поддержку', ai_error: 'Не получился текст от ИИ', technical_error: 'Ошибка на сервере',
     };
-    const product = String(p.productId || '');
     const confirmedRub = typeof p.amountMinor === 'number' && Number.isFinite(p.amountMinor) && p.amountMinor >= 0
       ? (p.amountMinor / 100)
       : (typeof p.amountRub === 'number' && Number.isFinite(p.amountRub) && p.amountRub >= 0 ? p.amountRub : null);
@@ -266,7 +270,8 @@ export async function getPersonStory(id: string, options: { days?: number; inclu
         ? `${confirmedRub.toFixed(2).replace(/\.00$/, '')} ${p.currency && p.currency !== 'RUB' ? String(p.currency) : '₽'}`
         : 'сумма не передана провайдером')
       : null;
-    const note = [product ? planLabel(product) : null, amountLabel,
+    const billingSources: Record<string,string> = { google_play: 'Google Play', rustore: 'RuStore', telegram_stars: 'Telegram Stars', yookassa: 'ЮKassa' };
+    const note = [billingSources[p.provider], product ? planLabel(product) : null, amountLabel,
       p.sandbox === true ? 'тестовая оплата' : null, p.errorCode ? String(p.errorCode) : null].filter(Boolean).join(' · ') || undefined;
     const kind: StoryStep['kind'] = row.event_type.endsWith('error') ? 'error' : row.event_type === 'support_ticket' ? 'action' : 'money';
     steps.push({ at, kind, text: titles[row.event_type] || row.event_type, note });
