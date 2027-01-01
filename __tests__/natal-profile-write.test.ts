@@ -10,6 +10,7 @@ const mockApiFetch = jest.fn();
 jest.mock('../services/apiClient', () => ({ apiFetch: (...args: unknown[]) => mockApiFetch(...args) }));
 jest.mock('../services/sessionService', () => ({ getTelegramInitDataHeaders: () => ({}) }));
 jest.mock('../services/accountAuthService', () => ({}));
+jest.mock('../services/mobileBuildIdentity', () => ({ getMobileBuildIdentity: async () => ({}) }));
 jest.mock('../lib/db', () => ({
   db: { users: { get: (...args: unknown[]) => mockGetUser(...args), updateExisting: (...args: unknown[]) => mockUpdateUser(...args), ensureReferralCode: async () => 'TEST' } },
   getPool: () => ({ query: async () => ({ rows: [] }) }),
@@ -29,6 +30,9 @@ import handler from '../pages/api/users/[id]';
 import { chartsForOwner, saveDisplayName, getProfile, type ChartListItem } from '../services/storageService';
 import { toPublicAppProfile } from '../lib/auth/profile';
 import type { AppUserContext } from '../lib/auth/appAuth';
+import { completeEntry } from '../services/canvasAccess';
+import type { UserProfile } from '../types';
+import { canonicalNatalChart } from './fixtures/canonicalNatalChart';
 
 async function request(body: Record<string, unknown>, method = 'POST') {
   const response = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() };
@@ -90,6 +94,57 @@ describe('birth profile writes use the canonical snapshot transaction', () => {
     expect(chartsForOwner(charts, '-83').map(chart => chart.id)).toEqual([3]);
     expect(chartsForOwner(charts, '42').map(chart => chart.id)).toEqual([1]);
     expect(chartsForOwner(charts, '100')).toEqual([]);
+  });
+
+  it('keeps the selected birth city through both saves and a stale chart response', async () => {
+    const birthPlace = 'Советск, Калининградская область, Россия';
+    const coordinates = { lat: 55.08, lon: 21.88, timezone: 'Europe/Kaliningrad' };
+    const city = { ...coordinates, name: 'Советск', label: birthPlace };
+    const old = canonicalNatalChart({ birthPlace: 'Советск, Кировская область, Россия',
+      coordinates: { lat: 57.58, lon: 48.96, timezone: 'Europe/Kirov' } });
+    const selected = canonicalNatalChart({ birthPlace, coordinates });
+    const save = async (url: string, options: RequestInit) => {
+      expect(url).toBe('/api/users/42');
+      const res = await request(JSON.parse(String(options.body)), options.method);
+      return Response.json(res.json.mock.calls[0][0], { status: res.status.mock.calls[0][0] });
+    };
+    mockApiFetch
+      .mockResolvedValueOnce(Response.json({ documents: ['terms', 'personal_data'].map(documentType => ({ documentType, accepted: true })) }))
+      .mockImplementationOnce(save)
+      .mockResolvedValueOnce(Response.json({ charts: [{ subject_type: 'self', chart_data: old }] }))
+      .mockResolvedValueOnce(Response.json({ chart_data: selected }))
+      .mockImplementationOnce(save);
+    await completeEntry({ id: '42', language: 'ru' } as UserProfile, {
+      name: 'Анна', gender: 'female', birthDate: '1990-01-01', birthTime: '08:15', birthPlace, city,
+    });
+    expect(mockEnsureChart).toHaveBeenCalledTimes(2);
+    for (const [args] of mockEnsureChart.mock.calls) {
+      expect(args).toMatchObject({ userId: '42', birthPlace, coordinates });
+    }
+    const [url, options] = mockApiFetch.mock.calls[3];
+    expect(url).toBe('/api/charts');
+    expect(JSON.parse(options.body)).toMatchObject({
+      birthPlace, latitude: coordinates.lat, longitude: coordinates.lon, timezone: coordinates.timezone,
+    });
+    expect(mockUpdateUser.mock.calls.map(([, data]) => data.is_setup)).toEqual([false, true]);
+  });
+
+  it('never sends coordinates from a superseded selection with manually corrected text', async () => {
+    mockApiFetch
+      .mockResolvedValueOnce(Response.json({ documents: ['terms', 'personal_data'].map(documentType => ({ documentType, accepted: true })) }))
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(Response.json({ charts: [{ subject_type: 'self', chart_data: canonicalNatalChart() }] }))
+      .mockResolvedValueOnce(Response.json({}));
+    await completeEntry({ id: '42', language: 'ru' } as UserProfile, {
+      name: 'Анна', gender: null, birthDate: '1990-01-01', birthTime: '08:15', birthPlace: ' Москва ',
+      city: { label: 'Казань, Россия', name: 'Казань', lat: 55.79, lon: 49.12, timezone: 'Europe/Moscow' },
+    });
+    expect(JSON.parse(mockApiFetch.mock.calls[1][1].body)).toMatchObject({
+      birthPlace: 'Москва', birthLatitude: null, birthLongitude: null, birthTimezone: null,
+    });
+    expect(JSON.parse(mockApiFetch.mock.calls[3][1].body)).toMatchObject({
+      birthPlace: 'Москва', birthLatitude: 55.75, birthLongitude: 37.62, birthTimezone: 'Europe/Moscow',
+    });
   });
 
   it('creates the complete snapshot before applying profile attributes and never rewrites birth fields afterward', async () => {

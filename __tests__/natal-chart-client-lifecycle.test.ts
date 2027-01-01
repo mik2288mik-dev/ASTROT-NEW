@@ -63,6 +63,14 @@ describe('natal chart client lifecycle', () => {
     expect(mockApiFetch.mock.calls.filter((call) => call[1].method === 'POST')).toHaveLength(1);
   });
 
+  it.each([{ place: 'Kazan' }, { latitude: 55.79 }, { longitude: 49.12 }, { timezone: 'Europe/Samara' }])(
+    'does not cache a new calculation with a different birth city: %j', async (location) => {
+      const wrong = { ...chart, birth: { ...chart.birth!, ...location } };
+      mockApiFetch.mockResolvedValueOnce(response({ charts: [] })).mockResolvedValueOnce(response({ chart_data: wrong }));
+      await expect(getOrCalculateChart(profile)).rejects.toMatchObject({ code: 'CHART_LOCATION_MISMATCH' });
+      expect(mockCacheWrite).not.toHaveBeenCalled();
+    });
+
   it('does not turn a failed database read into a new calculation', async () => {
     mockApiFetch.mockResolvedValueOnce({ ok: false, status: 503 });
     await expect(getOrCalculateChart(profile)).rejects.toMatchObject({ code: 'CHART_READ_FAILED' });

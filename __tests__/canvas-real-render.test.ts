@@ -41,6 +41,7 @@ import type { UserProfile } from '../types';
 import { normalizeDisplayName } from '../lib/displayName';
 import { buildNatalInterpretation } from '../lib/natalInterpretation';
 import { canonicalNatalChart } from './fixtures/canonicalNatalChart';
+import { createBirthCitySearch, type BirthCity } from '../services/canvasAccess';
 
 jest.mock('../components/nebo/PeriodViews', () => ({}));
 
@@ -108,6 +109,72 @@ function loadCanvasComponent() {
 }
 
 describe('CanvasApp real-account render smoke', () => {
+  test('birth city input ignores late results, stale taps and edits after a selection', async () => {
+    jest.useFakeTimers();
+    const pending = new Map<string, (response: Response) => void>();
+    // Deliberately finish requests even after cancellation, as a slow WebView can.
+    const fetchCity = jest.spyOn(globalThis, 'fetch').mockImplementation((url) =>
+      new Promise<Response>((resolve) => pending.set(new URL(String(url)).searchParams.get('name')!, resolve)));
+    const search = createBirthCitySearch();
+    const enter = jest.fn();
+    const Component = loadCanvasComponent();
+    const app = new Component({ start: 'entry', account: 'guest', access: {
+      cities: (text: string) => search.search(text, (entCities: BirthCity[]) => app.setState({ entCities })),
+      cancelCitySearch: search.cancel, enter,
+    } });
+    const field = () => app.renderVals().entry;
+    const type = (value: string) => field().cityIn({ target: { value } });
+    const answer = async (q: string, results: unknown[]) => {
+      pending.get(q)!(Response.json({ results }));
+      await jest.advanceTimersByTimeAsync(0);
+    };
+    const moscow = { name: 'Москва', country: 'Россия', latitude: 55.75, longitude: 37.62 };
+    const kazan = { name: 'Казань', country: 'Россия', latitude: 55.79, longitude: 49.12 };
+    try {
+      type('Мос');
+      await jest.advanceTimersByTimeAsync(300);
+      type('Каз');
+      expect(fetchCity.mock.calls[0][1]?.signal?.aborted).toBe(true);
+      await jest.advanceTimersByTimeAsync(300);
+      await answer('Каз', [kazan]);
+      await answer('Мос', [moscow]);
+      expect(field().cities).toEqual([{ label: 'Казань, Россия', pick: expect.any(Function) }]);
+      const staleRow = field().cities[0];
+      type('Сов');
+      await jest.advanceTimersByTimeAsync(300);
+      type('Советск');
+      expect(field().hasCities).toBe(false);
+      staleRow.pick();
+      expect(field().cityVal).toBe('Советск');
+      await jest.advanceTimersByTimeAsync(300);
+      await answer('Советск', [
+        { name: 'Советск', country: 'Россия', latitude: null, longitude: null },
+        { name: 'Советск', admin1: 'Кировская область', country: 'Россия', latitude: 57.58, longitude: 48.96, timezone: 'Europe/Kirov' },
+        { name: 'Советск', admin1: 'Калининградская область', country: 'Россия', latitude: 55.08, longitude: 21.88, timezone: 'Europe/Kaliningrad' },
+      ]);
+      field().cities[1].pick();
+      await answer('Сов', [{ name: 'Советский', latitude: 61.36, longitude: 63.58 }]);
+      expect(field().hasCities).toBe(false);
+      app.renderVals().enter();
+      const label = 'Советск, Калининградская область, Россия';
+      expect(enter.mock.calls[0][0]).toMatchObject({ city: label, pick: {
+        label, name: 'Советск', lat: 55.08, lon: 21.88, timezone: 'Europe/Kaliningrad',
+      } });
+      type('Москва');
+      app.renderVals().enter();
+      expect(enter.mock.calls[1][0]).toMatchObject({ city: 'Москва', pick: null });
+      await jest.advanceTimersByTimeAsync(300);
+      type('');
+      await answer('Москва', [moscow]);
+      expect(field().cityVal).toBe('');
+      expect(field().hasCities).toBe(false);
+    } finally {
+      search.cancel();
+      fetchCity.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
   test('VK after Yandex: home, saved people and compatibility use the current chart keys, even without calculations', () => {
     const Component = loadCanvasComponent();
     const me = { id: '-802', name: 'Ватер', birthDate: '2000-02-02', isSetup: true } as UserProfile;

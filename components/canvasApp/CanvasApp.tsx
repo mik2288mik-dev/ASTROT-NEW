@@ -96,7 +96,7 @@ import { attachTranslatorRoot, getUiLanguage, initUiLanguage, setUiLanguage, sub
 import { getAuthSessionMode, hasTelegramMiniAppContext, requiresExplicitAuthentication, resetAuthSessionMode, setAuthSessionMode } from '../../services/authSessionIntent';
 import { authenticateWithProvider, canUseGooglePlaySignIn, getAccountAuthCapabilities, getInstalledPlayRegionMode, clearNativeProviderCredentialState, completePasswordReset, loginWithEmailPassword, registerEmailPassword, requestPasswordReset, verifyEmailPasswordRegistration } from '../../services/accountAuthService';
 import type { NativeIdentityProvider } from '../../services/nativeIdentityAuthBridge';
-import { completeEntry, readableEntryError, searchBirthCities, type BirthCity } from '../../services/canvasAccess';
+import { completeEntry, createBirthCitySearch, readableEntryError, type BirthCity } from '../../services/canvasAccess';
 import { meetsMinimumPasswordLength } from '../../lib/auth/passwordPolicy';
 import { STORE_RELEASE_CONFIG } from '../../lib/storeReleaseConfig';
 import { readableAuthError } from '../../views/AuthGate';
@@ -1295,7 +1295,7 @@ export default function CanvasApp() {
       }
       cancelPurchaseAuth = cancel ?? null;
       let challengeId = '';
-      let cityTimer = 0;
+      const citySearch = createBirthCitySearch();
       const fail = (app: CanvasInstance, error: unknown) => {
         app.setState({ authBusy: false });
         const text = readableAuthError(error);
@@ -1353,11 +1353,13 @@ export default function CanvasApp() {
           void verifyEmailPasswordRegistration(challengeId, code).then(account => { journey.confirmNewAccount(account); cameIn(); }).catch(() => app.setState({ codeState: 'error' }));
         },
         cities: (text: string, app: CanvasInstance) => {
-          window.clearTimeout(cityTimer);
-          cityTimer = window.setTimeout(() => {
-            void searchBirthCities(text).then((cities) => app.setState({ entCities: cities })).catch(() => undefined);
-          }, 300);
+          citySearch.search(text, (cities) => {
+            if (isAccess() && instance.current === app && app.state.screen === 'entry') {
+              app.setState({ entCities: cities });
+            }
+          });
         },
+        cancelCitySearch: citySearch.cancel,
         open: (document: 'terms' | 'consent') => {
           window.open(document === 'terms' ? STORE_RELEASE_CONFIG.termsUrl : STORE_RELEASE_CONFIG.consentUrl, '_blank');
         },
@@ -1396,7 +1398,8 @@ export default function CanvasApp() {
             app.toast(msg);
             return;
           }
-          app.setState({ entryErr: '', entryErrFields: {}, screen: 'calc', calcStep: 0 });
+          citySearch.cancel();
+          app.setState({ entryErr: '', entryErrFields: {}, screen: 'calc', calcStep: 0, entCities: [] });
           const steps = window.setInterval(() => app.setState({ calcStep: Math.min(4, Number((app.state as { calcStep?: number }).calcStep ?? 0) + 1) }), 900);
           const ensureAccount = guestProfilePromise
             ? guestProfilePromise.then((acc) => acc ?? profile ?? startGuestAccount())
@@ -1430,6 +1433,7 @@ export default function CanvasApp() {
           key={`access-${startScreen}-${profile?.id ?? 'anonymous'}`}
           onTelemetryView={(snap: CanvasTraceSnapshot) => updateTrace(profile?.id==null ? null : String(profile.id),snap)}
           ref={(app: CanvasInstance | null) => {
+            if (!app) citySearch.cancel();
             attachCanvas(app);
             if (app && !(app as unknown as { accessReady?: boolean }).accessReady) {
               (app as unknown as { accessReady?: boolean }).accessReady = true;

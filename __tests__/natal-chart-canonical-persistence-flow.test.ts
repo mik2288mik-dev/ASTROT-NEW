@@ -154,6 +154,22 @@ describe('canonical natal calculation persistence', () => {
     expect(mockCalculate).toHaveBeenCalledTimes(1);
   });
 
+  it('reopens the last selected coordinates even when two cities have the same label', async () => {
+    const sameName = { ...input, birthPlace: 'Советск' };
+    const selected = { lat: 55.08, lon: 21.88, timezone: 'Europe/Kaliningrad' };
+    await ensureCanonicalPrimaryChart({ ...sameName, coordinates: { lat: 57.58, lon: 48.96, timezone: 'Europe/Kirov' } });
+    await ensureCanonicalPrimaryChart({ ...sameName, coordinates: selected });
+    const reopened = await ensureCanonicalPrimaryChart({ ...input, birthPlace: profile.birthPlace });
+    expect(reopened.source).toBe('cache');
+    expect(reopened.chart).toMatchObject({
+      birth_place: 'Советск', latitude: selected.lat, longitude: selected.lon, timezone: selected.timezone,
+    });
+    expect(reopened.chart.chart_data.birth).toMatchObject({
+      place: 'Советск', latitude: selected.lat, longitude: selected.lon, timezone: selected.timezone,
+    });
+    expect(mockCalculate).toHaveBeenCalledTimes(2);
+  });
+
   it('shares numeric calculation across distinct people without merging their identities', async () => {
     premium = true;
     const self = await ensureCanonicalPrimaryChart(input);
