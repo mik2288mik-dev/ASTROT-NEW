@@ -180,6 +180,32 @@ describe('payment hotfix regressions and contracts', () => {
     } finally { Reflect.deleteProperty(global, 'window'); }
   });
 
+  it('rechecks only the tapped RuStore order, even when the SDK returns another paid order for that SKU', async () => {
+    const native = {
+      getAvailability: jest.fn().mockResolvedValue({ available: true }),
+      purchaseProduct: jest.fn().mockResolvedValue({ productId: 'spread_one', status: 'PROCESSING' }),
+      acknowledgePurchase: jest.fn().mockResolvedValue({}),
+      getPurchases: jest.fn(),
+    };
+    const { apiFetch, service } = loadOneTimeService(native);
+    apiFetch.mockResolvedValueOnce(jsonResponse({ identities: [{ provider: 'vk' }] }));
+    const result = await service.buyOneTimeProduct('-9001', 'spread_one');
+    if (result.status !== 'pending' || !result.recheck) throw new Error('Expected a pending order');
+    const { orderId } = native.purchaseProduct.mock.calls[0][0];
+    const other = { productId: 'spread_one', orderId: 'other', invoiceId: '215', purchaseId: 'old' };
+    native.getPurchases.mockResolvedValueOnce({ purchases: [other, { ...other, orderId, productId: 'natal_full' }] });
+    await expect(result.recheck()).resolves.toMatchObject({ status: 'pending' });
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(native.acknowledgePurchase).not.toHaveBeenCalled();
+    native.getPurchases.mockResolvedValueOnce({ purchases: [other,
+      { ...other, orderId, invoiceId: '216', purchaseId: 'correct', sandbox: true }] });
+    apiFetch.mockResolvedValueOnce(jsonResponse({ snapshot: { spreadCredits: 1 } }));
+    await expect(result.recheck()).resolves.toMatchObject({ status: 'completed', snapshot: { spreadCredits: 1 } });
+    expect(JSON.parse(apiFetch.mock.calls[1][1].body)).toEqual({ productId: 'spread_one', invoiceId: '216', sandbox: true });
+    expect(native.acknowledgePurchase).toHaveBeenCalledWith({ purchaseId: 'correct' });
+    expect(native.purchaseProduct).toHaveBeenCalledTimes(1);
+  });
+
   it('preserves rich bounded checkout telemetry metadata across channels without leaking PII', () => {
     const payload = canvasCheckoutEvent('failed', {
       channel: 'rustore',

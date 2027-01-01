@@ -36,7 +36,7 @@ import { addFriend, friendErrorText, inviteLink, loadFriends, loadMessages, post
 import { getAmbientState, pauseAmbient, playSoundscape, resumeAmbient, setAmbientTimer, stopAmbient, subscribeAmbient } from '../../services/ambientPlayer';
 import { tracksOfGroup, type SoundGroup } from '../../lib/soundscapes/library';
 import { getCompatScore, sunSignFromDate } from '../../lib/synastry/compatScore';
-import { buyOneTimeProduct, canBuyOneTimeProducts, redeemPlusCode, refreshPurchases, resumePendingPurchases, setCachedPurchasesSnapshot, spendSpreadCredit } from '../../services/oneTimePurchaseService';
+import { buyOneTimeProduct, canBuyOneTimeProducts, redeemPlusCode, refreshPurchases, resumePendingPurchases, setCachedPurchasesSnapshot, spendSpreadCredit, type OneTimePurchaseResult } from '../../services/oneTimePurchaseService';
 import {
   extractRuStoreSubscriptionPricing,
   formatRuStoreMinorPrice,
@@ -907,6 +907,7 @@ export default function CanvasApp() {
       window.location.assign(`/?classic=${flow}`);
     };
     let afterPurchase: ((product: OneTimeProductId) => Promise<void>) | null = null;
+    let refreshOwnedProducts: (() => Promise<void>) | null = null;
     let onPremiumActivated: (() => Promise<void>) | null = null;
     const emitCheckout = (
       profileId: string,
@@ -923,11 +924,90 @@ export default function CanvasApp() {
       if (specific) return specific;
       return fallbackRu;
     };
+    // Both signed-in screens can own purchases, even before a birth chart exists.
+    const restorePurchases = async (app: CanvasInstance) => {
+      if (cancelled || signingOut || instance.current !== app) return;
+      if (!currentProfile?.id || currentProfile.isGuest) {
+        app.setState({ restoring: false, popup: 'signin' });
+        return;
+      }
+      const ownerId = String(currentProfile.id);
+      const view = activeView;
+      const ownsRestore = () => !cancelled && !signingOut && activeView === view
+        && instance.current === app && String(currentProfile?.id) === ownerId;
+      try {
+        let restoredPremium = false;
+        let restoreFailure: string | undefined;
+        if (storeChannel === 'google_play') {
+          const region = playInternationalAuth ? 'international' : await getInstalledPlayRegionMode().catch(() => 'ru' as const);
+          if (!ownsRestore()) return;
+          if (region === 'international') {
+            const results = await restoreGooglePlayPurchases(ownerId);
+            restoredPremium = results.some((item) => item.status === 'completed');
+            restoreFailure = results.find((item) => item.status === 'failed' || item.status === 'inactive' || item.status === 'unavailable')?.reason;
+          } else {
+            const pending = readPendingYooKassaPayment();
+            if (pending) {
+              const restored = await pollYooKassaPaymentStatus(pending.paymentId, { intervalMs: 1_000, timeoutMs: 8_000 });
+              restoredPremium = restored.status === 'completed' && restored.kind === 'subscription'
+                && restored.kind === pending.kind && restored.productId === pending.productId
+                && restored.paymentId === pending.paymentId && restored.entitlement?.isPremium === true;
+              if (restored.status === 'failed' || restored.status === 'pending') restoreFailure = restored.reason;
+            }
+          }
+        } else if (storeChannel === 'rustore' && canUseRuStorePay()) {
+          const results = await restoreRuStorePurchases(ownerId);
+          if (!ownsRestore()) return;
+          restoredPremium = results.some((item) => item.status === 'completed');
+          restoreFailure = results.find((item) => item.status === 'failed' || item.status === 'inactive' || item.status === 'unavailable')?.reason;
+          await resumePendingPurchases(ownerId);
+        }
+        if (!ownsRestore()) return;
+        if (restoredPremium) {
+          try { window.localStorage.setItem('nebo_premium_1rub_redeemed_v1', '1'); } catch {}
+          app.setState({ account: 'plus', owned: true, introRedeemed: true });
+          await onPremiumActivated?.().catch(() => undefined);
+          if (ownsRestore()) app.toast('Покупки восстановлены');
+        } else {
+          await refreshOwnedProducts?.();
+          if (ownsRestore()) app.toast(restoreFailure ? readableCheckoutError(restoreFailure, 'Не получилось проверить покупки. Попробуй позже.') : 'Покупки проверены');
+        }
+      } catch {
+        if (ownsRestore()) app.toast('Не получилось проверить покупки. Попробуй позже.');
+      } finally {
+        if (ownsRestore()) app.setState({ restoring: false });
+      }
+    };
+    const restoreRuStoreOnStart = (profile: UserProfile | null, isCurrent: () => boolean) => {
+      if (!profile?.id || profile.isGuest || storeChannel !== 'rustore' || !canUseRuStorePay()) return;
+      const startupUserId = String(profile.id);
+      void restoreRuStorePurchases(startupUserId).then((results) => {
+        if (!isCurrent() || String(currentProfile?.id) !== startupUserId) return;
+        if (results.some((item) => item.status === 'completed')) {
+          try { window.localStorage.setItem('nebo_premium_1rub_redeemed_v1', '1'); } catch {}
+          instance.current?.setState({ account: 'plus', owned: true, introRedeemed: true });
+          void onPremiumActivated?.().catch(() => undefined);
+        }
+      }).catch(() => undefined);
+      void resumePendingPurchases(startupUserId).then((results) => {
+        if (!isCurrent() || String(currentProfile?.id) !== startupUserId) return;
+        if (results.some((item) => item.status === 'completed')) {
+          void refreshOwnedProducts?.().catch(() => undefined);
+        }
+      }).catch(() => undefined);
+    };
+    let activeCheckout: symbol | null = null;
+    let openYooOrder: {
+      paymentId: string;
+      finish: (result: Extract<OneTimePurchaseResult, { status: 'completed' }>) => Promise<void>;
+    } | null = null;
     // Store checkout router: Google Play (intl) -> Play Billing 9.2.1; Google Play (RU) -> YooKassa; RuStore -> RuStorePay.
     const buy = async (kind: string, label: string) => {
       const app = instance.current;
       const profile = currentProfile;
-      if (!app || !profile?.id || profile.isGuest) return;
+      if (!app || !profile?.id || profile.isGuest || signingOut || cancelled) return;
+      const attempt = Symbol();
+      activeCheckout = attempt;
       if (kind === 'buyMatrix') {
         app.setState({ popup: null, screen: 'plus', plan: 'month' });
         return;
@@ -936,15 +1016,47 @@ export default function CanvasApp() {
       const product = kind === 'gift' ? GIFT_BY_LABEL.find(([pattern]) => pattern.test(label))?.[1] : ONE_TIME_BY_KIND[kind];
       if (!planLabel && !product) { handoff('pay'); return; }
       const profileId = String(profile.id);
+      const checkoutView = activeView;
+      const isCurrentCheckout = () => !cancelled && !signingOut && activeView === checkoutView
+        && activeCheckout === attempt && instance.current === app && String(currentProfile?.id) === profileId;
+      const oracleKind = kind === 'runes' ? 'runes' : kind === 'spread' ? 'tarot' : null;
+      const fromOracleSelection = oracleKind && app.isOracleDrawSelection(oracleKind);
+      const deliverOneTime = async (sku: OneTimeProductId, result: Extract<OneTimePurchaseResult, { status: 'completed' }>) => {
+        if (!isCurrentCheckout()) return;
+        if (storeChannel === 'google_play') setCachedPurchasesSnapshot(result.snapshot, profileId);
+        await afterPurchase?.(sku);
+        if (!isCurrentCheckout()) return;
+        if (sku === 'spread_one' || sku === 'spread_3') {
+          if (fromOracleSelection && oracleKind && app.isOracleDrawSelection(oracleKind)) app.beginPurchasedOracle(oracleKind);
+          else {
+            app.setState({ popup: null, payStage: 0 });
+            app.toast('Расклады добавлены. Их можно использовать в Таро или рунах.');
+          }
+        } else if (result.giftCode) app.setState({ giftCode: result.giftCode, popup: 'giftDone', payStage: 0 });
+        else app.paid();
+      };
+      const waitForOrder = (sku: OneTimeProductId, result: Extract<OneTimePurchaseResult, { status: 'pending' }>) => {
+        app.setState({ popup: 'payPending', payStage: 0 });
+        const recheck = result.recheck;
+        if (!recheck) return;
+        window.setTimeout(() => {
+          if (!isCurrentCheckout()) return;
+          void recheck().then((confirmed) => {
+            if (confirmed.status === 'completed') return deliverOneTime(sku, confirmed);
+          }).catch(() => undefined);
+        }, 3000);
+      };
 
       if (storeChannel === 'google_play') {
         const region = playInternationalAuth
           ? 'international'
           : await getInstalledPlayRegionMode().catch(() => 'ru' as const);
+        if (!isCurrentCheckout()) return;
         if (region === 'international') {
           if (planLabel) {
             emitCheckout(profileId, 'started', { channel: 'google_play', product: planLabel, kind: 'subscription' });
             const result = await requestGooglePlayPayment(profile, planLabel);
+            if (!isCurrentCheckout()) return;
             if (result.status === 'completed') {
               emitCheckout(profileId, 'succeeded', { channel: 'google_play', product: planLabel, kind: 'subscription' });
               try { window.localStorage.setItem('nebo_premium_1rub_redeemed_v1', '1'); } catch {}
@@ -954,8 +1066,8 @@ export default function CanvasApp() {
             } else if (result.status === 'pending') {
               emitCheckout(profileId, 'pending', { channel: 'google_play', product: planLabel, kind: 'subscription', reason: result.reason });
               app.setState({ popup: 'payPending' });
-              window.setTimeout(() => void restoreGooglePlayPurchases(profileId).then((restored) => {
-                if (cancelled || instance.current !== app || String(currentProfile?.id) !== profileId) return;
+              window.setTimeout(() => isCurrentCheckout() && void restoreGooglePlayPurchases(profileId).then((restored) => {
+                if (!isCurrentCheckout()) return;
                 if (restored.some((item) => item.status === 'completed')) {
                   try { window.localStorage.setItem('nebo_premium_1rub_redeemed_v1', '1'); } catch {}
                   app.setState({ account: 'plus', owned: true, introRedeemed: true, popup: 'paidPlus' });
@@ -971,29 +1083,15 @@ export default function CanvasApp() {
             return;
           }
           const oneTimeSku = product as OneTimeProductId;
-          const oracleKind = kind === 'runes' ? 'runes' : kind === 'spread' ? 'tarot' : null;
-          const fromOracleSelection = oracleKind && app.isOracleDrawSelection(oracleKind);
           emitCheckout(profileId, 'started', { channel: 'google_play', product: oneTimeSku, kind: 'one_time' });
           const result = await buyGooglePlayOneTimeProduct(profileId, oneTimeSku);
+          if (!isCurrentCheckout()) return;
           if (result.status === 'completed') {
             emitCheckout(profileId, 'succeeded', { channel: 'google_play', product: oneTimeSku, kind: 'one_time' });
-            setCachedPurchasesSnapshot(result.snapshot, profileId);
-            await afterPurchase?.(oneTimeSku);
-            if (oneTimeSku === 'spread_one' || oneTimeSku === 'spread_3') {
-              if (cancelled || instance.current !== app || String(currentProfile?.id) !== profileId) return;
-              if (fromOracleSelection && oracleKind && app.isOracleDrawSelection(oracleKind)) app.beginPurchasedOracle(oracleKind);
-              else {
-                app.setState({ popup: null, payStage: 0 });
-                app.toast('Расклады добавлены. Их можно использовать в Таро или рунах.');
-              }
-              return;
-            }
-            if (result.giftCode) app.setState({ giftCode: result.giftCode, popup: 'giftDone', payStage: 0 });
-            else app.paid();
+            await deliverOneTime(oneTimeSku, result);
           } else if (result.status === 'pending') {
             emitCheckout(profileId, 'pending', { channel: 'google_play', product: oneTimeSku, kind: 'one_time', reason: result.reason });
-            app.setState({ popup: 'payPending', payStage: 0 });
-            window.setTimeout(() => void resumePendingPurchases(profileId).then(() => afterPurchase?.(oneTimeSku)).catch(() => undefined), 3000);
+            waitForOrder(oneTimeSku, result);
           } else if (result.status === 'cancelled') {
             emitCheckout(profileId, 'cancelled', { channel: 'google_play', product: oneTimeSku, kind: 'one_time' });
           } else {
@@ -1005,6 +1103,7 @@ export default function CanvasApp() {
 
         // Google Play RU account -> YooKassa (gated fail-closed by server env GOOGLE_PLAY_RU_YOOKASSA_ENABLED)
         const ykReady = await canUseYooKassaPayment();
+        if (!isCurrentCheckout()) return;
         if (!ykReady) {
           app.toast('Оплата временно недоступна. Попробуй позже.');
           return;
@@ -1013,10 +1112,14 @@ export default function CanvasApp() {
           kind: planLabel ? 'subscription' : 'one_time',
           productId: (planLabel ?? product) as string,
         });
+        if (!isCurrentCheckout()) return;
         if (!checkout.ok) {
           app.toast('Оплата не прошла. Попробуй ещё раз.');
           return;
         }
+        openYooOrder = product && !planLabel
+          ? { paymentId: checkout.paymentId, finish: (result) => deliverOneTime(product, result) }
+          : null;
         const opened = window.open(checkout.confirmationUrl, '_blank', 'noopener');
         if (!opened) window.location.assign(checkout.confirmationUrl);
         app.setState({ popup: 'payPending', payStage: 0 });
@@ -1030,7 +1133,7 @@ export default function CanvasApp() {
           if (phase === 'started') sdkStartLogged = true;
           emitCheckout(profileId, phase, { channel: 'rustore', product: planLabel, kind: 'subscription' });
         } : undefined);
-        if (cancelled || instance.current !== app || String(currentProfile?.id) !== profileId) return;
+        if (!isCurrentCheckout()) return;
         if (!sdkStartLogged) {
           // Preflight returned before native purchase sheet opened: still record start + exact failure/pending reason.
           emitCheckout(profileId, 'started', { channel: 'rustore', product: planLabel, kind: 'subscription' });
@@ -1055,8 +1158,8 @@ export default function CanvasApp() {
           app.paid();
         } else if (result.status === 'pending') {
           app.setState({ popup: 'payPending' });
-          window.setTimeout(() => void restoreRuStorePurchases(profileId).then((restored) => {
-            if (cancelled || instance.current !== app || String(currentProfile?.id) !== profileId) return;
+          window.setTimeout(() => isCurrentCheckout() && void restoreRuStorePurchases(profileId).then((restored) => {
+            if (!isCurrentCheckout()) return;
             if (restored.some((item) => item.status === 'completed')) {
               try { window.localStorage.setItem('nebo_premium_1rub_redeemed_v1', '1'); } catch {}
               app.setState({ account: 'plus', owned: true, introRedeemed: true, popup: 'paidPlus' });
@@ -1069,37 +1172,15 @@ export default function CanvasApp() {
         return;
       }
       const oneTimeSku = product as OneTimeProductId;
-      const oracleKind = kind === 'runes' ? 'runes' : kind === 'spread' ? 'tarot' : null;
-      const fromOracleSelection = oracleKind && app.isOracleDrawSelection(oracleKind);
       emitCheckout(profileId, 'started', { channel: 'rustore', product: oneTimeSku, kind: 'one_time' });
       const result = await buyOneTimeProduct(profileId, oneTimeSku);
-      if (cancelled || instance.current !== app || String(currentProfile?.id) !== profileId) return;
+      if (!isCurrentCheckout()) return;
       if (result.status === 'completed') {
         emitCheckout(profileId, 'succeeded', { channel: 'rustore', product: oneTimeSku, kind: 'one_time' });
-        await afterPurchase?.(oneTimeSku);
-        if (oneTimeSku === 'spread_one' || oneTimeSku === 'spread_3') {
-          if (cancelled || instance.current !== app || String(currentProfile?.id) !== profileId) return;
-          if (fromOracleSelection && oracleKind && app.isOracleDrawSelection(oracleKind)) app.beginPurchasedOracle(oracleKind);
-          else {
-            app.setState({ popup: null, payStage: 0 });
-            app.toast('Расклады добавлены. Их можно использовать в Таро или рунах.');
-          }
-          return;
-        }
-        if (result.giftCode) app.setState({ giftCode: result.giftCode, popup: 'giftDone', payStage: 0 });
-        else app.paid();
+        await deliverOneTime(oneTimeSku, result);
       } else if (result.status === 'pending') {
         emitCheckout(profileId, 'pending', { channel: 'rustore', product: oneTimeSku, kind: 'one_time', reason: result.reason });
-        app.setState({ popup: 'payPending', payStage: 0 });
-        window.setTimeout(() => void resumePendingPurchases(profileId).then(async (resumed) => {
-          if (cancelled || instance.current !== app || String(currentProfile?.id) !== profileId) return;
-          const finished = resumed.find((item) => item.status === 'completed');
-          if (finished && finished.status === 'completed') {
-            await afterPurchase?.(oneTimeSku);
-            if (finished.giftCode) app.setState({ giftCode: finished.giftCode, popup: 'giftDone', payStage: 0 });
-            else app.paid();
-          }
-        }).catch(() => undefined), 3000);
+        waitForOrder(oneTimeSku, result);
       } else if (result.status === 'cancelled') {
         emitCheckout(profileId, 'cancelled', { channel: 'rustore', product: oneTimeSku, kind: 'one_time' });
       } else {
@@ -1112,18 +1193,27 @@ export default function CanvasApp() {
       const pending = readPendingYooKassaPayment();
       const app = instance.current;
       const profile = currentProfile;
-      if (!pending || !app || !profile?.id) return;
+      if (!pending || !app || !profile?.id || profile.isGuest || signingOut) return;
+      const view = activeView;
       void pollYooKassaPaymentStatus(pending.paymentId, { intervalMs: 1_500, timeoutMs: 15_000 }).then(async (res) => {
-        if (cancelled || instance.current !== app || String(currentProfile?.id) !== String(profile.id)) return;
+        if (cancelled || signingOut || view !== activeView || instance.current !== app || String(currentProfile?.id) !== String(profile.id)) return;
         if (res.status === 'completed') {
+          if (res.paymentId !== pending.paymentId || res.kind !== pending.kind || res.productId !== pending.productId) return;
           if (res.kind === 'subscription') {
+            if (!res.entitlement?.isPremium) return;
             try { window.localStorage.setItem('nebo_premium_1rub_redeemed_v1', '1'); } catch {}
             app.setState({ account: 'plus', owned: true, introRedeemed: true, popup: 'paidPlus' });
-          } else {
-            if (res.snapshot) setCachedPurchasesSnapshot(res.snapshot, String(profile.id));
-            await afterPurchase?.(res.productId as OneTimeProductId);
-            if (res.giftCode) app.setState({ giftCode: res.giftCode, popup: 'giftDone', payStage: 0 });
-            else app.paid();
+            void onPremiumActivated?.().catch(() => undefined);
+          } else if (res.snapshot) {
+            const order = openYooOrder;
+            if (order?.paymentId === pending.paymentId) {
+              openYooOrder = null;
+              await order.finish({ status: 'completed', snapshot: res.snapshot, giftCode: res.giftCode ?? null });
+            } else {
+              // A cold return has no current payKind. Never dispatch the default Premium action.
+              setCachedPurchasesSnapshot(res.snapshot, String(profile.id));
+              await refreshOwnedProducts?.();
+            }
           }
         } else if (res.status === 'cancelled') {
           app.setState({ popup: null, payStage: 0 });
@@ -1488,7 +1578,8 @@ export default function CanvasApp() {
       setCanvasReady(true);
       currentProfile = profile;
       const isGuest = !profile?.id || profile.isGuest;
-      const accountMode = isGuest ? 'guest' : profile.isPremium ? 'plus' : 'free';
+      let accountMode: 'guest' | 'free' | 'plus' = isGuest ? 'guest' : profile.isPremium ? 'plus' : 'free';
+      let browsePurchases: string[][] = [];
       if (initialWinter) {
         try {
           if (window.localStorage.getItem('nebo_winter_notice_seen_v1') !== '1') {
@@ -1502,7 +1593,7 @@ export default function CanvasApp() {
       const todayKey = getMoscowTodayKey();
       const cover = pickForecastCover(todayKey);
       const coverObjectPosition = forecastCoverObjectPosition(cover);
-      const browseOracle = buildCanvasOracle(() => false);
+      const browseOracle = buildCanvasOracle(() => accountMode === 'plus');
       const browseSignTexts = new Map<string, string | null>();
       let browseFeed: NeboFeedPost[] = [];
       let browseMoonDays: unknown[][] | undefined;
@@ -1571,7 +1662,7 @@ export default function CanvasApp() {
         },
         moonDays: browseMoonDays,
         friends: [],
-        purchases: [],
+        purchases: browsePurchases,
         feed: browseFeed,
       });
       renderBrowseNow = () => isBrowse() && root?.render(
@@ -1594,6 +1685,7 @@ export default function CanvasApp() {
             onWelcomeHome={showWelcomeOnHome}
             purchaseStart={purchase}
             guestCheckout={isGuest}
+            restorePurchases={restorePurchases}
             buy={isGuest ? undefined : (kind: string, label: string, app: CanvasInstance, target: unknown) => {
               if (!activeProfile?.id || activeProfile.isGuest) return;
               // These products need the birth data for the promised result, not for account creation.
@@ -1661,7 +1753,24 @@ export default function CanvasApp() {
           />
         </CanvasErrorBoundary>,
       );
+      refreshOwnedProducts = async () => {
+        if (!isBrowse() || !activeProfile?.id || activeProfile.isGuest) return;
+        const snapshot = await refreshPurchases(String(activeProfile.id));
+        if (!isBrowse()) return;
+        browsePurchases = buildCanvasPurchases(activeProfile, snapshot);
+        renderBrowseNow();
+      };
+      afterPurchase = refreshOwnedProducts;
+      onPremiumActivated = async () => {
+        if (!isBrowse() || !activeProfile?.id || activeProfile.isGuest) return;
+        accountMode = 'plus';
+        activeProfile = { ...activeProfile, isPremium: true };
+        currentProfile = activeProfile;
+        renderBrowseNow();
+        await refreshOwnedProducts?.();
+      };
       renderBrowseNow();
+      restoreRuStoreOnStart(activeProfile, isBrowse);
       if (!profile?.isPremium) {
         try {
           const offerStillActive = window.localStorage.getItem('nebo_premium_1rub_redeemed_v1') !== '1';
@@ -2015,8 +2124,9 @@ export default function CanvasApp() {
       let productState: Partial<CanvasRealData> = {};
       let natalOwned = false;
       const reloadPurchases = async () => {
-        if (!loaded?.profile.id) return;
+        if (!loaded?.profile.id || !isApp()) return;
         const snapshot = await refreshPurchases(String(loaded.profile.id));
+        if (!isApp()) return;
         esoAccess = hasEsoAccess(snapshot);
         natalOwned = Boolean(snapshot.natalFull);
         productState = { natalFull: natalOwned, yearAhead: Boolean(snapshot.yearAhead), astroUntil: snapshot.astroUntil ?? null, spreadCredits: snapshot.spreadCredits ?? 0, pendingSpreadKind: readOracleCreditOperation(String(loaded.profile.id))?.kind, questionCredits: snapshot.questionCredits ?? 0, personCredits: snapshot.personCredits ?? 0, posterCredits: snapshot.posterCredits ?? 0, posterPreview: posterSample(), posterPreviews: posterSamples() };
@@ -2092,11 +2202,12 @@ export default function CanvasApp() {
           throw new Error('SPREAD_CREDIT_STATUS_UNKNOWN');
         }
       };
+      refreshOwnedProducts = reloadPurchases;
       onPremiumActivated = async () => {
-        if (!loaded) return;
+        if (!loaded || !isApp()) return;
         const ownerId = String(loaded.profile.id);
         const fresh = await getProfile({ maxAttempts: 2 }).catch(() => null);
-        if (cancelled || String(currentProfile?.id) !== ownerId || (fresh && String(fresh.id) !== ownerId)) return;
+        if (!isApp() || String(currentProfile?.id) !== ownerId || (fresh && String(fresh.id) !== ownerId)) return;
         if (fresh) {
           loaded.profile = fresh;
           currentProfile = fresh;
@@ -2109,6 +2220,7 @@ export default function CanvasApp() {
       };
       afterPurchase = async (product) => {
         await reloadPurchases().catch(() => undefined);
+        if (!isApp()) return;
         if (product === 'natal_full') {
           const value = await ensureNatalUnifiedReading({ userId: String(loaded?.profile.id), chartData: loaded?.chart as NatalChartData, language: getUiLanguage(), tier: 'premium' }).catch(() => null);
           if (value) reading = value;
@@ -2156,49 +2268,6 @@ export default function CanvasApp() {
           app.toast(msg);
           void reloadPurchases();
         } else app.toast(result.reason === 'NETWORK' ? 'Проверь интернет и попробуй ещё раз.' : 'Такой код не подошёл. Проверь буквы и цифры.');
-      };
-      const restorePurchases = async (app: CanvasInstance) => {
-        try {
-          let restoredPremium = false;
-          let restoreFailure: string | undefined;
-          if (loaded?.profile.id) {
-            if (storeChannel === 'google_play') {
-              const region = playInternationalAuth
-                ? 'international'
-                : await getInstalledPlayRegionMode().catch(() => 'ru' as const);
-              if (region === 'international') {
-                const results = await restoreGooglePlayPurchases(String(loaded.profile.id));
-                restoredPremium = results.some((item) => item.status === 'completed');
-                restoreFailure = results.find((item) => item.status === 'failed' || item.status === 'inactive')?.reason;
-              } else {
-                const pendingYk = readPendingYooKassaPayment();
-                if (pendingYk) {
-                  await pollYooKassaPaymentStatus(pendingYk.paymentId, { intervalMs: 1_000, timeoutMs: 8_000 }).catch(() => undefined);
-                }
-              }
-            } else if (canBuyOneTimeProducts()) {
-              const ownerId = String(loaded.profile.id);
-              const subResults = await restoreRuStorePurchases(ownerId);
-              if (cancelled || instance.current !== app || String(currentProfile?.id) !== ownerId) return;
-              restoredPremium = subResults.some((item) => item.status === 'completed');
-              restoreFailure = subResults.find((item) => item.status === 'failed' || item.status === 'inactive')?.reason;
-              await resumePendingPurchases(ownerId);
-              if (cancelled || instance.current !== app || String(currentProfile?.id) !== ownerId) return;
-            }
-          }
-          if (restoredPremium) {
-            try { window.localStorage.setItem('nebo_premium_1rub_redeemed_v1', '1'); } catch {}
-            app.setState({ account: 'plus', owned: true, introRedeemed: true });
-            await onPremiumActivated?.().catch(() => undefined);
-            app.toast('Покупки восстановлены');
-          } else {
-            await reloadPurchases();
-            app.toast(restoreFailure ? readableCheckoutError(restoreFailure, 'Покупки проверены') : 'Покупки проверены');
-          }
-        } catch {
-          app.toast('Не получилось проверить покупки. Попробуй позже.');
-        }
-        app.setState({ restoring: false });
       };
       const refreshNotif = () => {
         if (!loaded?.profile.id || !nativeNotificationsAvailable()) return;
@@ -2312,23 +2381,7 @@ export default function CanvasApp() {
       let esoAccess = false;
       const oracle = buildCanvasOracle(() => Boolean(loaded?.profile.isPremium) || esoAccess);
       void reloadPurchases().catch(() => undefined);
-      if (loaded?.profile.id && !loaded.profile.isGuest && storeChannel === 'rustore' && canUseRuStorePay()) {
-        const startupUserId = String(loaded.profile.id);
-        void restoreRuStorePurchases(startupUserId).then((results) => {
-          if (cancelled || String(currentProfile?.id) !== startupUserId) return;
-          if (results.some((item) => item.status === 'completed')) {
-            try { window.localStorage.setItem('nebo_premium_1rub_redeemed_v1', '1'); } catch {}
-            instance.current?.setState({ account: 'plus', owned: true, introRedeemed: true });
-            void onPremiumActivated?.().catch(() => undefined);
-          }
-        }).catch(() => undefined);
-        void resumePendingPurchases(startupUserId).then((results) => {
-          if (cancelled || String(currentProfile?.id) !== startupUserId) return;
-          if (results.some((item) => item.status === 'completed')) {
-            void reloadPurchases().catch(() => undefined);
-          }
-        }).catch(() => undefined);
-      }
+      restoreRuStoreOnStart(loaded?.profile ?? null, isApp);
       refreshNotif();
       const sharePost = async (payload: { title: string; text: string }, app: CanvasInstance) => {
         try {

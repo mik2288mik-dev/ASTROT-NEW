@@ -1477,6 +1477,21 @@ describe('Canvas settings, welcome and guest checkout screens', () => {
     expect(save).toHaveBeenCalledTimes(6);
   });
 
+  test.each([false, true])('manual restore reaches the store and pending never says paid, noChart=%s', noChart => {
+    const Component = loadCanvasComponent();
+    const restorePurchases = jest.fn();
+    const app = new Component({ start: 'today', account: 'free', noChart, restorePurchases });
+    const home = app.renderVals().n;
+    expect(home.h28Open).toBe(!noChart);
+    expect(home.h28ShowToggleBtn).toBe(noChart);
+    app.setState({ screen: 'purchases', popup: 'payPending' });
+    const controls = app.renderVals();
+    expect(controls.pop.title).toBe('Проверяем оплату');
+    controls.pur.restore();
+    expect(restorePurchases).toHaveBeenCalledWith(app);
+    expect(app.state.account).toBe('free');
+  });
+
   test('the RuStore 1 RUB poster selects the month plan and only starts checkout on the CTA', () => {
     const Component = loadCanvasComponent();
     const buy = jest.fn();

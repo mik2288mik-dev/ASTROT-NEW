@@ -53,7 +53,7 @@ export function canBuyOneTimeProducts(): boolean {
 export type OneTimePurchaseResult =
   | { status: 'completed'; snapshot: PurchasesSnapshot; giftCode: string | null }
   | { status: 'cancelled' }
-  | { status: 'pending'; reason: string }
+  | { status: 'pending'; reason: string; recheck?: () => Promise<OneTimePurchaseResult> }
   | { status: 'unavailable' | 'failed'; reason: string };
 
 // ───────────── what the person owns ─────────────
@@ -170,8 +170,33 @@ async function hasOneTimeRecoveryIdentity(): Promise<boolean | null> {
   }
 }
 
+// A checkout may retry its own order only. A full restore can contain unrelated
+// purchases (including an older invoice for the same consumable).
+function pendingOrder(userId: string, item: PendingPurchase, reason: string): OneTimePurchaseResult {
+  return { status: 'pending', reason, recheck: async () => {
+    const pending = readPending(userId).find((row) => row.orderId === item.orderId
+      && row.productId === item.productId && (!item.invoiceId || item.invoiceId === row.invoiceId));
+    if (!pending) return { status: 'pending', reason };
+    return recheckOrder(userId, pending);
+  } };
+}
+
+async function recheckOrder(userId: string, pending: PendingPurchase): Promise<OneTimePurchaseResult> {
+  if (pending.invoiceId) return validate(userId, pending);
+  const recovered = await bridge()?.getPurchases().catch(() => null);
+  const item = recovered?.purchases?.find((purchase) => purchase.orderId === pending.orderId && purchase.productId === pending.productId);
+  if (item && ['CANCELLED', 'EXPIRED', 'REJECTED', 'REVERSED', 'REFUNDED'].includes(String(item.status).toUpperCase())) {
+    dropPending(userId, pending.orderId);
+    return { status: 'cancelled' };
+  }
+  if (!item?.invoiceId) return pendingOrder(userId, pending, 'RUSTORE_INVOICE_PENDING');
+  const tracked = { ...pending, invoiceId: String(item.invoiceId), purchaseId: item.purchaseId, sandbox: item.sandbox };
+  upsertPending(userId, tracked);
+  return validate(userId, tracked);
+}
+
 async function validate(userId: string, item: PendingPurchase): Promise<OneTimePurchaseResult> {
-  if (!item.invoiceId) return { status: 'pending', reason: 'RUSTORE_INVOICE_PENDING' };
+  if (!item.invoiceId) return pendingOrder(userId, item, 'RUSTORE_INVOICE_PENDING');
   try {
     const response = await apiFetch('/api/payments/rustore/product', {
       method: 'POST',
@@ -193,17 +218,17 @@ async function validate(userId: string, item: PendingPurchase): Promise<OneTimeP
         }
         return { status: 'failed', reason };
       }
-      return { status: 'pending', reason };
+      return pendingOrder(userId, item, reason);
     }
     if (!body?.snapshot || typeof body.snapshot !== 'object' || Array.isArray(body.snapshot)) {
-      return { status: 'pending', reason: 'PRODUCT_VALIDATION_FAILED' };
+      return pendingOrder(userId, item, 'PRODUCT_VALIDATION_FAILED');
     }
     dropPending(userId, item.orderId);
     setSnapshot({ ...EMPTY_PURCHASES, ...body.snapshot }, userId);
     if (item.purchaseId) void bridge()?.acknowledgePurchase({ purchaseId: item.purchaseId }).catch(() => undefined);
     return { status: 'completed', snapshot: body.snapshot, giftCode: body.giftCode ?? null };
   } catch {
-    return { status: 'pending', reason: 'NETWORK' };
+    return pendingOrder(userId, item, 'NETWORK');
   }
 }
 
@@ -212,9 +237,10 @@ export async function resumePendingPurchases(userId: string): Promise<OneTimePur
   if (resolveDistributionChannel() === 'google_play') {
     const region = await getInstalledPlayRegionMode().catch(() => 'ru' as const);
     if (region === 'international') {
-      await restoreGooglePlayPurchases(userId).catch(() => undefined);
-      const refreshed = await refreshPurchases(userId).catch(() => null);
-      return refreshed ? [{ status: 'completed', snapshot: refreshed, giftCode: null }] : [];
+      const restored: OneTimePurchaseResult[] = [];
+      await restoreGooglePlayPurchases(userId, (result) => restored.push(result)).catch(() => undefined);
+      await refreshPurchases(userId).catch(() => null);
+      return restored;
     }
     const pendingYk = readPendingYooKassaPayment();
     if (pendingYk && pendingYk.kind === 'one_time') {
@@ -317,24 +343,13 @@ async function performOneTimePurchase(userId: string, productId: OneTimeProductI
   if (recoveryIdentity === false) return { status: 'unavailable', reason: 'RECOVERY_IDENTITY_REQUIRED' };
   if (recoveryIdentity === null) return { status: 'unavailable', reason: 'RECOVERY_IDENTITY_CHECK_FAILED' };
   const pending = readPending(userId).find((item) => item.productId === productId);
-  if (pending) {
-    if (pending.invoiceId) return validate(userId, pending);
-    const recovered = await native.getPurchases().catch(() => null);
-    const item = recovered?.purchases?.find((purchase) => purchase.orderId === pending.orderId && purchase.productId === productId);
-    if (item && ['CANCELLED', 'EXPIRED', 'REJECTED', 'REVERSED', 'REFUNDED'].includes(String(item.status).toUpperCase())) {
-      dropPending(userId, pending.orderId);
-      return { status: 'cancelled' };
-    }
-    if (!item?.invoiceId) return { status: 'pending', reason: 'RUSTORE_INVOICE_PENDING' };
-    const tracked = { ...pending, invoiceId: String(item.invoiceId), purchaseId: item.purchaseId, sandbox: item.sandbox };
-    upsertPending(userId, tracked);
-    return validate(userId, tracked);
-  }
+  if (pending) return recheckOrder(userId, pending);
   const availability = await native.getAvailability().catch(() => ({ available: false, reason: 'RUSTORE_NOT_AVAILABLE' }));
   if (!availability.available) return { status: 'unavailable', reason: availability.reason || 'RUSTORE_NOT_AVAILABLE' };
 
   const orderId = crypto.randomUUID();
-  upsertPending(userId, { productId, orderId, startedAt: Date.now() });
+  const order = { productId, orderId, startedAt: Date.now() };
+  upsertPending(userId, order);
   let result: NativeProductPurchase;
   try {
     result = await native.purchaseProduct({ productId, appUserId: userId, orderId });
@@ -369,10 +384,10 @@ async function performOneTimePurchase(userId: string, productId: OneTimeProductI
         upsertPending(userId, recovered);
         return validate(userId, recovered);
       }
-      return { status: 'pending', reason };
+      return pendingOrder(userId, order, reason);
     } catch {
       // Cannot verify order state right now; keep pending for resumePendingPurchases().
-      return { status: 'pending', reason };
+      return pendingOrder(userId, order, reason);
     }
   }
   const normalizedStatus = String(result.status || '').trim().toUpperCase();
@@ -382,7 +397,7 @@ async function performOneTimePurchase(userId: string, productId: OneTimeProductI
   }
   if (!result.invoiceId) {
     if (normalizedStatus === 'PROCESSING' || normalizedStatus === 'PENDING' || normalizedStatus === 'INVOICE_CREATED') {
-      return { status: 'pending', reason: 'RUSTORE_INVOICE_PENDING' };
+      return pendingOrder(userId, order, 'RUSTORE_INVOICE_PENDING');
     }
     dropPending(userId, orderId);
     return { status: 'cancelled' };

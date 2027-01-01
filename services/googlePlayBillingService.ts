@@ -430,6 +430,9 @@ async function validateOneTimeWithBackend(
       return { status: 'pending', reason };
     }
 
+    if (!body?.snapshot || typeof body.snapshot !== 'object' || Array.isArray(body.snapshot)) {
+      return { status: 'pending', reason: 'GOOGLE_PLAY_PRODUCT_VALIDATION_FAILED' };
+    }
     const entry = getGooglePlayOneTimeEntry(productId);
     const consumable = typeof body?.consumable === 'boolean'
       ? body.consumable
@@ -479,10 +482,17 @@ export async function buyGooglePlayOneTimeProduct(
 
     const status = String(purchase?.status || '').toUpperCase();
     if (status === 'CANCELLED') return { status: 'cancelled' };
-    if (status === 'PENDING') {
-      return { status: 'pending', reason: 'GOOGLE_PLAY_PURCHASE_PENDING' };
-    }
-    return validateOneTimeWithBackend(purchase, productId, native);
+    const result: OneTimePurchaseResult = status === 'PENDING'
+      ? { status: 'pending', reason: 'GOOGLE_PLAY_PURCHASE_PENDING' }
+      : await validateOneTimeWithBackend(purchase, productId, native);
+    if (result.status !== 'pending' || !purchase.purchaseToken) return result;
+    return { ...result, recheck: async () => {
+      const current = await native.queryPurchases({ productType: 'inapp' });
+      const matched = current.purchases.find((item) => item.purchaseToken === purchase.purchaseToken
+        && (item.productId || item.productIds?.[0]) === entry.sku
+        && String(item.status).toUpperCase() === 'PURCHASED');
+      return matched ? validateOneTimeWithBackend(matched, productId, native) : result;
+    } };
   } catch (error: any) {
     const reason = String(error?.message || error?.code || 'GOOGLE_PLAY_PURCHASE_FAILED');
     if (reason === 'GOOGLE_PLAY_PURCHASE_CANCELLED') return { status: 'cancelled' };
@@ -490,7 +500,10 @@ export async function buyGooglePlayOneTimeProduct(
   }
 }
 
-export async function restoreGooglePlayPurchases(userId: string): Promise<PaymentResult[]> {
+export async function restoreGooglePlayPurchases(
+  userId: string,
+  onOneTime?: (result: OneTimePurchaseResult) => void,
+): Promise<PaymentResult[]> {
   const native = bridge();
   if (!native) return [{ status: 'unavailable', reason: 'GOOGLE_PLAY_BILLING_NOT_AVAILABLE' }];
   if (!isValidUserId(userId)) {
@@ -519,7 +532,8 @@ export async function restoreGooglePlayPurchases(userId: string): Promise<Paymen
       const entry = getGooglePlayOneTimeEntry(sku);
       if (!entry || !purchase.purchaseToken) continue;
       if (String(purchase.status || '').toUpperCase() !== 'PURCHASED') continue;
-      await validateOneTimeWithBackend(purchase, entry.productId, native);
+      const result = await validateOneTimeWithBackend(purchase, entry.productId, native);
+      onOneTime?.(result);
     }
 
     return results;
