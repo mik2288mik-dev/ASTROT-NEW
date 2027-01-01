@@ -30,13 +30,14 @@ export function avatarImageUrl(set: AvatarSet, index: number): string {
   return `/assets/avatars/${set}/${String(index).padStart(2, '0')}.webp`;
 }
 
-const keyOf = (userId: string) => `nebo.avatar.v1:${userId || 'guest'}`;
+const avatarStorageKey = (userId: string) => `nebo.avatar.v1:${userId || 'guest'}`;
+export const isAccountAvatarKey = (key: string) => /^nebo\.avatar\.v1:-?\d+$/.test(key);
 const EVENT = 'nebo-avatar-change';
 const cache = new Map<string, { raw: string; value: AvatarState }>();
 
 function read(userId: string): AvatarState {
   let raw = '';
-  try { raw = localStorage.getItem(keyOf(userId)) || ''; } catch { /* storage may be unavailable */ }
+  try { raw = localStorage.getItem(avatarStorageKey(userId)) || ''; } catch { /* storage may be unavailable */ }
   const cached = cache.get(userId);
   if (cached && cached.raw === raw) return cached.value;
   let value = EMPTY_AVATAR;
@@ -47,10 +48,44 @@ function read(userId: string): AvatarState {
   return value;
 }
 
-export function saveAvatar(userId: string, patch: Partial<AvatarState>) {
+export function saveAvatar(userId: string, patch: Partial<AvatarState>): boolean {
   const next = { ...read(userId), ...patch };
-  try { localStorage.setItem(keyOf(userId), JSON.stringify(next)); } catch { /* storage may be unavailable */ }
+  try { localStorage.setItem(avatarStorageKey(userId), JSON.stringify(next)); } catch { return false; }
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(EVENT));
+  return true;
+}
+
+export function forgetAvatar(userId: string) {
+  cache.delete(userId);
+  try { localStorage.removeItem(avatarStorageKey(userId)); } catch { /* unavailable storage */ }
+}
+
+// Canvas numbers the same two image sets continuously, starting at one.
+export function canvasAvatar(owner: string | number | undefined, guest: boolean) {
+  if (!owner || guest) return undefined;
+  const userId = String(owner);
+  const value = read(userId);
+  const set = value.set === 'zveri' ? 'zveri' : 'cats';
+  const index = Number.isInteger(value.index) && value.index > 0 && value.index <= AVATAR_SET_SIZE[set] ? value.index : 0;
+  const photo = value.kind === 'photo' && typeof value.photo === 'string' && /^data:image\/(jpeg|webp|png);base64,/.test(value.photo) ? value.photo : '';
+  return {
+    initial: {
+      ava: value.kind === 'set' && index ? index + (set === 'cats' ? 0 : AVATAR_SET_SIZE.cats) : 0,
+      avaBg: Number.isInteger(value.bg) && AVATAR_BACKGROUNDS[value.bg] ? value.bg : 0,
+      avaCustom: photo,
+      avaTries: Number.isSafeInteger(value.tries) && value.tries > 0 ? value.tries : 0,
+    },
+    photoToAvatar,
+    save({ ava, avaBg, avaCustom, avaTries }: { ava: number; avaBg: number; avaCustom: string; avaTries: number }) {
+      const pack = ava > AVATAR_SET_SIZE.cats ? 'zveri' : 'cats';
+      const number = pack === 'zveri' ? ava - AVATAR_SET_SIZE.cats : ava;
+      if (!avaCustom && (!Number.isInteger(number) || number < 1 || number > AVATAR_SET_SIZE[pack])) return false;
+      return saveAvatar(userId, {
+        kind: avaCustom ? 'photo' : 'set', photo: avaCustom, bg: avaBg, tries: avaTries,
+        ...(avaCustom ? {} : { set: pack, index: number }),
+      });
+    },
+  };
 }
 
 export function useAvatar(userId: string): [AvatarState, (patch: Partial<AvatarState>) => void] {

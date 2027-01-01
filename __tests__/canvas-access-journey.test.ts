@@ -25,6 +25,19 @@ describe('Canvas sign-in and shop continuation', () => {
     expect(after.takePurchase(account, now)).toBeNull();
   });
 
+  test.each([
+    { screen:'shop', popup:'redeem' },
+    { screen:'purchases', popup:null },
+    { screen:'shop', popup:'packs', packSel:'p3' },
+    { screen:'gift', giftPlan:'y', giftHow:'code', popup:null },
+  ])('restores $screen $popup without carrying a code or placing an order', target => {
+    const session = memoryStorage();
+    createCanvasAccessJourney(session).savePurchase({ ...target, code:'private', redeemCode:'private', payKind:'gift' }, now);
+    const signedIn = createCanvasAccessJourney(session);
+    expect(signedIn.takePurchase(account, now)).toEqual(target);
+    expect(signedIn.takePurchase(account, now)).toBeNull();
+  });
+
   test('restores only known shop product, choices and screens; expired and cancelled intents are discarded', () => {
     expect(purchaseReturnState({ screen: 'shop', popup: 'packs', packSel: 'u30', url: 'https://other.invalid' }))
       .toEqual({ screen: 'shop', popup: 'packs', packSel: 'u30' });

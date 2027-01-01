@@ -195,6 +195,17 @@ describe('account authentication runtime hardening', () => {
     expect(runtimeWindow.sessionStorage.clear).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps only owner-scoped avatars across sign-out and discards guest and session data', async () => {
+    const storage = runtimeWindow.localStorage;
+    const accounts = { 'nebo.avatar.v1:-802': 'cat', 'nebo.avatar.v1:206': 'photo' };
+    Object.assign(storage, accounts, { 'nebo.avatar.v1:guest': 'guest', 'nebo.avatar.v1:206.bad': 'bad', profile: 'former' });
+    (storage.getItem as jest.Mock).mockImplementation((key: string) => storage[key] ?? null);
+    (storage.setItem as jest.Mock).mockClear();
+    await clearAppSessionAndLocalData();
+    expect(storage.clear).toHaveBeenCalledTimes(1);
+    expect(Object.fromEntries((storage.setItem as jest.Mock).mock.calls)).toEqual(accounts);
+  });
+
   it.each(['signed_out', 'deleted'] as const)(
     'does not reuse a stale Keystore bearer while auth mode is %s',
     async (mode) => {

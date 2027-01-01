@@ -6,7 +6,7 @@ import { buildWeekTeaser } from '../futurePeriodTeaser';
 import { buildLunarDays } from '../lunarCalendar';
 import { sunSignFromDate } from '../synastry/compatScore';
 import type { NativeNotificationSettings } from '../nativeNotificationPolicy';
-import type { PurchasesSnapshot } from '../oneTimeProducts';
+import { hasSeasonAheadAccess, type PurchasesSnapshot } from '../oneTimeProducts';
 import type { NatalChartData, UserProfile } from '../../types';
 import type { NatalChartDataV2 } from '../natalChartV2Types';
 import { formatDisplayDate } from '../date-utils';
@@ -54,6 +54,7 @@ export type CanvasRealData = {
   period?: CanvasPeriod;
   year?: CanvasYearView & { forCalendarYear?: (year: number) => CanvasYearView };
   yearAhead?: boolean;
+  seasonAheadUntil?: string | null;
   astroUntil?: string | null;
   natalFull?: boolean;
   spreadCredits?: number;
@@ -549,6 +550,10 @@ export function buildCanvasPurchases(profile: UserProfile, snapshot: PurchasesSn
   if (snapshot.astroUntil && Date.parse(snapshot.astroUntil) > Date.now()) rows.push(['chats', 'Безлимит Астролога NEBO', 'чат без ограничений', until(snapshot.astroUntil)]);
   if (snapshot.natalFull) rows.push(['natal', 'Натальная карта целиком', 'навсегда', 'открыта']);
   if (snapshot.yearAhead) rows.push(['calendar', 'Год вперёд', 'навсегда', 'открыт']);
+  if (snapshot.seasonAheadUntil && hasSeasonAheadAccess(snapshot)) {
+    rows.push(['calendar', lang === 'en' ? 'Season ahead' : lang === 'es' ? 'Temporada por delante' : 'Сезон вперёд',
+      lang === 'en' ? '3 months' : lang === 'es' ? '3 meses' : '3 месяца', until(snapshot.seasonAheadUntil)]);
+  }
   if (snapshot.questionCredits) rows.push(['chats', 'Вопросы о карте', 'не сгорают', left(snapshot.questionCredits)]);
   if (snapshot.personCredits) rows.push(['people', 'Разбор пары', 'не сгорает', left(snapshot.personCredits)]);
   if (snapshot.posterCredits) rows.push(['poster', 'Постер', 'можно сделать', left(snapshot.posterCredits)]);

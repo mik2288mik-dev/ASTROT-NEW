@@ -1,6 +1,7 @@
 import { CapacitorHttp, type HttpResponse } from '@capacitor/core';
 import { diagnosticLog } from '../lib/runtimeDiagnostics';
 import { DEVICE_PREFERENCE_KEYS } from '../lib/theme';
+import { isAccountAvatarKey } from '../lib/avatar';
 import { captureAppTrace, currentTraceScreen, traceGeneration, hasTraceIdentity } from './appTelemetryClient';
 import { traceOperation } from '../lib/appTelemetry';
 import {
@@ -968,7 +969,8 @@ export async function clearAppSessionAndLocalData(): Promise<void> {
   if (typeof window !== 'undefined') {
     try {
       // The theme and button colour belong to the device, not the account.
-      const kept = DEVICE_PREFERENCE_KEYS.map((key) => [key, window.localStorage.getItem(key)] as const);
+      const avatarKeys = Object.keys(window.localStorage).filter(isAccountAvatarKey);
+      const kept = [...DEVICE_PREFERENCE_KEYS, ...avatarKeys].map((key) => [key, window.localStorage.getItem(key)] as const);
       window.localStorage.clear();
       window.sessionStorage.clear();
       kept.forEach(([key, value]) => { if (value) window.localStorage.setItem(key, value); });

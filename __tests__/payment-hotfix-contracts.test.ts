@@ -249,8 +249,8 @@ describe('payment hotfix regressions and contracts', () => {
 
   it('routes buyOther/buyMatrix cleanly, restores pending RuStore subscriptions via restoreRuStorePurchases, and never fakes paid tips on pending', () => {
     const canvasApp = read('components/canvasApp/CanvasApp.tsx');
-    expect(canvasApp).toContain("buyOther: 'person_reading'");
-    expect(canvasApp).toContain("if (kind === 'buyMatrix')");
+    expect(canvasApp).toContain("kind === 'buyMatrix' || kind === 'buyOther' || kind === 'buyPerson'");
+    expect(read('lib/canvasApp/checkoutSelection.ts')).toContain("buyPair: 'person_reading'");
     expect(canvasApp).toContain('restoreRuStorePurchases(profileId)');
     expect(canvasApp).not.toContain("if (String(product).startsWith('tips_'))");
   });

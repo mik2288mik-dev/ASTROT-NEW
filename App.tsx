@@ -1,6 +1,7 @@
 
 import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import dynamic from 'next/dynamic';
+import { forgetAvatar } from './lib/avatar';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
 import {
@@ -1490,6 +1491,7 @@ const AppContent: React.FC<{ androidUpdate: ReturnType<typeof useAndroidUpdateGa
         clearQueuedUserAppEvents();
         void clearNativeNotifications();
         if (profile) {
+            if (nextMode === 'deleted') forgetAvatar(String(profile.id));
             clearLocalNatalChart(profile);
             clearNatalUnifiedReadingCache(String(profile.id));
         }
