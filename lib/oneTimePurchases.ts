@@ -1,7 +1,12 @@
 import crypto from 'crypto';
 import type { Pool, PoolClient } from 'pg';
 import { getPool } from './db';
-import { fetchRuStoreInvoice, RuStorePaymentError } from './rustorePayments';
+import { enqueueNeboOpsEvent, wakeNeboOpsDelivery } from './neboOps';
+import {
+  fetchRuStoreInvoice,
+  RuStorePaymentError,
+} from './rustorePayments';
+import { canUseRuStoreSandbox } from './rustoreSandbox';
 import {
   GIFT_CODE_ALPHABET,
   ONE_TIME_PRODUCTS,
@@ -83,29 +88,71 @@ export function generateGiftCode(random: (size: number) => Buffer = crypto.rando
 
 type InvoiceCheck = { productId: OneTimeProductId; purchaseId: string | null; amountKopecks: number | null };
 
-/** The invoice must be paid in full, for this product and this person. */
-export function checkRuStoreInvoice(body: any, expected: { productId: OneTimeProductId; userId: string }): InvoiceCheck {
+/** The invoice must be paid in full, for this app/product/person and confirmed environment. */
+export function checkRuStoreInvoice(
+  body: any,
+  expected: { productId: OneTimeProductId; userId: string; sandbox?: boolean; invoiceId?: string },
+): InvoiceCheck {
+  return verifyInvoice(body, expected, false);
+}
+
+function verifyInvoice(
+  body: any,
+  expected: { productId: OneTimeProductId; userId: string; sandbox?: boolean; invoiceId?: string },
+  requireExistingOwner: boolean,
+): InvoiceCheck {
   const status = String(body?.invoiceStatus || '').toUpperCase();
+  if (['CANCELLED', 'EXPIRED', 'REJECTED', 'REVERSED', 'REFUNDED'].includes(status)) {
+    throw new RuStorePaymentError('RUSTORE_INVOICE_CLOSED', status);
+  }
   if (status !== 'CONFIRMED') throw new RuStorePaymentError('RUSTORE_INVOICE_NOT_PAID', status || 'UNKNOWN');
+  const configuredAppId = String(process.env.RUSTORE_CONSOLE_APP_ID || '').trim();
+  if (
+    configuredAppId
+    && !configuredAppId.includes('_REQUIRED')
+    && body?.appId != null
+    && String(body.appId).trim() !== configuredAppId
+  ) {
+    throw new RuStorePaymentError('RUSTORE_PURCHASE_APP_MISMATCH');
+  }
   const itemCode = String(body?.order?.itemCode || '').trim();
   if (itemCode !== expected.productId) throw new RuStorePaymentError('RUSTORE_PURCHASE_PRODUCT_MISMATCH');
-  const appUserId = body?.appUserId == null ? '' : String(body.appUserId).trim();
-  if (appUserId && appUserId !== expected.userId) throw new RuStorePaymentError('RUSTORE_PURCHASE_USER_MISMATCH');
-  const amount = Number(body?.order?.amountCurrent);
+  if (expected.invoiceId && body?.invoiceId != null && String(body.invoiceId) !== expected.invoiceId) {
+    throw new RuStorePaymentError('RUSTORE_INVOICE_ID_MISMATCH');
+  }
+  if (!requireExistingOwner) {
+    const appUserId = typeof body?.appUserId === 'string' ? body.appUserId.trim() : '';
+    if (!appUserId) throw new RuStorePaymentError('RUSTORE_PURCHASE_ACCOUNT_REQUIRED');
+    if (appUserId !== expected.userId) throw new RuStorePaymentError('RUSTORE_PURCHASE_USER_MISMATCH');
+  }
+  // V2 isolates environments by URL. ONE_STEP / TWO_STEP describe settlement, not sandbox.
+  // Never require the optional V4 subscription marker on an invoice.
+  if (typeof expected.sandbox === 'boolean') {
+    const marker = body?.purchaseType;
+    const contradicts = (marker === 0 || marker === '0') ? !expected.sandbox
+      : (marker === 1 || marker === '1') && expected.sandbox;
+    if (contradicts || (body?.sandbox != null && body.sandbox !== expected.sandbox)) {
+      throw new RuStorePaymentError('RUSTORE_SANDBOX_NOT_ALLOWED');
+    }
+  }
+  const amount = body?.order?.amountCurrent;
   return {
     productId: expected.productId,
     purchaseId: body?.purchaseId ? String(body.purchaseId) : null,
-    amountKopecks: Number.isFinite(amount) ? Math.round(amount) : null,
+    amountKopecks: Number.isSafeInteger(amount) && amount >= 0 ? amount : null,
   };
 }
 
 async function grantPremiumDays(client: PoolClient, userId: string, days: number, source: string, metadata: Record<string, unknown>) {
   const current = await client.query('SELECT premium_until FROM users WHERE id = $1 FOR UPDATE', [userId]);
   if (!current.rows[0]) throw new RuStorePaymentError('USER_NOT_FOUND');
-  const existing = current.rows[0].premium_until ? new Date(current.rows[0].premium_until).getTime() : 0;
+  const sandbox = metadata.sandbox === true;
+  const existing = !sandbox && current.rows[0].premium_until ? new Date(current.rows[0].premium_until).getTime() : 0;
   const base = Math.max(existing, Date.now());
   const endsAt = new Date(base + days * DAY_MS).toISOString();
-  await client.query('UPDATE users SET premium_until = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1', [userId, endsAt]);
+  if (!sandbox) {
+    await client.query('UPDATE users SET premium_until = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1', [userId, endsAt]);
+  }
   await client.query(
     `INSERT INTO premium_entitlements (user_id, tier_name, status, entitlement_state, source, starts_at, ends_at, metadata)
      VALUES ($1, 'premium', 'active', 'gift', $2, CURRENT_TIMESTAMP, $3, $4::jsonb)
@@ -118,15 +165,29 @@ async function grantPremiumDays(client: PoolClient, userId: string, days: number
 
 const CREDIT_COLUMNS = { spread: 'spread_credits', questions: 'question_credits', person: 'person_credits', poster: 'poster_credits' } as const;
 
-/** Spends one credit of a kind. Returns false when there is none left. */
+// These TEXT keys keep test balances and permanent unlocks out of the real account row.
+// The provider ledger always records the authenticated numeric owner.
+function sandboxBalance(userId: string) { return 'rustore:sandbox:' + userId; }
+
+function balanceKeys(userId: string) {
+  return canUseRuStoreSandbox(userId) ? [sandboxBalance(userId), userId] : [userId];
+}
+
+async function debit(userId: string, column: string, db: Pool | PoolClient): Promise<string | null> {
+  for (const key of balanceKeys(userId)) {
+    const result = await db.query(
+      `UPDATE user_product_state SET ${column} = ${column} - 1, updated_at = NOW()
+       WHERE user_id = $1 AND ${column} > 0 RETURNING ${column}`,
+      [key],
+    );
+    if (result.rows[0]) return key;
+  }
+  return null;
+}
+
 async function consumeCredit(userId: string, column: string, pool: Pool): Promise<boolean> {
   await ensureOneTimePurchasesSchema(pool);
-  const result = await pool.query(
-    `UPDATE user_product_state SET ${column} = ${column} - 1, updated_at = NOW()
-     WHERE user_id = $1 AND ${column} > 0 RETURNING ${column}`,
-    [userId],
-  );
-  return Boolean(result.rows[0]);
+  return !!(await debit(userId, column, pool));
 }
 
 export function consumeQuestionCredit(userId: string, pool: Pool = getPool()): Promise<boolean> {
@@ -140,30 +201,44 @@ export function consumePosterCredit(userId: string, pool: Pool = getPool()): Pro
 /** A pair opened with a bought reading stays open: only the first opening spends a credit. */
 export async function unlockPersonReading(userId: string, unlockKey: string, pool: Pool = getPool()): Promise<boolean> {
   await ensureOneTimePurchasesSchema(pool);
-  const known = await pool.query('SELECT 1 FROM person_reading_unlocks WHERE user_id = $1 AND unlock_key = $2', [userId, unlockKey]);
+  const known = await pool.query('SELECT 1 FROM person_reading_unlocks WHERE user_id = ANY($1::text[]) AND unlock_key = $2', [balanceKeys(userId), unlockKey]);
   if (known.rows[0]) return true;
-  if (!(await consumeCredit(userId, 'person_credits', pool))) return false;
-  await pool.query('INSERT INTO person_reading_unlocks (user_id, unlock_key) VALUES ($1, $2) ON CONFLICT DO NOTHING', [userId, unlockKey]);
+  const spentFrom = await debit(userId, 'person_credits', pool);
+  if (!spentFrom) return false;
+  await pool.query('INSERT INTO person_reading_unlocks (user_id, unlock_key) VALUES ($1, $2) ON CONFLICT DO NOTHING', [spentFrom, unlockKey]);
   return true;
 }
 
 export async function readPurchasesSnapshot(userId: string, pool: Pool = getPool()): Promise<PurchasesSnapshot> {
   await ensureOneTimePurchasesSchema(pool);
+  const sandbox = canUseRuStoreSandbox(userId);
   const [state, codes] = await Promise.all([
-    pool.query('SELECT eso_until, season_ahead_until, astro_until, spread_credits, natal_full_at, year_ahead_at, question_credits, person_credits, poster_credits FROM user_product_state WHERE user_id = $1', [userId]),
-    pool.query('SELECT code, months, redeemed_at, created_at FROM plus_gift_codes WHERE buyer_user_id = $1 ORDER BY created_at DESC LIMIT 50', [userId]),
+    pool.query(
+      `SELECT eso_until, season_ahead_until, astro_until, spread_credits, natal_full_at, year_ahead_at,
+              question_credits, person_credits, poster_credits
+       FROM user_product_state WHERE user_id = $1 OR user_id = $2`,
+      [userId, sandbox ? sandboxBalance(userId) : null],
+    ),
+    pool.query(`SELECT code, months, redeemed_at, created_at FROM plus_gift_codes g WHERE buyer_user_id = $1
+      AND ($2::boolean OR NOT EXISTS (SELECT 1 FROM one_time_purchases p
+        WHERE p.provider = 'rustore' AND p.invoice_id = g.invoice_id AND p.sandbox))
+      ORDER BY created_at DESC LIMIT 50`, [userId, sandbox]),
   ]);
-  const row = state.rows[0];
+  const until = (field: string) => {
+    const latest = Math.max(0, ...state.rows.map((row) => row[field] ? new Date(row[field]).getTime() : 0));
+    return latest ? new Date(latest).toISOString() : null;
+  };
+  const total = (field: string) => state.rows.reduce((sum, row) => sum + Number(row[field] || 0), 0);
   return {
-    esoUntil: row?.eso_until ? new Date(row.eso_until).toISOString() : null,
-    seasonAheadUntil: row?.season_ahead_until ? new Date(row.season_ahead_until).toISOString() : null,
-    astroUntil: row?.astro_until ? new Date(row.astro_until).toISOString() : null,
-    spreadCredits: Number(row?.spread_credits || 0),
-    natalFull: Boolean(row?.natal_full_at),
-    yearAhead: Boolean(row?.year_ahead_at),
-    questionCredits: Number(row?.question_credits || 0),
-    personCredits: Number(row?.person_credits || 0),
-    posterCredits: Number(row?.poster_credits || 0),
+    esoUntil: until('eso_until'),
+    seasonAheadUntil: until('season_ahead_until'),
+    astroUntil: until('astro_until'),
+    spreadCredits: total('spread_credits'),
+    natalFull: state.rows.some((row) => row.natal_full_at),
+    yearAhead: state.rows.some((row) => row.year_ahead_at),
+    questionCredits: total('question_credits'),
+    personCredits: total('person_credits'),
+    posterCredits: total('poster_credits'),
     giftCodes: codes.rows.map((code: any) => ({
       code: String(code.code),
       months: Number(code.months),
@@ -190,6 +265,7 @@ export type VerifiedOneTimePurchaseInput = {
   purchaseId?: string | null;
   amountKopecks?: number | null;
   sandbox?: boolean;
+  requireExistingOwner?: boolean;
 };
 
 /**
@@ -215,13 +291,21 @@ export async function applyVerifiedOneTimePurchase(
       : new OneTimePurchaseError('PURCHASE_INVOICE_ID_REQUIRED');
   }
 
+  const sandbox = input.provider === 'rustore' && input.sandbox === true;
+  if (sandbox && !canUseRuStoreSandbox(input.userId)) throw new RuStorePaymentError('RUSTORE_SANDBOX_NOT_ALLOWED');
+  const balanceId = sandbox ? sandboxBalance(input.userId) : input.userId;
   await ensureOneTimePurchasesSchema(pool);
   const client = await pool.connect();
   let giftCode: string | null = null;
   let alreadyApplied = false;
+  let queuedOpsNotification = false;
   try {
     await client.query('BEGIN');
-    const inserted = await client.query(
+    if (sandbox) {
+      // The same server migration gates all test credits and subscriptions.
+      await client.query('SELECT is_sandbox FROM store_purchases LIMIT 0');
+    }
+    const inserted = input.requireExistingOwner ? { rows: [] } : await client.query(
       `INSERT INTO one_time_purchases (user_id, product_id, invoice_id, purchase_id, amount_kopecks, sandbox, provider)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (provider, invoice_id) DO NOTHING
@@ -238,16 +322,27 @@ export async function applyVerifiedOneTimePurchase(
     );
     if (!inserted.rows[0]) {
       const owner = await client.query(
-        'SELECT user_id FROM one_time_purchases WHERE provider = $1 AND invoice_id = $2',
+        input.provider === 'rustore'
+          ? 'SELECT user_id, sandbox, product_id, purchase_id FROM one_time_purchases WHERE provider = $1 AND invoice_id = $2 FOR UPDATE'
+          : 'SELECT user_id FROM one_time_purchases WHERE provider = $1 AND invoice_id = $2',
         [input.provider, invoiceId],
       );
-      if (owner.rows[0] && String(owner.rows[0].user_id) !== input.userId) {
+      const existing = owner.rows[0];
+      if (!existing && input.provider === 'rustore') throw new RuStorePaymentError('RUSTORE_PURCHASE_ACCOUNT_REQUIRED');
+      if (existing && String(existing.user_id) !== input.userId) {
         throw input.provider === 'rustore'
           ? new RuStorePaymentError('RUSTORE_PURCHASE_OWNED_BY_ANOTHER_USER')
           : new OneTimePurchaseError('PURCHASE_OWNED_BY_ANOTHER_USER');
       }
+      if (input.provider === 'rustore') {
+        if (existing.sandbox !== sandbox) throw new RuStorePaymentError('RUSTORE_SANDBOX_NOT_ALLOWED');
+        if (existing.product_id !== input.productId) throw new RuStorePaymentError('RUSTORE_PURCHASE_PRODUCT_MISMATCH');
+        if (existing.purchase_id && input.purchaseId && existing.purchase_id !== input.purchaseId) {
+          throw new RuStorePaymentError('RUSTORE_PURCHASE_ID_MISMATCH');
+        }
+      }
       alreadyApplied = true;
-      const existingCode = await client.query('SELECT code FROM plus_gift_codes WHERE invoice_id = $1', [invoiceId]);
+      const existingCode = await client.query('SELECT code FROM plus_gift_codes WHERE invoice_id = $1 AND buyer_user_id = $2', [invoiceId, input.userId]);
       giftCode = existingCode.rows[0]?.code ?? null;
     } else {
       const grant = product.grant;
@@ -257,7 +352,7 @@ export async function applyVerifiedOneTimePurchase(
            ON CONFLICT (user_id) DO UPDATE
              SET eso_until = GREATEST(COALESCE(user_product_state.eso_until, NOW()), NOW()) + make_interval(days => $2),
                  updated_at = NOW()`,
-          [input.userId, grant.days],
+          [balanceId, grant.days],
         );
       } else if (grant.kind === 'season_days') {
         await client.query(
@@ -265,7 +360,7 @@ export async function applyVerifiedOneTimePurchase(
            ON CONFLICT (user_id) DO UPDATE
              SET season_ahead_until = GREATEST(COALESCE(user_product_state.season_ahead_until, NOW()), NOW()) + make_interval(days => $2),
                  updated_at = NOW()`,
-          [input.userId, grant.days],
+          [balanceId, grant.days],
         );
       } else if (grant.kind === 'astro_days') {
         await client.query(
@@ -273,25 +368,25 @@ export async function applyVerifiedOneTimePurchase(
            ON CONFLICT (user_id) DO UPDATE
              SET astro_until = GREATEST(COALESCE(user_product_state.astro_until, NOW()), NOW()) + make_interval(days => $2),
                  updated_at = NOW()`,
-          [input.userId, grant.days],
+          [balanceId, grant.days],
         );
       } else if (grant.kind === 'credit') {
         const column = CREDIT_COLUMNS[grant.credit];
         await client.query(
           `INSERT INTO user_product_state (user_id, ${column}) VALUES ($1, $2)
            ON CONFLICT (user_id) DO UPDATE SET ${column} = user_product_state.${column} + $2, updated_at = NOW()`,
-          [input.userId, grant.amount],
+          [balanceId, grant.amount],
         );
       } else if (grant.kind === 'unlock') {
         const column = grant.unlock === 'natal' ? 'natal_full_at' : 'year_ahead_at';
         await client.query(
           `INSERT INTO user_product_state (user_id, ${column}) VALUES ($1, NOW())
            ON CONFLICT (user_id) DO UPDATE SET ${column} = COALESCE(user_product_state.${column}, NOW()), updated_at = NOW()`,
-          [input.userId],
+          [balanceId],
         );
         // The full chart comes with three questions, as the purchase screen promises.
         if (grant.unlock === 'natal') {
-          await client.query('UPDATE user_product_state SET question_credits = question_credits + 3 WHERE user_id = $1', [input.userId]);
+          await client.query('UPDATE user_product_state SET question_credits = question_credits + 3 WHERE user_id = $1', [balanceId]);
         }
       } else if (grant.kind === 'gift_code') {
         for (let attempt = 0; attempt < 5 && !giftCode; attempt += 1) {
@@ -309,10 +404,34 @@ export async function applyVerifiedOneTimePurchase(
             : new OneTimePurchaseError('GIFT_CODE_GENERATION_FAILED');
         }
       }
+      if (input.provider === 'rustore' && input.sandbox !== true) {
+        const hasProviderAmount = typeof input.amountKopecks === 'number'
+          && Number.isFinite(input.amountKopecks)
+          && input.amountKopecks >= 0;
+        const amountMinor = hasProviderAmount ? Math.round(input.amountKopecks!) : undefined;
+        await enqueueNeboOpsEvent(client, {
+          eventKey: `rustore:onetime:${invoiceId}:payment_confirmed`,
+          eventType: 'payment_confirmed',
+          userId: input.userId,
+          occurredAt: new Date(),
+          payload: {
+            provider: 'rustore',
+            paymentType: 'one_time',
+            productId: product.id,
+            ...(amountMinor !== undefined ? { amountMinor, currency: 'RUB' } : {}),
+            sandbox: false,
+          },
+        });
+        queuedOpsNotification = true;
+      }
     }
     await client.query('COMMIT');
+    if (queuedOpsNotification) wakeNeboOpsDelivery();
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
+    if (sandbox && ['42703', '42P01'].includes(String((error as { code?: string })?.code))) {
+      throw new RuStorePaymentError('RUSTORE_SANDBOX_SCHEMA_REQUIRED');
+    }
     throw error;
   } finally {
     client.release();
@@ -331,9 +450,18 @@ export async function validateOneTimePurchase(input: {
   sandbox: boolean;
 }, pool: Pool = getPool()): Promise<{ snapshot: PurchasesSnapshot; giftCode: string | null; alreadyApplied: boolean }> {
   if (!isOneTimeProductId(input.productId)) throw new RuStorePaymentError('RUSTORE_PRODUCT_NOT_ALLOWED');
+  if (input.sandbox && !canUseRuStoreSandbox(input.userId)) {
+    throw new RuStorePaymentError('RUSTORE_SANDBOX_NOT_ALLOWED');
+  }
   const invoiceId = String(input.invoiceId || '').trim();
+  if (!/^[1-9]\d{0,19}$/.test(invoiceId)) throw new RuStorePaymentError('RUSTORE_INVOICE_ID_REQUIRED');
   const response = await fetchRuStoreInvoice(invoiceId, input.sandbox);
-  const checked = checkRuStoreInvoice(response.body, { productId: input.productId, userId: input.userId });
+  // A missing optional appUserId can only replay an existing real invoice.
+  // Skip the INSERT entirely so a first claim can never use the request as proof.
+  const requireExistingOwner = !input.sandbox && !String(response.body?.appUserId ?? '').trim();
+  const checked = verifyInvoice(response.body, {
+    productId: input.productId, userId: input.userId, sandbox: input.sandbox, invoiceId,
+  }, requireExistingOwner);
   return applyVerifiedOneTimePurchase(
     {
       provider: 'rustore',
@@ -343,6 +471,7 @@ export async function validateOneTimePurchase(input: {
       purchaseId: checked.purchaseId,
       amountKopecks: checked.amountKopecks,
       sandbox: input.sandbox,
+      requireExistingOwner,
     },
     pool,
   );
@@ -350,13 +479,7 @@ export async function validateOneTimePurchase(input: {
 
 /** Uses one bought spread. Returns false when there is none left. */
 export async function consumeSpreadCredit(userId: string, pool: Pool = getPool()): Promise<boolean> {
-  await ensureOneTimePurchasesSchema(pool);
-  const result = await pool.query(
-    `UPDATE user_product_state SET spread_credits = spread_credits - 1, updated_at = NOW()
-     WHERE user_id = $1 AND spread_credits > 0 RETURNING spread_credits`,
-    [userId],
-  );
-  return Boolean(result.rows[0]);
+  return consumeCredit(userId, 'spread_credits', pool);
 }
 
 /** A confirmed reading spends exactly once across retries; no checkout participates. */
@@ -374,12 +497,7 @@ export async function consumeSpreadCreditOnce(userId: string, operationId: strin
       await client.query('COMMIT');
       return true;
     }
-    const debit = await client.query(
-      `UPDATE user_product_state SET spread_credits = spread_credits - 1, updated_at = NOW()
-       WHERE user_id = $1 AND spread_credits > 0 RETURNING spread_credits`,
-      [userId],
-    );
-    if (!debit.rows[0]) {
+    if (!(await debit(userId, 'spread_credits', client))) {
       await client.query('ROLLBACK');
       return false;
     }
@@ -407,11 +525,22 @@ export async function redeemCode(userId: string, rawCode: string, pool: Pool = g
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const gift = await client.query('SELECT code, days, months, redeemed_by FROM plus_gift_codes WHERE code = $1 FOR UPDATE', [code]);
+    const gift = await client.query(
+      `SELECT code, days, months, redeemed_by, buyer_user_id,
+              EXISTS (SELECT 1 FROM one_time_purchases p WHERE p.provider = 'rustore'
+                      AND p.invoice_id = g.invoice_id AND p.sandbox) AS sandbox
+       FROM plus_gift_codes g WHERE code = $1 FOR UPDATE`, [code],
+    );
     if (gift.rows[0]) {
       if (gift.rows[0].redeemed_by) throw new RedeemError('CODE_ALREADY_USED');
       const days = Number(gift.rows[0].days);
-      const premiumUntil = await grantPremiumDays(client, userId, days, 'gift_code', { code, months: Number(gift.rows[0].months) });
+      const sandbox = gift.rows[0].sandbox === true;
+      if (sandbox && (!canUseRuStoreSandbox(userId) || !canUseRuStoreSandbox(gift.rows[0].buyer_user_id))) {
+        throw new RedeemError('CODE_NOT_FOUND');
+      }
+      const premiumUntil = await grantPremiumDays(client, userId, days, sandbox ? 'rustore_sandbox_gift' : 'gift_code', {
+        code, months: Number(gift.rows[0].months), sandbox,
+      });
       await client.query('UPDATE plus_gift_codes SET redeemed_by = $2, redeemed_at = NOW() WHERE code = $1', [code, userId]);
       await client.query('COMMIT');
       return { days, premiumUntil };

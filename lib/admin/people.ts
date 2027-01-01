@@ -253,12 +253,20 @@ export async function getPersonStory(id: string, options: { days?: number; inclu
       continue;
     }
     const titles: Record<string, string> = {
-      payment_confirmed: 'Оплатил Premium', trial_started: 'Начал пробный период', subscription_grace: 'Продление ждёт оплаты',
+      payment_confirmed: p.paymentType === 'one_time' ? 'Разовая покупка' : 'Оплатил Premium', trial_started: 'Начал пробный период', subscription_grace: 'Продление ждёт оплаты',
       subscription_cancelled: 'Отключил автопродление', subscription_expired: 'Premium закончился', subscription_resumed: 'Подписка восстановлена',
       payment_refunded: 'Возврат денег', support_ticket: 'Написал в поддержку', ai_error: 'Не получился текст от ИИ', technical_error: 'Ошибка на сервере',
     };
     const product = String(p.productId || '');
-    const note = [product ? planLabel(product) : null, row.event_type === 'payment_confirmed' && product ? `${planPriceRub(product)} ₽` : null,
+    const confirmedRub = typeof p.amountMinor === 'number' && Number.isFinite(p.amountMinor) && p.amountMinor >= 0
+      ? (p.amountMinor / 100)
+      : (typeof p.amountRub === 'number' && Number.isFinite(p.amountRub) && p.amountRub >= 0 ? p.amountRub : null);
+    const amountLabel = row.event_type === 'payment_confirmed'
+      ? (confirmedRub !== null
+        ? `${confirmedRub.toFixed(2).replace(/\.00$/, '')} ${p.currency && p.currency !== 'RUB' ? String(p.currency) : '₽'}`
+        : 'сумма не передана провайдером')
+      : null;
+    const note = [product ? planLabel(product) : null, amountLabel,
       p.sandbox === true ? 'тестовая оплата' : null, p.errorCode ? String(p.errorCode) : null].filter(Boolean).join(' · ') || undefined;
     const kind: StoryStep['kind'] = row.event_type.endsWith('error') ? 'error' : row.event_type === 'support_ticket' ? 'action' : 'money';
     steps.push({ at, kind, text: titles[row.event_type] || row.event_type, note });

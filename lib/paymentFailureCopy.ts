@@ -42,5 +42,10 @@ export function paymentFailureCopy(
     if (es) return 'RuStore no confirmó un plan Premium activo. Revisa el estado de la suscripción o restaura la compra; no vuelvas a comprarla.';
     return 'RuStore did not confirm an active Premium subscription. Check its status or restore the purchase, do not buy it again.';
   }
+  if (code === 'RUSTORE_SANDBOX_NOT_ALLOWED') {
+    if (ru) return 'Тестовый платёж RuStore доступен только для аккаунта тестировщика. Выключи «Режим тестирования» в RuStore Консоли или войди под аккаунтом тестировщика.';
+    if (es) return 'Los pagos de prueba de RuStore solo están disponibles para cuentas de prueba autorizadas.';
+    return 'RuStore sandbox test payments are only allowed for authorized tester accounts.';
+  }
   return null;
 }

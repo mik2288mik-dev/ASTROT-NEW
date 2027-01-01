@@ -24,13 +24,38 @@ export async function searchBirthCities(query: string, signal?: AbortSignal): Pr
   const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(text)}&count=5&language=${lang}&format=json`;
   const response = await fetch(url, { signal });
   const data = await response.json() as { results?: Array<{ name: string; admin1?: string; country?: string; latitude: number; longitude: number; timezone?: string }> };
-  return (data.results ?? []).map((city) => ({
+  return (data.results ?? []).filter((city) =>
+    city.name?.trim() && Number.isFinite(city.latitude) && Math.abs(city.latitude) <= 90
+    && Number.isFinite(city.longitude) && Math.abs(city.longitude) <= 180,
+  ).map((city) => ({
     label: [city.name, city.admin1, city.country].filter(Boolean).join(', '),
     name: city.name,
     lat: city.latitude,
     lon: city.longitude,
     timezone: city.timezone ?? null,
   }));
+}
+
+/** A new keystroke invalidates the previous result even while the next search is debouncing. */
+export function createBirthCitySearch() {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let active: AbortController | undefined;
+  const cancel = () => {
+    clearTimeout(timer);
+    active?.abort();
+    active = undefined;
+  };
+  const search = (text: string, show: (cities: BirthCity[]) => void) => {
+    cancel();
+    if (text.trim().length < 2) return;
+    const controller = new AbortController();
+    active = controller;
+    timer = setTimeout(async () => {
+      const cities = await searchBirthCities(text, controller.signal).catch(() => []);
+      if (!controller.signal.aborted) show(cities);
+    }, 300);
+  };
+  return { search, cancel };
 }
 
 export async function acceptRequiredDocuments(language: string): Promise<void> {
@@ -89,6 +114,8 @@ export async function completeEntry(profile: UserProfile, draft: EntryDraft): Pr
     }
   }
   await acceptRequiredDocuments(resolveClientLanguage(activeProfile.language));
+  const birthPlace = draft.birthPlace.trim();
+  const city = draft.city?.label.trim() === birthPlace ? draft.city : null;
   const buildPending = (base: UserProfile): UserProfile => ({
     ...base,
     name: draft.name || base.name,
@@ -99,10 +126,10 @@ export async function completeEntry(profile: UserProfile, draft: EntryDraft): Pr
     birthTimeUncertaintyMinutes: null,
     birthTimeRangeStart: null,
     birthTimeRangeEnd: null,
-    birthPlace: draft.city?.label || draft.birthPlace,
-    birthLatitude: draft.city?.lat ?? null,
-    birthLongitude: draft.city?.lon ?? null,
-    birthTimezone: draft.city?.timezone ?? null,
+    birthPlace,
+    birthLatitude: city?.lat ?? null,
+    birthLongitude: city?.lon ?? null,
+    birthTimezone: city?.timezone ?? null,
     isSetup: false,
   });
   let pending = buildPending(activeProfile);
@@ -125,10 +152,9 @@ export async function completeEntry(profile: UserProfile, draft: EntryDraft): Pr
     isSetup: true,
     birthTime: birth?.time?.localTime ?? pending.birthTime,
     birthTimeMode: birth?.time?.mode ?? pending.birthTimeMode,
-    birthPlace: birth?.place || pending.birthPlace,
-    birthTimezone: birth?.timezone || chart.timezone || pending.birthTimezone || null,
-    birthLatitude: Number.isFinite(latitude) ? latitude : pending.birthLatitude,
-    birthLongitude: Number.isFinite(longitude) ? longitude : pending.birthLongitude,
+    birthTimezone: city?.timezone || birth?.timezone || chart.timezone || null,
+    birthLatitude: city?.lat ?? (Number.isFinite(latitude) ? latitude : null),
+    birthLongitude: city?.lon ?? (Number.isFinite(longitude) ? longitude : null),
   };
   clearNatalUnifiedReadingCache(String(finished.id));
   await saveProfile(finished);

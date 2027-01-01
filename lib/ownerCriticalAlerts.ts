@@ -92,6 +92,7 @@ async function sendFilteredFinancialAlerts(limit: number): Promise<number> {
      FROM nebo_ops_outbox
      WHERE status = 'dead'
        AND last_error_code = 'OWNER_SCOPE_FILTERED'
+       AND COALESCE(payload_json->>'sandbox', 'false') <> 'true'
        AND event_type = ANY($1::TEXT[])
        AND attempts < $2
        AND next_attempt_at <= NOW()

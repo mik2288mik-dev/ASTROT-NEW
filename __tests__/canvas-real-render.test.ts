@@ -35,8 +35,15 @@ import { computeNameCompatibility } from '../lib/nameCompatibility';
 import { getRuneDayTheme, getTarotDayTheme } from '../lib/oracleThemes';
 import { ONE_TIME_PRODUCTS } from '../lib/oneTimeProducts';
 import { buildCanvasChapters } from '../lib/canvasApp/natalChapters';
+import { buildCanvasPeople, buildCanvasRealData } from '../lib/canvasApp/realData';
+import type { ChartListItem } from '../services/storageService';
+import type { UserProfile } from '../types';
+import { normalizeDisplayName } from '../lib/displayName';
 import { buildNatalInterpretation } from '../lib/natalInterpretation';
 import { canonicalNatalChart } from './fixtures/canonicalNatalChart';
+import { createBirthCitySearch, type BirthCity } from '../services/canvasAccess';
+
+jest.mock('../components/nebo/PeriodViews', () => ({}));
 
 function loadCanvasComponent() {
   const file = path.join(process.cwd(), 'lib', 'canvasApp', 'canvasLogic.js');
@@ -102,6 +109,131 @@ function loadCanvasComponent() {
 }
 
 describe('CanvasApp real-account render smoke', () => {
+  test('birth city input ignores late results, stale taps and edits after a selection', async () => {
+    jest.useFakeTimers();
+    const pending = new Map<string, (response: Response) => void>();
+    // Deliberately finish requests even after cancellation, as a slow WebView can.
+    const fetchCity = jest.spyOn(globalThis, 'fetch').mockImplementation((url) =>
+      new Promise<Response>((resolve) => pending.set(new URL(String(url)).searchParams.get('name')!, resolve)));
+    const search = createBirthCitySearch();
+    const enter = jest.fn();
+    const Component = loadCanvasComponent();
+    const app = new Component({ start: 'entry', account: 'guest', access: {
+      cities: (text: string) => search.search(text, (entCities: BirthCity[]) => app.setState({ entCities })),
+      cancelCitySearch: search.cancel, enter,
+    } });
+    const field = () => app.renderVals().entry;
+    const type = (value: string) => field().cityIn({ target: { value } });
+    const answer = async (q: string, results: unknown[]) => {
+      pending.get(q)!(Response.json({ results }));
+      await jest.advanceTimersByTimeAsync(0);
+    };
+    const moscow = { name: 'Москва', country: 'Россия', latitude: 55.75, longitude: 37.62 };
+    const kazan = { name: 'Казань', country: 'Россия', latitude: 55.79, longitude: 49.12 };
+    try {
+      type('Мос');
+      await jest.advanceTimersByTimeAsync(300);
+      type('Каз');
+      expect(fetchCity.mock.calls[0][1]?.signal?.aborted).toBe(true);
+      await jest.advanceTimersByTimeAsync(300);
+      await answer('Каз', [kazan]);
+      await answer('Мос', [moscow]);
+      expect(field().cities).toEqual([{ label: 'Казань, Россия', pick: expect.any(Function) }]);
+      const staleRow = field().cities[0];
+      type('Сов');
+      await jest.advanceTimersByTimeAsync(300);
+      type('Советск');
+      expect(field().hasCities).toBe(false);
+      staleRow.pick();
+      expect(field().cityVal).toBe('Советск');
+      await jest.advanceTimersByTimeAsync(300);
+      await answer('Советск', [
+        { name: 'Советск', country: 'Россия', latitude: null, longitude: null },
+        { name: 'Советск', admin1: 'Кировская область', country: 'Россия', latitude: 57.58, longitude: 48.96, timezone: 'Europe/Kirov' },
+        { name: 'Советск', admin1: 'Калининградская область', country: 'Россия', latitude: 55.08, longitude: 21.88, timezone: 'Europe/Kaliningrad' },
+      ]);
+      field().cities[1].pick();
+      await answer('Сов', [{ name: 'Советский', latitude: 61.36, longitude: 63.58 }]);
+      expect(field().hasCities).toBe(false);
+      app.renderVals().enter();
+      const label = 'Советск, Калининградская область, Россия';
+      expect(enter.mock.calls[0][0]).toMatchObject({ city: label, pick: {
+        label, name: 'Советск', lat: 55.08, lon: 21.88, timezone: 'Europe/Kaliningrad',
+      } });
+      type('Москва');
+      app.renderVals().enter();
+      expect(enter.mock.calls[1][0]).toMatchObject({ city: 'Москва', pick: null });
+      await jest.advanceTimersByTimeAsync(300);
+      type('');
+      await answer('Москва', [moscow]);
+      expect(field().cityVal).toBe('');
+      expect(field().hasCities).toBe(false);
+    } finally {
+      search.cancel();
+      fetchCity.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  test('VK after Yandex: home, saved people and compatibility use the current chart keys, even without calculations', () => {
+    const Component = loadCanvasComponent();
+    const me = { id: '-802', name: 'Ватер', birthDate: '2000-02-02', isSetup: true } as UserProfile;
+    const saved = (id: number, name: string) => ({
+      id, user_id: me.id, subject_type: 'saved_person', is_primary: false, name,
+      birth_date: '1997-08-03', chart_data: null,
+    } as unknown as ChartListItem);
+    const real = { ...buildCanvasRealData(me, null, 'ru'), people: buildCanvasPeople([
+      saved(101, 'Соня'), saved(509, 'Игорь'), { ...saved(301, 'Старая'), archived_at: '2025-01-01' },
+    ], 'ru') };
+    const pairPreview = jest.fn().mockReturnValue({ status: 'loading' });
+    const app = new Component({ start: 'today', vr: 'navN4', homeNov: 'true', real, account: 'free', pairPreview });
+    expect(app.renderVals().chip.fullName).toBe('Ватер');
+    app.setState({ screen: 'pair', navHub: null, pairA: 'me', pairB: null, pairPick: 'B' });
+    const list = app.renderVals().pPick.rows;
+    expect(list.map((row: { name: string }) => row.name)).toEqual(['Соня', 'Игорь']);
+    expect(list[0].letter).toBe('С');
+    expect(list[0].meta).not.toContain('undefined');
+    list[0].pick();
+    expect(app.state.pairB).toBe('chart101');
+    const selected = app.renderVals();
+    expect(selected.pairSlotA.name).toBe('Ватер');
+    expect(selected.pairSlotB.name).toBe('Соня');
+    expect(selected.pairSlotB.hasBadge).toBe(false);
+    selected.pairSlotA.pick();
+    app.renderVals().pPick.rows.find((row: { name: string }) => row.name === 'Игорь').pick();
+    app.renderVals().pairInfo.go();
+    expect(app.renderVals().cres.names).toBe('Игорь и Соня');
+    expect(pairPreview).toHaveBeenCalledWith('chart509', 'chart101', expect.any(String));
+    pairPreview.mockClear();
+    app.props.real = { ...real, people: [] };
+    app.setState({ screen: 'pairResult', chartOf: 'chart101' });
+    const stale = app.renderVals();
+    expect(stale.show.pair).toBe(true);
+    expect(stale.who.name).toBe('Ватер');
+    expect(stale.pairSlotB.empty).toBe(true);
+    expect(pairPreview).not.toHaveBeenCalled();
+  });
+
+  test('saved card opens without a demo chapter when its calculation is incomplete or birth time is unknown', () => {
+    const Component = loadCanvasComponent();
+    const profile = { id: '531', name: 'Элина', birthDate: '2000-02-02' } as UserProfile;
+    const incomplete = { schemaVersion: 'natal-chart-data-v2', positions: {}, birth: {} };
+    const unknownTime = canonicalNatalChart({ time: { mode: 'unknown', localTime: null,
+      uncertaintyMinutes: null, rangeStart: null, rangeEnd: null } });
+    for (const chart of [null, incomplete, canonicalNatalChart(), unknownTime]) {
+      const real = { ...buildCanvasRealData(profile, chart as never, 'ru'), people: buildCanvasPeople([{
+        id: 304, user_id: '531', name: 'Виктор', birth_date: '1997-08-03', subject_type: 'saved_person', chart_data: chart,
+      } as unknown as ChartListItem], 'ru') };
+      const app = new Component({ account: 'free', real, start: 'myCharts' });
+      expect(app.renderVals().charts.rows[1].name).toBe('Виктор');
+      app.setState({ screen: 'mine', chartOf: 'chart304', seg: 'natal' });
+      const mine = app.renderVals();
+      expect(mine.who.name).toBe('Виктор');
+      expect(mine.chapterPage.paras).toEqual([]);
+      expect(mine.who.chartMissing === true).toBe(!chart || chart === incomplete);
+    }
+  });
+
   test('renders all main tabs and screens with a real logged-in account (empty friends) without throwing', () => {
     const Component = loadCanvasComponent();
 
@@ -1291,6 +1423,94 @@ test('Canvas renders again without sending the same screen, publishes a changed 
 });
 
 describe('Canvas settings, welcome and guest checkout screens', () => {
+  test('an empty chart does not hide account screens from a previously set up profile', () => {
+    const Component = loadCanvasComponent();
+    const requestSetup = jest.fn();
+    const app = new Component({ account: 'free', start: 'profile', noChart: true, profileSetup: true, requestSetup });
+    app.setState({ screen: 'purchases' });
+    expect(app.state.screen).toBe('purchases');
+    expect(requestSetup).not.toHaveBeenCalled();
+    app.setState({ screen: 'mine', seg: 'natal' });
+    expect(requestSetup).toHaveBeenCalledWith('mine');
+  });
+
+  test.each(['free', 'plus'])('edits the display name from Settings repeatedly for %s without changing account data', async account => {
+    const Component = loadCanvasComponent();
+    const profile = { id: '-802', name: 'Ватер', birthDate: '2000-02-02', isPremium: account === 'plus' } as UserProfile;
+    const save = jest.fn(async (value: string, app) => {
+      const name = normalizeDisplayName(value);
+      if (!name) throw new Error('INVALID_DISPLAY_NAME');
+      app.props.real = buildCanvasRealData({ ...profile, name }, null, 'ru');
+      return name;
+    });
+    const app = new Component({ account, accountId: profile.id, start: 'profile', noChart: account === 'free',
+      real: buildCanvasRealData(profile, null, 'ru'), saveDisplayName: save, vr: 'navN4', homeNov: 'true', forecastCover: 'photo' });
+    app.toast = jest.fn();
+    const nameRow = () => app.renderVals().settingsGroups.find((group: {title: string}) => group.title === 'Мои данные')
+      .rows.find((item: {label: string}) => item.label === 'Имя');
+    expect(nameRow().value).toBe('Ватер');
+    nameRow().go();
+    const popup = () => app.renderVals().pop;
+    expect(popup().editName).toBe(true);
+    expect(popup().nameDraft).toBe('Ватер');
+    popup().onName({ target: { value: '   ' } });
+    await popup().buttons[0].go();
+    expect(popup().nameError).toContain('имя');
+    save.mockRejectedValueOnce(new Error('offline'));
+    popup().onName({ target: { value: 'Миша' } });
+    await popup().buttons[0].go();
+    expect(popup().nameError).toContain('Не удалось');
+    expect(nameRow().value).toBe('Ватер');
+    popup().buttons[1].go();
+    expect(app.state.popup).toBeNull();
+    for (const name of ['Миша', '李 明', 'Ana María', 'Михаил']) {
+      nameRow().go();
+      popup().onName({ target: { value: '  ' + name + '  ' } });
+      const submit = popup().buttons[0].go;
+      await Promise.all([submit(), submit()]);
+      expect(app.renderVals().chip.fullName).toBe(name);
+      expect(nameRow().value).toBe(name);
+      expect(app.state.uname).toBe(name);
+      expect(app.state.account).toBe(account);
+      expect(app.props.accountId).toBe('-802');
+    }
+    expect(save).toHaveBeenCalledTimes(6);
+  });
+
+  test.each([false, true])('manual restore reaches the store and pending never says paid, noChart=%s', noChart => {
+    const Component = loadCanvasComponent();
+    const restorePurchases = jest.fn();
+    const app = new Component({ start: 'today', account: 'free', noChart, restorePurchases });
+    const home = app.renderVals().n;
+    expect(home.h28Open).toBe(!noChart);
+    expect(home.h28ShowToggleBtn).toBe(noChart);
+    app.setState({ screen: 'purchases', popup: 'payPending' });
+    const controls = app.renderVals();
+    expect(controls.pop.title).toBe('Проверяем оплату');
+    controls.pur.restore();
+    expect(restorePurchases).toHaveBeenCalledWith(app);
+    expect(app.state.account).toBe('free');
+  });
+
+  test('the RuStore 1 RUB poster selects the month plan and only starts checkout on the CTA', () => {
+    const Component = loadCanvasComponent();
+    const buy = jest.fn();
+    const app = new Component({ account: 'free', guestCheckout: false, buy });
+    app.setState({ screen: 'today', popup: 'premiumOffer', plan: 'year' });
+    const offer = app.renderVals().premiumOffer;
+    expect(offer.on).toBe(true);
+    offer.go();
+    expect(buy).not.toHaveBeenCalled();
+    const plus = app.renderVals();
+    expect(plus.show.plus).toBe(true);
+    expect(plus.plusCtaLabel).toBe('Попробовать за 1 ₽');
+    plus.buyPlus();
+    expect(buy).toHaveBeenCalledTimes(1);
+    expect(buy).toHaveBeenCalledWith('plus', 'NEBO Premium · 1 месяц', app,
+      expect.objectContaining({ screen: 'plus', plan: 'month' }));
+    expect(app.state.payPrice).toBe('1 ₽');
+  });
+
   test('settings title is not Profile, and welcome shows only current destinations', () => {
     const Component = loadCanvasComponent();
     const app = new Component({ start: 'profile' });

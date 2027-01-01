@@ -106,6 +106,12 @@ public class RuStorePayPlugin extends Plugin {
                     value.put("productId", product.getProductId().getValue());
                     value.put("title", product.getTitle().getValue());
                     value.put("amountLabel", product.getAmountLabel().getValue());
+                    if (product.getPrice() != null) {
+                        value.put("price", product.getPrice().getValue());
+                    }
+                    if (product.getCurrency() != null) {
+                        value.put("currency", product.getCurrency().getValue());
+                    }
                     value.put("type", product.getType().name());
                     if (product.getSubscriptionInfo() != null) {
                         JSArray periods = new JSArray();
@@ -152,15 +158,22 @@ public class RuStorePayPlugin extends Plugin {
                 boolean hasMainPeriod = false;
                 for (SubscriptionPeriod period : catalogProduct.getSubscriptionInfo().getPeriods()) {
                     if (period instanceof TrialPeriod) {
-                        call.reject("RUSTORE_TRIAL_NOT_SUPPORTED");
-                        return;
-                    }
-                    if (period instanceof PromoPeriod) {
-                        call.reject("RUSTORE_PROMO_NOT_SUPPORTED");
-                        return;
-                    }
-                    if (period instanceof MainPeriod && !((MainPeriod) period).getDuration().isEmpty()) {
-                        hasMainPeriod = true;
+                        TrialPeriod trial = (TrialPeriod) period;
+                        if (trial.getDuration() == null || trial.getDuration().trim().isEmpty() || trial.getPrice() < 0) {
+                            call.reject("RUSTORE_SUBSCRIPTION_INFO_MISSING");
+                            return;
+                        }
+                    } else if (period instanceof PromoPeriod) {
+                        PromoPeriod promo = (PromoPeriod) period;
+                        if (promo.getDuration() == null || promo.getDuration().trim().isEmpty() || promo.getPrice() < 0) {
+                            call.reject("RUSTORE_SUBSCRIPTION_INFO_MISSING");
+                            return;
+                        }
+                    } else if (period instanceof MainPeriod) {
+                        MainPeriod main = (MainPeriod) period;
+                        if (main.getDuration() != null && !main.getDuration().trim().isEmpty() && main.getPrice() > 0) {
+                            hasMainPeriod = true;
+                        }
                     }
                 }
                 if (!hasMainPeriod) {
@@ -185,6 +198,7 @@ public class RuStorePayPlugin extends Plugin {
                         JSObject payload = new JSObject();
                         payload.put("productId", productId);
                         payload.put("productType", result.getProductType().name());
+                        payload.put("sandbox", result.getSandbox());
                         if (result.getPurchaseId() != null) payload.put("purchaseId", result.getPurchaseId().getValue());
                         if (result.getInvoiceId() != null) payload.put("invoiceId", result.getInvoiceId().getValue());
                         if (!orderId.isEmpty()) payload.put("orderId", orderId);
@@ -209,6 +223,7 @@ public class RuStorePayPlugin extends Plugin {
                                     payload.put("productType", ProductType.SUBSCRIPTION.name());
                                     payload.put("purchaseId", cancelled.getPurchaseId().getValue());
                                     payload.put("status", current.getStatus().toString());
+                                    payload.put("sandbox", current.getSandbox());
                                     if (current.getInvoiceId() != null) {
                                         payload.put("invoiceId", current.getInvoiceId().getValue());
                                     }
@@ -269,17 +284,38 @@ public class RuStorePayPlugin extends Plugin {
                         payload.put("productId", productId);
                         payload.put("productType", result.getProductType().name());
                         payload.put("orderId", orderId);
+                        payload.put("sandbox", result.getSandbox());
                         if (result.getPurchaseId() != null) payload.put("purchaseId", result.getPurchaseId().getValue());
                         if (result.getInvoiceId() != null) payload.put("invoiceId", result.getInvoiceId().getValue());
                         call.resolve(payload);
                     })
                     .addOnFailureListener(error -> {
                         if (error instanceof RuStorePaymentException.ProductPurchaseCancelled) {
-                            JSObject payload = new JSObject();
-                            payload.put("productId", productId);
-                            payload.put("orderId", orderId);
-                            payload.put("status", "CANCELLED");
-                            call.resolve(payload);
+                            RuStorePaymentException.ProductPurchaseCancelled cancelled =
+                                (RuStorePaymentException.ProductPurchaseCancelled) error;
+                            if (cancelled.getPurchaseId() == null) {
+                                JSObject payload = new JSObject();
+                                payload.put("productId", productId);
+                                payload.put("orderId", orderId);
+                                payload.put("status", "CANCELLED");
+                                call.resolve(payload);
+                                return;
+                            }
+                            client().getPurchaseInteractor().getPurchase(cancelled.getPurchaseId())
+                                .addOnSuccessListener(current -> {
+                                    JSObject payload = new JSObject();
+                                    payload.put("productId", productId);
+                                    payload.put("orderId", orderId);
+                                    payload.put("purchaseId", cancelled.getPurchaseId().getValue());
+                                    payload.put("status", current.getStatus().toString());
+                                    payload.put("sandbox", current.getSandbox());
+                                    if (current.getInvoiceId() != null) {
+                                        payload.put("invoiceId", current.getInvoiceId().getValue());
+                                    }
+                                    call.resolve(payload);
+                                })
+                                .addOnFailureListener(lookupError ->
+                                    call.reject("RUSTORE_PURCHASE_STATUS_UNKNOWN", asException(lookupError)));
                             return;
                         }
                         call.reject("RUSTORE_PURCHASE_FAILED", asException(error));
@@ -334,6 +370,7 @@ public class RuStorePayPlugin extends Plugin {
                     if (purchase.getPurchaseId() != null) value.put("purchaseId", purchase.getPurchaseId().getValue());
                     if (purchase.getInvoiceId() != null) value.put("invoiceId", purchase.getInvoiceId().getValue());
                     if (purchase.getOrderId() != null) value.put("orderId", purchase.getOrderId().getValue());
+                    value.put("sandbox", purchase.getSandbox());
                     values.put(value);
                 }
                 call.resolve(new JSObject().put("purchases", values));

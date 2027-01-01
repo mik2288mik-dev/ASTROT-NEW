@@ -127,6 +127,13 @@ function degreeLabel(value: number): string {
 
 const signRu = (sign: string): string => SIGN_NOMINATIVE_RU[sign] ?? sign;
 
+/** Locked cards and incomplete cached records may contain only a chart header. */
+export function isCanvasChart(value: unknown): value is NatalChartDataV2 {
+  return isCanonicalNatalChart(value) && !!value.angles && Array.isArray(value.houses)
+    && typeof value.positions.sun?.sign === 'string' && typeof value.positions.moon?.sign === 'string'
+    && Number.isFinite(value.positions.sun.longitude) && Number.isFinite(value.positions.moon.longitude);
+}
+
 function chartFields(chart: NatalChartDataV2, lang: UiLanguage = 'ru'): Record<string, unknown> {
   const nat = BODIES_BY_LANG[lang].flatMap(([key, label]) => {
     const position = chart.positions[key as keyof typeof chart.positions];
@@ -187,7 +194,7 @@ export function buildCanvasDayRune(accountId: string) {
 }
 
 export function buildCanvasRealData(profile: UserProfile, chart: NatalChartData | null, lang: UiLanguage = 'ru'): CanvasRealData {
-  const canonical = chart && isCanonicalNatalChart(chart) ? (chart as unknown as NatalChartDataV2) : null;
+  const canonical = isCanvasChart(chart) ? chart : null;
   const fallbackSelf = lang === 'en' ? 'You' : lang === 'es' ? 'Tú' : 'Ты';
   const name = profile.name?.trim() || fallbackSelf;
   const locale = LOCALE_BY_LANG[lang];
@@ -423,12 +430,12 @@ function signIndexOf(sign: string): number {
 export function buildCanvasPeople(charts: readonly ChartListItem[], lang: UiLanguage = getUiLanguage()): NonNullable<CanvasRealData['people']> {
   const locale = LOCALE_BY_LANG[lang];
   return charts
-    .filter((chart) => (chart.subject_type === 'saved_person' || !chart.is_primary) && !chart.archived_at)
+    .filter((chart) => (chart.subject_type ? chart.subject_type === 'saved_person' : !chart.is_primary) && !chart.archived_at)
     .map((chart) => {
-      const canonical = isCanonicalNatalChart(chart.chart_data) ? (chart.chart_data as unknown as NatalChartDataV2) : null;
+      const canonical = isCanvasChart(chart.chart_data) ? chart.chart_data : null;
       const sunSign = canonical?.positions.sun?.sign ?? '';
       const fallbackPerson = lang === 'en' ? 'Person' : lang === 'es' ? 'Persona' : 'Человек';
-      const name = chart.name?.trim() || fallbackPerson;
+      const name = (typeof chart.name === 'string' && chart.name.trim()) || fallbackPerson;
       const birthDateFormatted = chart.birth_date
         ? (lang === 'ru'
           ? formatDisplayDate(chart.birth_date, 'ru').replace(/(\d{4}) г\./, '$1')
@@ -449,7 +456,7 @@ export function buildCanvasPeople(charts: readonly ChartListItem[], lang: UiLang
           over: [name, sunSign ? localizedSignName(sunSign, lang) : ''].filter(Boolean).join(' · '),
           title, storyTitle, buyLabel, price: '', note: '',
           chReal: { story: [{ title: fullStoryLabel, sub: '', locked: true, paras: [] }], topics: [] },
-          ...(canonical ? chartFields(canonical, lang) : { nat: [], big3: [['', ''], ['', ''], ['', '']], highlights: [] }),
+          ...(canonical ? chartFields(canonical, lang) : { nat: [], big3: [['', ''], ['', ''], ['', '']], chartMissing: true }),
           ...(chart.birth_date ? dateFields(chart.birth_date, new Date(), lang) : {}),
           // The highlights speak to «ты»: they belong to the person's own chart.
           highlights: [],

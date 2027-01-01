@@ -13,7 +13,8 @@ import {
 } from 'lucide-react';
 import { UserProfile, Language, NotificationFrequency } from '../types';
 import { getText } from '../constants';
-import { saveProfile } from '../services/storageService';
+import { saveDisplayName, saveProfile } from '../services/storageService';
+import { DISPLAY_NAME_MAX_LENGTH, normalizeDisplayName } from '../lib/displayName';
 import { saveServerAuthoritativeGender } from '../lib/settingsGender';
 import {
     clearQueuedUserAppEvents,
@@ -266,40 +267,6 @@ function readStoredNotificationFrequency(userId?: string): NotificationFrequency
     }
 }
 
-// Лимит смены профиля: free — 1 раз всего, premium — 3 раза в календарный месяц.
-// Журнал правок в localStorage (мягкий лимит на устройстве).
-const profileEditsKey = (userId?: string) => `lumia.profileEdits.${userId || 'anonymous'}`;
-
-function readProfileEdits(userId?: string): number[] {
-    if (typeof window === 'undefined') return [];
-    try {
-        const raw = window.localStorage.getItem(profileEditsKey(userId));
-        const arr = raw ? JSON.parse(raw) : [];
-        return Array.isArray(arr) ? arr.filter((n): n is number => typeof n === 'number') : [];
-    } catch {
-        return [];
-    }
-}
-
-function recordProfileEdit(userId?: string) {
-    if (typeof window === 'undefined') return;
-    try {
-        const arr = readProfileEdits(userId);
-        arr.push(Date.now());
-        window.localStorage.setItem(profileEditsKey(userId), JSON.stringify(arr.slice(-60)));
-    } catch {
-        /* лимит держится в памяти на текущую сессию */
-    }
-}
-
-function profileEditsThisMonth(userId?: string): number {
-    const now = new Date();
-    return readProfileEdits(userId).filter((t) => {
-        const d = new Date(t);
-        return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
-    }).length;
-}
-
 export const Settings: React.FC<SettingsProps> = ({
     profile,
     onUpdate,
@@ -341,9 +308,17 @@ export const Settings: React.FC<SettingsProps> = ({
     const [selfTestInfo, setSelfTestInfo] = useState('');
     const [dailyPush, setDailyPush] = useState<'idle' | 'sending' | 'ok' | 'err'>('idle');
     const [dailyPushInfo, setDailyPushInfo] = useState('');
-    const [editsUsed, setEditsUsed] = useState(() =>
-        hasActivePremium(profile) ? profileEditsThisMonth(profile.id) : readProfileEdits(profile.id).length
-    );
+    const profileRef = useRef<UserProfile | null>(profile);
+    useEffect(() => {
+        profileRef.current = profile;
+        return () => { profileRef.current = null; };
+    }, [profile]);
+    useEffect(() => {
+        setTempName(profile.name);
+        setEditing(false);
+        setProfileSaveError('');
+        setSavingProfile(false);
+    }, [profile.id, profile.name]);
     const [notifEnabled, setNotifEnabled] = useState(!nativeNotifications);
     const [notificationBusy, setNotificationBusy] = useState(false);
     const [notificationError, setNotificationError] = useState('');
@@ -702,9 +677,6 @@ export const Settings: React.FC<SettingsProps> = ({
     };
     const languageLabel = UI_LANGUAGE_NAMES[uiLanguage];
     const activePremium = hasActivePremium(profile, entitlementNow);
-    const profileEditLimit = activePremium ? 3 : 1;
-    const profileEditsLeft = Math.max(0, profileEditLimit - editsUsed);
-    const canEditProfile = profileEditsLeft > 0;
     const legacyGiftEntitlement = activePremium && !profile.premiumEntitlement && profile.premiumUntil
         ? {
             state: 'gift' as const,
@@ -844,7 +816,7 @@ export const Settings: React.FC<SettingsProps> = ({
     const profileDisplayName = (() => {
         const u = hasLinkedTelegram ? tgUser : null;
         const fromTg = [u?.first_name, u?.last_name].filter(Boolean).join(' ').trim();
-        return fromTg || profile.name || '-';
+        return profile.name?.trim() || fromTg || '-';
     })();
     const handleGenderChange = async (gender: 'male' | 'female' | 'unspecified') => {
         if (savingGender || gender === (profile.gender || 'unspecified')) return;
@@ -866,36 +838,36 @@ export const Settings: React.FC<SettingsProps> = ({
 
     const handleSaveProfile = async () => {
         if (savingProfile) return;
-        const normalizedName = (tempName || '').trim();
-        if (!normalizedName) {
-            setProfileSaveError(profile.language === 'en' ? tr('Enter a name.') : 'Укажи имя.');
+        const name = normalizeDisplayName(tempName);
+        if (!name) {
+            setProfileSaveError(uiLanguage === 'en' ? 'Enter a name with letters or numbers.'
+                : uiLanguage === 'es' ? 'Escribe un nombre con letras o números.' : 'Укажи имя, в котором есть буквы или цифры.');
             return;
         }
-        const nameChanged = normalizedName !== (profile.name || '').trim();
-        if (!nameChanged || !canEditProfile) {
-            setTempName(profile.name);
+        if (name === profile.name) {
+            setTempName(name);
             setProfileSaveError('');
             setEditing(false);
             return;
         }
-        const updated = { ...profile, name: normalizedName };
+        const owner = profile.id;
         setSavingProfile(true);
         setProfileSaveError('');
         try {
-            await saveProfile(updated);
-            onUpdate(updated);
-            recordProfileEdit(profile.id);
-            setEditsUsed((n) => n + 1);
-            setTempName(normalizedName);
+            const savedName = await saveDisplayName(String(owner), name);
+            const current = profileRef.current;
+            if (!current || current.id !== owner) return;
+            onUpdate({ ...current, name: savedName });
+            setTempName(savedName);
             setEditing(false);
             showActionFeedback(ACTION_FEEDBACK.settingsSaved);
-            console.log('[Settings] Profile saved successfully');
-        } catch (error) {
-            console.error('[Settings] Failed to save profile:', error);
-            setProfileSaveError(profile.language === 'en'
-                ? tr('The profile was not saved. Check your connection and try again.') : 'Не удалось сохранить профиль. Проверь соединение и попробуй ещё раз.');
+        } catch {
+            if (profileRef.current?.id !== owner) return;
+            setProfileSaveError(uiLanguage === 'en' ? 'Could not save your name. Please try again.'
+                : uiLanguage === 'es' ? 'No se pudo guardar tu nombre. Inténtalo de nuevo.'
+                    : 'Не удалось сохранить имя. Попробуй ещё раз.');
         } finally {
-            setSavingProfile(false);
+            if (profileRef.current?.id === owner) setSavingProfile(false);
         }
     };
 
@@ -1024,40 +996,34 @@ export const Settings: React.FC<SettingsProps> = ({
                                     id="settings-profile-name"
                                     name="profileName"
                                     type="text"
-                                    value={tempName}
-                                    onChange={(event) => setTempName(event.target.value)}
-                                    readOnly={!editing}
+                                    value={editing ? tempName : profile.name || ''}
+                                    maxLength={DISPLAY_NAME_MAX_LENGTH}
+                                    onChange={(event) => { setTempName(event.target.value); setProfileSaveError(''); }}
+                                    onKeyDown={(event) => {
+                                        if (editing && event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                                            event.preventDefault();
+                                            void handleSaveProfile();
+                                        }
+                                    }}
+                                    readOnly={!editing || savingProfile}
                                     aria-readonly={!editing}
                                     className="fresh-input"
                                 />
                             </div>
                             {!editing ? (
-                                canEditProfile ? (
-                                    <button
-                                        type="button"
-                                        className="settings-secondary-action"
-                                        onClick={() => {
-                                            setTempName(profile.name);
-                                            setProfileSaveError('');
-                                            setEditing(true);
-                                        }}
-                                    >
-                                        {getText(profile.language, 'settings.edit')}
-                                    </button>
-                                ) : (
-                                    <p className="settings-helper-text">
-                                        {profile.language === 'en'
-                                            ? (activePremium ? 'Monthly edit limit reached.' : 'The Free profile edit was already used.')
-                                            : (activePremium ? 'Лимит изменений на этот месяц исчерпан.' : 'Изменение профиля в Free уже использовано.')}
-                                    </p>
-                                )
+                                <button
+                                    type="button"
+                                    className="settings-secondary-action"
+                                    onClick={() => {
+                                        setTempName(profile.name);
+                                        setProfileSaveError('');
+                                        setEditing(true);
+                                    }}
+                                >
+                                    {getText(profile.language, 'settings.edit')}
+                                </button>
                             ) : (
                                 <>
-                                    <p className="settings-helper-text">
-                                        {profile.language === 'en'
-                                            ? (activePremium ? 'Profile edits left this month: ' + profileEditsLeft : 'Free: you can change your profile once.')
-                                            : (activePremium ? 'Изменений в этом месяце осталось: ' + profileEditsLeft : 'В Free профиль можно изменить один раз.')}
-                                    </p>
                                     {profileSaveError ? <p role="alert" className="settings-error-text">{profileSaveError}</p> : null}
                                     <div className="settings-form-actions">
                                         <button

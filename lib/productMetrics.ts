@@ -1,6 +1,7 @@
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
 import type { PoolClient } from 'pg';
 import { getPool } from './db';
+import { isOneTimeProductId, ONE_TIME_PRODUCTS } from './oneTimeProducts';
 import { getPremiumPlan } from './premiumPricing';
 
 /**
@@ -12,8 +13,7 @@ import { getPremiumPlan } from './premiumPricing';
  * - firstLaunches: legacy API field, counts new accounts (including guests), not first launches or installs;
  * - registration: the first sign-in with VK ID, Яндекс, email, Google or Telegram;
  * - active («заходили»): any trace of a person in the app in the period;
- * - payment: a confirmed paid RuStore period (the first one or a renewal),
- *   valued at the plan's list price; test (sandbox) payments are excluded;
+ * - payments include verified, non-test purchases. Only reported amounts enter revenue.
  * - activation: a first launch that got a natal chart or a first result within 24 hours.
  */
 
@@ -36,7 +36,7 @@ export const METRIC_GLOSSARY: Record<string, string> = {
   wau: 'За неделю: сколько разных людей заходило за последние 7 дней.',
   mau: 'За месяц: сколько разных людей заходило за последние 30 дней.',
   payments: 'Оплаты: оплаченные периоды Premium в RuStore, и первые покупки, и продления. Тестовые оплаты не считаются.',
-  revenue: 'Оценка подтверждённых периодов Premium по цене из справочника. Это не сумма из чеков или выплата RuStore.',
+  revenue: 'Подтверждённая сумма списаний по данным платёжного провайдера. Платежи без фактической суммы от провайдера не подменяются ценой из каталога и считаются отдельно в unpricedPeriods.',
   activation: 'Активация за 24 часа: доля новых людей, которые за первые сутки получили натальную карту или первый результат.',
   retention: 'Доля аккаунтов с активностью ровно на N-й московский день после создания аккаунта. Незавершённый N-й день не учитывается.',
   paywall: 'Экран оплаты: сколько людей открыли предложение Premium, сколько начали оплату и сколько оплатили.',
@@ -68,10 +68,14 @@ const PLAN_LABELS: Record<string, string> = {
 };
 
 export function planPriceRub(productId: string): number {
-  return getPremiumPlan(productId)?.priceRub ?? 0;
+  return getPremiumPlan(productId)?.priceRub
+    ?? (isOneTimeProductId(productId) ? ONE_TIME_PRODUCTS[productId].priceRub : 0);
 }
 export function planLabel(productId: string): string {
-  return PLAN_LABELS[productId] || productId || 'тариф не известен';
+  return PLAN_LABELS[productId]
+    || (isOneTimeProductId(productId) ? ONE_TIME_PRODUCTS[productId].title : '')
+    || productId
+    || 'тариф не известен';
 }
 
 export function moscowDayStart(date: Date): Date {
@@ -134,7 +138,7 @@ function buildPaymentsSql(excludeInternal = false): string {
   SELECT o.user_id,
          o.payload_json->>'productId' AS product,
          CASE
-           WHEN COALESCE(o.payload_json->>'amountRub', '') ~ '^[0-9]+(\.[0-9]+)?$'
+           WHEN COALESCE(o.payload_json->>'amountRub', '') ~ '^[0-9]+([.][0-9]+)?$'
              THEN (o.payload_json->>'amountRub')::numeric
            WHEN COALESCE(o.payload_json->>'amountMinor', '') ~ '^[0-9]+$'
              AND UPPER(COALESCE(o.payload_json->>'currency', 'RUB')) = 'RUB'
@@ -142,8 +146,10 @@ function buildPaymentsSql(excludeInternal = false): string {
            ELSE NULL
          END AS amount_rub,
          o.occurred_at,
-         EXISTS (SELECT 1 FROM nebo_ops_outbox p WHERE p.user_id = o.user_id AND p.event_type = 'payment_confirmed'
-                   AND COALESCE(p.payload_json->>'provider', 'rustore') <> 'telegram_stars'
+         COALESCE(o.payload_json->>'paymentType', 'subscription') <> 'one_time'
+           AND EXISTS (SELECT 1 FROM nebo_ops_outbox p WHERE p.user_id = o.user_id AND p.event_type = 'payment_confirmed'
+                   AND COALESCE(p.payload_json->>'provider', 'rustore') = COALESCE(o.payload_json->>'provider', 'rustore')
+                   AND COALESCE(p.payload_json->>'paymentType', 'subscription') <> 'one_time'
                    AND COALESCE(p.payload_json->>'productId', '') <> ''
                    AND p.occurred_at < o.occurred_at AND COALESCE(p.payload_json->>'sandbox', 'false') <> 'true') AS renewal
   FROM nebo_ops_outbox o
@@ -349,14 +355,15 @@ export async function collectMetrics(
          (SELECT COUNT(DISTINCT u.id) FROM users u
             LEFT JOIN premium_entitlements pe ON pe.user_id = u.id AND pe.status = 'active'
               AND pe.ends_at > (NOW() AT TIME ZONE 'UTC')
+              AND COALESCE(pe.metadata->>'sandbox', 'false') <> 'true'
            WHERE (u.premium_until > NOW() OR pe.user_id IS NOT NULL)${userFilter})::int AS premium_active`,
       [...params, PAYWALL_EVENTS, CHECKOUT_EVENTS, FIRST_VALUE_EVENTS],
     ),
     db.query(
       `WITH ${paymentsCte}
        SELECT
-         (SELECT COALESCE(jsonb_agg(jsonb_build_object('product', product, 'renewal', renewal, 'count', count, 'known_rub', known_rub)), '[]'::jsonb)
-            FROM (SELECT product, renewal, COUNT(*)::int AS count, COALESCE(SUM(amount_rub), 0)::numeric AS known_rub FROM pays GROUP BY 1, 2) x) AS paid,
+         (SELECT COALESCE(jsonb_agg(jsonb_build_object('product', product, 'renewal', renewal, 'count', count, 'known_rub', known_rub, 'unpriced_count', unpriced_count)), '[]'::jsonb)
+            FROM (SELECT product, renewal, COUNT(*)::int AS count, COALESCE(SUM(amount_rub), 0)::numeric AS known_rub, COUNT(*) FILTER (WHERE amount_rub IS NULL)::int AS unpriced_count FROM pays GROUP BY 1, 2) x) AS paid,
          (SELECT COUNT(DISTINCT user_id) FROM pays)::int AS buyers,
          ${['trial_started', 'subscription_cancelled', 'payment_refunded', 'subscription_expired'].map((type) =>
            `(SELECT COUNT(*) FROM nebo_ops_outbox o WHERE o.event_type = '${type}'
@@ -402,13 +409,18 @@ export async function collectMetrics(
   const h = health.rows[0] || {};
   const totalReq = n(h.total_requests);
   const failedReq = n(h.failed_requests);
-  const paid = (Array.isArray(m.paid) ? m.paid : []) as Array<{ product: string; renewal: boolean; count: number; known_rub?: number }>;
+  const paid = (Array.isArray(m.paid) ? m.paid : []) as Array<{ product: string; renewal: boolean; count: number; known_rub?: number; unpriced_count?: number }>;
   const byPlan = new Map<string, number>();
   for (const row of paid) byPlan.set(planLabel(row.product), (byPlan.get(planLabel(row.product)) || 0) + n(row.count));
-  const rowRevenue = (row: { product: string; count: number; known_rub?: number }) => {
-    const known = Number(row.known_rub || 0);
-    return known > 0 ? known : planPriceRub(row.product) * n(row.count);
+  const rowConfirmedRevenue = (row: { known_rub?: number }) => {
+    const known = Number(row.known_rub);
+    return Number.isFinite(known) && known > 0 ? known : 0;
   };
+  const rowUnpricedCount = (row: { count: number; known_rub?: number; unpriced_count?: number }) => (
+    typeof row.unpriced_count === 'number'
+      ? n(row.unpriced_count)
+      : (Number(row.known_rub || 0) > 0 ? 0 : n(row.count))
+  );
   return {
     firstLaunches: n(p.first_launches),
     firstLaunchesApp: n(p.first_launches_app),
@@ -421,8 +433,8 @@ export async function collectMetrics(
     payments: paid.reduce((sum, row) => sum + n(row.count), 0),
     firstPayments: paid.filter((row) => !row.renewal).reduce((sum, row) => sum + n(row.count), 0),
     renewals: paid.filter((row) => row.renewal).reduce((sum, row) => sum + n(row.count), 0),
-    revenueRub: Math.round(paid.reduce((sum, row) => sum + rowRevenue(row), 0)),
-    unpricedPeriods: paid.filter((row) => Number(row.known_rub || 0) <= 0 && !getPremiumPlan(row.product)).reduce((sum, row) => sum + n(row.count), 0),
+    revenueRub: Math.round(paid.reduce((sum, row) => sum + rowConfirmedRevenue(row), 0)),
+    unpricedPeriods: paid.reduce((sum, row) => sum + rowUnpricedCount(row), 0),
     paymentsByPlan: [...byPlan].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count),
     trials: n(m.trial_started),
     cancellations: n(m.subscription_cancelled),
@@ -617,10 +629,11 @@ export async function collectDailySeriesForPeriod(
       registrations: n(row.registrations),
       payments: paid.length,
       revenueRub: Math.round(paid.reduce((sum: number, item) => {
-        const known = Number(item.amount_rub || 0);
-        return sum + (known > 0 ? known : planPriceRub(String(item.product || '')));
+        if (item.amount_rub === null || item.amount_rub === undefined) return sum;
+        const known = Number(item.amount_rub);
+        return Number.isFinite(known) && known >= 0 ? sum + known : sum;
       }, 0)),
-      unpricedPeriods: paid.filter((item) => Number(item.amount_rub || 0) <= 0 && !getPremiumPlan(String(item.product || ''))).length,
+      unpricedPeriods: paid.filter((item) => item.amount_rub === null || item.amount_rub === undefined || !Number.isFinite(Number(item.amount_rub))).length,
     };
   });
 }

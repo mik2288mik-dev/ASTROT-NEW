@@ -4,7 +4,7 @@ import { requireAdminPermission } from '../../../../../lib/admin/rbac';
 import { getPool } from '../../../../../lib/db';
 import { withAdminSource } from '../../../../../lib/admin/dataSource';
 
-/** Единый журнал Telegram Stars и RuStore. Право billing.view. */
+/** Единый журнал Telegram Stars, подписок и разовых покупок RuStore / Google Play. Право billing.view. */
 async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
   try {
@@ -14,11 +14,42 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     const offset = (page - 1) * pageSize;
 
     const pool = getPool();
+    const hasOneTimeTable = await pool
+      .query(`SELECT to_regclass('one_time_purchases') IS NOT NULL AS ready`)
+      .then((result) => result.rows[0]?.ready === true);
+    // A row from the pre-067 schema has no is_sandbox key. Never retry
+    // unfiltered on an unrelated database error.
+    const storeStatusSql = `CASE WHEN to_jsonb(p)->>'is_sandbox' = 'true' THEN 'sandbox' ELSE p.status END`;
+    const countSql = hasOneTimeTable
+      ? `SELECT (
+          (SELECT COUNT(*) FROM star_payments) +
+          (SELECT COUNT(*) FROM store_purchases) +
+          (SELECT COUNT(*) FROM one_time_purchases)
+        )::int AS total`
+      : `SELECT (
+          (SELECT COUNT(*) FROM star_payments) +
+          (SELECT COUNT(*) FROM store_purchases)
+        )::int AS total`;
+    const oneTimeUnion = hasOneTimeTable
+      ? `
+             UNION ALL
+             SELECT ('onetime:' || COALESCE(p.provider, 'rustore') || ':' || p.id::text) AS id,
+                    NULL::integer AS refundable_id,
+                    CASE WHEN p.user_id ~ '^-?[0-9]+$' AND length(p.user_id) <= 20
+                         THEN CASE WHEN p.user_id::numeric BETWEEN -9223372036854775808 AND 9223372036854775807
+                              THEN p.user_id::bigint END END AS user_id,
+                    COALESCE(p.provider, 'rustore') AS provider,
+                    CASE WHEN COALESCE(p.sandbox, FALSE) THEN 'sandbox' ELSE 'paid' END AS status,
+                    CASE WHEN p.amount_kopecks IS NOT NULL THEN (p.amount_kopecks::numeric / 100.0) ELSE NULL END AS amount,
+                    CASE WHEN COALESCE(p.provider, 'rustore') = 'rustore' OR p.amount_kopecks IS NOT NULL THEN 'RUB' ELSE NULL END AS currency,
+                    p.product_id AS product, 'android' AS platform,
+                    COALESCE(p.purchase_id, p.invoice_id) AS charge_id,
+                    p.created_at AS created_at,
+                    NULL::timestamp AS refunded_at, FALSE AS can_refund
+             FROM one_time_purchases p`
+      : '';
     const [countRes, rowsRes] = await Promise.all([
-      pool.query(`SELECT (
-        (SELECT COUNT(*) FROM star_payments) +
-        (SELECT COUNT(*) FROM store_purchases)
-      )::int AS total`),
+      pool.query(countSql),
       pool.query(
         `SELECT payments.*, u.name AS owner_name
            FROM (
@@ -31,13 +62,14 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
                     TRUE AS can_refund
              FROM star_payments p
              UNION ALL
-             SELECT ('rustore:' || p.id::text) AS id, NULL::integer AS refundable_id, p.user_id,
-                    p.provider, p.status, NULL::numeric AS amount, 'RUB' AS currency,
+             SELECT (COALESCE(p.provider, 'rustore') || ':' || p.id::text) AS id, NULL::integer AS refundable_id, p.user_id,
+                    p.provider, ${storeStatusSql} AS status, NULL::numeric AS amount,
+                    CASE WHEN COALESCE(p.provider, 'rustore') = 'rustore' THEN 'RUB' ELSE NULL END AS currency,
                     p.external_product_id AS product, 'android' AS platform,
                     COALESCE(p.external_purchase_id, p.external_invoice_id) AS charge_id,
                     COALESCE(p.purchased_at, p.created_at) AS created_at,
                     NULL::timestamp AS refunded_at, FALSE AS can_refund
-             FROM store_purchases p
+             FROM store_purchases p${oneTimeUnion}
            ) payments
            LEFT JOIN users u ON u.id = payments.user_id
            ORDER BY payments.created_at DESC NULLS LAST, payments.id DESC
@@ -51,12 +83,12 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       payments: rowsRes.rows.map((r: any) => ({
         id: String(r.id),
         refundableId: r.refundable_id === null ? null : Number(r.refundable_id),
-        userId: String(r.user_id),
+        userId: r.user_id === null ? '' : String(r.user_id),
         ownerName: r.owner_name || null,
         provider: r.provider || 'telegram_stars',
         status: r.status || 'paid',
         amount: r.amount === null ? null : Number(r.amount),
-        currency: r.currency || 'XTR',
+        currency: r.currency || (r.provider === 'telegram_stars' ? 'XTR' : null),
         product: r.product || null,
         platform: r.platform || 'telegram',
         chargeId: r.charge_id || null,

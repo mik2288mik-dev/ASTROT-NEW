@@ -7,7 +7,7 @@ const LIFETIME_MS = 30 * 60_000;
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 // Only view state can survive authentication. Nothing here can start checkout.
-const POPUPS = ['buyNatal', 'buySeason', 'buyYear', 'buyPair', 'buySpread', 'packs', 'poster', 'tips'] as const;
+const POPUPS = ['buyNatal', 'buySeason', 'buyYear', 'buyPair', 'buyPerson', 'buyOther', 'buySpread', 'packs', 'poster', 'tips'] as const;
 const OPTIONS = {
   plan: ['month', 'quarter', 'year'],
   packSel: ['u7', 'u30', 'p3', 'p10'],

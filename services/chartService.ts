@@ -1,6 +1,7 @@
 import { NatalChartData, UserProfile } from '../types';
 import {
   isCanonicalNatalChartDataComplete,
+  normalizeBirthPlaceInput,
 } from '../lib/natalChartCanonical';
 import { birthProfileIdentityMatches } from '../lib/birthProfileIdentity';
 import { assertValidUserId } from '../lib/userId';
@@ -53,9 +54,20 @@ function profileBirthTimeMode(profile:UserProfile):'exact'|'approximate'|'range'
 
 function sameCoordinate(requested:unknown,stored:unknown):boolean {
   if (requested===null||requested===undefined||String(requested).trim()==='') return true;
+  if (stored==null||String(stored).trim()==='') return false;
   const requestedNumber=Number(requested); const storedNumber=Number(stored);
   return Number.isFinite(requestedNumber)&&Number.isFinite(storedNumber)
     &&Math.abs(requestedNumber-storedNumber)<=0.000001;
+}
+
+function chartLocationMatchesProfile(chart:NatalChartData,profile:UserProfile):boolean {
+  const birth=chart.birth;
+  if (!birth || normalizeBirthPlaceInput(birth.place).toLocaleLowerCase('ru')
+    !==normalizeBirthPlaceInput(profile.birthPlace).toLocaleLowerCase('ru')) return false;
+  if (!sameCoordinate(profile.birthLatitude,birth.latitude)
+    ||!sameCoordinate(profile.birthLongitude,birth.longitude)) return false;
+  const requestedTimezone=String(profile.birthTimezone||'').trim();
+  return !requestedTimezone||requestedTimezone===String(birth.timezone||'').trim();
 }
 
 /** A primary chart can only satisfy the profile that produced its birth input. */
@@ -73,10 +85,7 @@ export function natalChartMatchesProfile(chart:NatalChartData,profile:UserProfil
     birthTimeRangeEnd:storedTime.rangeEnd,
     birthPlace:birth.place,
   })) return false;
-  if (!sameCoordinate(profile.birthLatitude,birth.latitude)
-    ||!sameCoordinate(profile.birthLongitude,birth.longitude)) return false;
-  const requestedTimezone=String(profile.birthTimezone||'').trim();
-  return !requestedTimezone||requestedTimezone===String(birth.timezone||'').trim();
+  return chartLocationMatchesProfile(chart,profile);
 }
 
 function selectSelfChart(payload:any):any|null {
@@ -176,6 +185,9 @@ async function calculateChart(profile:UserProfile,traceId=createDiagnosticTraceI
   }
   const payload=await response.json();
   const chart=assertChart(payload?.chart_data||payload?.chartData||payload);
+  if (!chartLocationMatchesProfile(chart,profile)) {
+    throw chartError('CHART_LOCATION_MISMATCH','Не получилось посчитать карту. Проверь город и попробуй ещё раз.');
+  }
   chartDiagnostic('INFO',traceId,{stage:'calculation_result',status:'ok',durationMs:Date.now()-startedAt,httpStatus:response.status,source:'calculated',birthTimeMode:diagnosticBirthTimeMode(profile)});
   return chart;
 }

@@ -319,6 +319,30 @@ describe('RuStore server-authoritative entitlement lifecycle', () => {
     });
   });
 
+  it('expires test and real access together but emits one real lifecycle event only', async () => {
+    const previousUrl = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = 'postgresql://localhost/nebo_test';
+    try {
+      let database!: typeof import('../lib/db');
+      jest.isolateModules(() => { database = require('../lib/db'); });
+      const expired = (sandbox: boolean, source = 'rustore') => ({
+        source, ends_at: now, metadata: { purchaseId: sandbox ? 'test' : 'real', sandbox },
+      });
+      const query = jest.fn(async (sql: string, _args?: unknown[]) => ({
+        rows: sql.includes('RETURNING source, ends_at, metadata')
+          ? [expired(true), expired(true, 'rustore_sandbox'), expired(false)] : [],
+      }));
+      await database.runWithScopedPool({ query } as never, () => database.db.premium_entitlements.getActive('42'));
+      const events = query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO user_app_events'));
+      expect(events).toHaveLength(1);
+      const hash = require('node:crypto').createHash('sha256').update('real').digest('hex');
+      expect(events[0][1]?.[2]).toBe(hash);
+    } finally {
+      if (previousUrl === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = previousUrl;
+    }
+  });
+
   it('records passive RuStore expiry idempotently without including the purchase id', () => {
     const database = read('lib/db.ts');
     const getActive = database.slice(

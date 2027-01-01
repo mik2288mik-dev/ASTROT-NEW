@@ -14,6 +14,7 @@ import {
   loadRuStoreProducts,
   type RuStoreProduct,
 } from '../services/rustorePayService';
+import { extractRuStoreSubscriptionPricing } from '../lib/rustorePricing';
 import { STORE_RELEASE_CONFIG } from '../lib/storeReleaseConfig';
 import { AppTopBar } from '../components/lumia-ui/AppTopBar';
 import { NeboPlusCard } from '../components/nebo/NeboPlusCard';
@@ -53,6 +54,9 @@ type CatalogPlan = {
   id: PremiumPlanId;
   periodLabel: string;
   priceLabel: string;
+  introPriceLabel?: string | null;
+  introPeriodLabel?: string | null;
+  introKind?: 'promo' | 'trial' | null;
   autoRenew: boolean;
   product?: RuStoreProduct;
 };
@@ -110,6 +114,9 @@ const CONTEXT_COPY: Record<PaywallContext['placement'], { ru: string; en: string
 function formatCatalogDuration(duration: string, language: 'ru' | 'en'): string {
   const normalized = duration.trim().toUpperCase();
   const labels: Record<string, { ru: string; en: string }> = {
+    P3D: { ru: '3 дня', en: '3 days' },
+    P7D: { ru: '7 дней', en: '7 days' },
+    P14D: { ru: '14 дней', en: '14 days' },
     P1M: { ru: '1 месяц', en: '1 month' },
     P3M: { ru: '3 месяца', en: '3 months' },
     P1Y: { ru: '1 год', en: '1 year' },
@@ -209,17 +216,17 @@ export const Paywall: React.FC<PaywallProps> = ({
             !RUSTORE_PLAN_ORDER.includes(id)
             || !product
             || product.type !== 'SUBSCRIPTION'
-            || !product.amountLabel
             || !product.subscriptionInfo
           ) continue;
-          const mainPeriod = product.subscriptionInfo.periods.find(
-            (period) => period.type === 'MainPeriod',
-          );
-          if (!mainPeriod?.duration) continue;
+          const pricing = extractRuStoreSubscriptionPricing(product);
+          if (!pricing.mainDuration || !pricing.mainPriceLabel) continue;
           entries.push([id, {
             id,
-            periodLabel: formatCatalogDuration(mainPeriod.duration, language),
-            priceLabel: product.amountLabel,
+            periodLabel: formatCatalogDuration(pricing.mainDuration, language),
+            priceLabel: pricing.mainPriceLabel,
+            introPriceLabel: pricing.introPriceLabel,
+            introPeriodLabel: pricing.introDuration ? formatCatalogDuration(pricing.introDuration, language) : null,
+            introKind: pricing.introKind,
             autoRenew: true,
             product,
           }]);
@@ -268,7 +275,15 @@ export const Paywall: React.FC<PaywallProps> = ({
     [language, planOrder, plans, rustorePaymentsEnabled],
   );
   const selectedPlan = plans[selected] || null;
-  const selectedPlanHasTrial = selectedPlan?.product?.subscriptionInfo?.periods.some((period) => period.type === 'TrialPeriod') === true;
+  const selectedIntroClause = selectedPlan?.introKind === 'promo' && selectedPlan.introPriceLabel && selectedPlan.introPeriodLabel
+    ? (ru
+      ? ` Стартовый период: ${selectedPlan.introPriceLabel} за ${selectedPlan.introPeriodLabel} при первой подписке (итоговую цену подтвердит RuStore перед оплатой).`
+      : trf(' Introductory period: {0} for {1} for new subscribers (RuStore confirms final eligibility before payment).', selectedPlan.introPriceLabel, selectedPlan.introPeriodLabel))
+    : selectedPlan?.introKind === 'trial' && selectedPlan.introPeriodLabel
+      ? (ru
+        ? ` Пробный период: ${selectedPlan.introPeriodLabel} бесплатно при первой подписке (применимость подтвердит RuStore перед оплатой).`
+        : trf(' Trial period: {0} free for new subscribers (RuStore confirms final eligibility before payment).', selectedPlan.introPeriodLabel))
+      : '';
   const catalogLoading = catalogState === 'loading';
   const operationBusy = paying
     || restoring
@@ -483,7 +498,7 @@ export const Paywall: React.FC<PaywallProps> = ({
               {selectedPlan
                 ? selectedPlan.autoRenew
                   ? (ru
-                      ? `Автопродление: ${selectedPlan.priceLabel} за ${selectedPlan.periodLabel}.${selectedPlanHasTrial ? ' Первые 3 дня бесплатно при первой подписке.' : ''} Отмена в RuStore: Профиль → Подписки.` : trf('Renews at {0} per {1}.{2} Cancel in RuStore: Profile → Subscriptions.', selectedPlan.priceLabel, selectedPlan.periodLabel, selectedPlanHasTrial ? ' First 3 days free on your first subscription.' : ''))
+                      ? `Автопродление: ${selectedPlan.priceLabel} за ${selectedPlan.periodLabel}.${selectedIntroClause} Отмена в RuStore: Профиль → Подписки.` : trf('Renews at {0} per {1}.{2} Cancel in RuStore: Profile → Subscriptions.', selectedPlan.priceLabel, selectedPlan.periodLabel, selectedIntroClause))
                   : (ru ? `Разовая оплата: ${selectedPlan.priceLabel}. Без автопродления.` : trf('One-time payment: {0}. No auto-renewal.', selectedPlan.priceLabel))
                 : (ru ? 'Оплата будет доступна после загрузки цены.' : tr('Checkout is available once the price loads.'))}
             </p>

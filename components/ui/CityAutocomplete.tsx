@@ -143,6 +143,8 @@ export const CityAutocomplete: React.FC<Props> = ({
         placeholder={placeholder}
         onChange={(e) => {
           requestIdRef.current += 1;
+          setItems([]);
+          setOpen(false);
           setActiveIndex(-1);
           onChange(e.target.value);
         }}

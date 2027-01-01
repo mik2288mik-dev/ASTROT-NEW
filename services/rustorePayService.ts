@@ -6,6 +6,13 @@ import { PREMIUM_ENTITLEMENT_STATES, type UserProfile } from '../types';
 import type { PaymentEntitlementSnapshot, PaymentResult } from './paymentProvider';
 import { apiFetch } from './apiClient';
 import { isValidUserId } from '../lib/userId';
+import {
+  extractRuStoreSubscriptionPricing,
+  formatRuStoreMinorPrice,
+  type RuStoreSubscriptionPricing,
+} from '../lib/rustorePricing';
+
+export { extractRuStoreSubscriptionPricing, formatRuStoreMinorPrice, type RuStoreSubscriptionPricing };
 
 type RuStorePurchase = {
   productId: string;
@@ -15,6 +22,7 @@ type RuStorePurchase = {
   productType?: string;
   status?: string;
   gracePeriodEnabled?: boolean;
+  sandbox?: boolean;
 };
 
 export type RuStoreSubscriptionPeriod = {
@@ -32,6 +40,8 @@ export type RuStoreProduct = {
   productId: string;
   title?: string;
   amountLabel?: string;
+  price?: number;
+  currency?: string;
   type?: string;
   subscriptionInfo?: RuStoreSubscriptionInfo;
 };
@@ -64,8 +74,10 @@ const TERMINAL_BACKEND_VALIDATION_REASONS = new Set([
   'RECOVERY_IDENTITY_REQUIRED',
   'RUSTORE_PURCHASE_ID_REQUIRED',
   'RUSTORE_PURCHASE_PRODUCT_MISMATCH',
+  'RUSTORE_PURCHASE_ID_MISMATCH',
   'RUSTORE_PURCHASE_USER_MISMATCH',
   'RUSTORE_PURCHASE_OWNED_BY_ANOTHER_USER',
+  'RUSTORE_SANDBOX_NOT_ALLOWED',
 ]);
 
 const SDK_TERMINAL_PURCHASE_FAILURE_REASONS = new Set([
@@ -76,7 +88,7 @@ const SDK_TERMINAL_PURCHASE_FAILURE_REASONS = new Set([
 ]);
 
 type PendingRuStorePurchase = Required<Pick<RuStorePurchase, 'productId' | 'purchaseId'>>
-  & Pick<RuStorePurchase, 'orderId' | 'productType' | 'status'>;
+  & Pick<RuStorePurchase, 'orderId' | 'productType' | 'status' | 'sandbox'>;
 
 type PendingRuStoreCheckoutAttempt = {
   orderId: string;
@@ -156,18 +168,30 @@ function isSubscriptionProduct(product: RuStoreProduct): boolean {
   return product.type === 'SUBSCRIPTION';
 }
 
+function isOneTimeProduct(product: RuStoreProduct): boolean {
+  return product.type === 'CONSUMABLE_PRODUCT' || product.type === 'NON_CONSUMABLE_PRODUCT';
+}
+
+function hasValidPeriodDuration(duration: unknown): duration is string {
+  return typeof duration === 'string' && duration.trim().length > 0;
+}
+
 function hasMainSubscriptionPeriod(product: RuStoreProduct): boolean {
   return product.subscriptionInfo?.periods.some(
-    (period) => period.type === 'MainPeriod' && Boolean(period.duration),
+    (period) => period.type === 'MainPeriod'
+      && hasValidPeriodDuration(period.duration)
+      && (period.price === undefined || (Number.isFinite(period.price) && period.price > 0)),
   ) === true;
 }
 
-function hasTrialPeriod(product: RuStoreProduct): boolean {
-  return product.subscriptionInfo?.periods.some((period) => period.type === 'TrialPeriod') === true;
-}
-
-function hasPromoPeriod(product: RuStoreProduct): boolean {
-  return product.subscriptionInfo?.periods.some((period) => period.type === 'PromoPeriod') === true;
+function hasValidIntroductoryPeriods(product: RuStoreProduct): boolean {
+  const periods = product.subscriptionInfo?.periods;
+  if (!Array.isArray(periods)) return false;
+  return periods.every((period) => {
+    if (period.type !== 'TrialPeriod' && period.type !== 'PromoPeriod') return true;
+    return hasValidPeriodDuration(period.duration)
+      && (period.price === undefined || (Number.isFinite(period.price) && period.price >= 0));
+  });
 }
 
 function terminalPurchaseResult(purchase: RuStorePurchase): 'active' | 'cancelled' | 'failed' | null {
@@ -358,6 +382,7 @@ function readPendingPurchase(userId: string, productId: string): PendingRuStoreP
           productType: 'SUBSCRIPTION',
           orderId: value.orderId,
           status: value.status,
+          ...(typeof value.sandbox === 'boolean' ? { sandbox: value.sandbox } : {}),
         };
       }
     } catch {
@@ -377,6 +402,7 @@ function writePendingPurchase(userId: string, purchase: RuStorePurchase): void {
     productType: 'SUBSCRIPTION',
     orderId: purchase.orderId,
     status: purchase.status,
+    ...(typeof purchase.sandbox === 'boolean' ? { sandbox: purchase.sandbox } : {}),
   };
   pendingPurchases.set(key, pending);
   if (typeof window === 'undefined') return;
@@ -474,8 +500,7 @@ export async function loadRuStoreProducts(options?: {
     result.products
       .filter((product) => isSubscriptionProduct(product)
         && hasMainSubscriptionPeriod(product)
-        && !hasTrialPeriod(product)
-        && !hasPromoPeriod(product))
+        && hasValidIntroductoryPeriods(product))
       .map((product) => [product.productId, product]),
   );
   return Object.fromEntries(
@@ -483,6 +508,29 @@ export async function loadRuStoreProducts(options?: {
       .map(([planId, productId]) => [planId, byId.get(productId)] as const)
       .filter((entry): entry is [PremiumPlanId, RuStoreProduct] => !!entry[1]),
   );
+}
+
+export async function loadRuStoreOneTimeProducts(
+  productIds: readonly string[],
+  options?: { timeoutMs?: number },
+): Promise<Record<string, RuStoreProduct>> {
+  const nativeBridge = bridge();
+  if (!nativeBridge) return {};
+  const uniqueIds = [...new Set(productIds.map((id) => String(id || '').trim()).filter(Boolean))];
+  if (!uniqueIds.length) return {};
+  const timeoutMs = options?.timeoutMs ?? RUSTORE_CATALOG_TIMEOUT_MS;
+  const result = await withBoundedTimeout(
+    nativeBridge.getProducts({ productIds: uniqueIds }),
+    timeoutMs,
+    'RUSTORE_CATALOG_TIMEOUT',
+  );
+  const out: Record<string, RuStoreProduct> = {};
+  for (const product of result.products || []) {
+    if (!product?.productId || !isOneTimeProduct(product)) continue;
+    if (!product.amountLabel && typeof product.price !== 'number') continue;
+    out[product.productId] = product;
+  }
+  return out;
 }
 
 async function hasRecoveryIdentity(): Promise<boolean | null> {
@@ -513,6 +561,7 @@ async function validateWithBackend(
           productId: purchase.productId,
           purchaseId: purchase.purchaseId,
           orderId: purchase.orderId,
+          ...(purchase.sandbox === true ? { sandbox: true } : {}),
         }),
       },
       Math.max(1, timeoutMs),
@@ -602,13 +651,7 @@ async function performRuStorePayment(profile: UserProfile, planId: PremiumPlanId
     if (!isSubscriptionProduct(product)) {
       return { status: 'unavailable', reason: 'RUSTORE_PRODUCT_NOT_SUBSCRIPTION' };
     }
-    if (hasTrialPeriod(product)) {
-      return { status: 'unavailable', reason: 'RUSTORE_TRIAL_NOT_SUPPORTED' };
-    }
-    if (hasPromoPeriod(product)) {
-      return { status: 'unavailable', reason: 'RUSTORE_PROMO_NOT_SUPPORTED' };
-    }
-    if (!hasMainSubscriptionPeriod(product)) {
+    if (!hasMainSubscriptionPeriod(product) || !hasValidIntroductoryPeriods(product)) {
       return { status: 'unavailable', reason: 'RUSTORE_SUBSCRIPTION_INFO_MISSING' };
     }
     let purchase: RuStorePurchase | null | undefined = durablePendingPurchase?.productId === productId
@@ -731,11 +774,17 @@ async function performRuStoreRestore(userId: string): Promise<PaymentResult[]> {
       (purchase) => purchase.productType === 'SUBSCRIPTION' && configuredProductIds.has(purchase.productId),
     );
     durablePendingPurchases.forEach((pendingPurchase) => {
-      const alreadyReturnedByRuStore = subscriptions.some((purchase) => (
+      const fromStore = subscriptions.find((purchase) => (
         purchase.productId === pendingPurchase.productId
         && purchase.purchaseId === pendingPurchase.purchaseId
       ));
-      if (!alreadyReturnedByRuStore) subscriptions.push(pendingPurchase);
+      if (!fromStore) subscriptions.push(pendingPurchase);
+      else if (typeof fromStore.sandbox === 'boolean' && fromStore.sandbox !== pendingPurchase.sandbox) {
+        // Persist the SDK environment even when the first server retry is offline.
+        writePendingPurchase(userId, { ...pendingPurchase, ...fromStore });
+      } else if (fromStore.sandbox == null && pendingPurchase.sandbox === true) {
+        fromStore.sandbox = true;
+      }
     });
     const durablePendingIds = new Set(durablePendingPurchases.map(
       (purchase) => `${purchase.productId}:${purchase.purchaseId}`,
@@ -748,12 +797,22 @@ async function performRuStoreRestore(userId: string): Promise<PaymentResult[]> {
             RUSTORE_RESTORE_VALIDATION_TIMEOUT_MS,
             'RUSTORE_RESTORE_VALIDATION_TIMEOUT',
           );
-          if (durablePendingIds.has(`${purchase.productId}:${purchase.purchaseId}`)
+          const isTrackedPending = durablePendingIds.has(`${purchase.productId}:${purchase.purchaseId}`);
+          if (isTrackedPending
             && (validation.status === 'completed'
               || validation.status === 'inactive'
               || validation.status === 'cancelled'
               || (validation.status === 'failed' && SDK_TERMINAL_PURCHASE_FAILURE_REASONS.has(validation.reason)))) {
             clearPendingPurchase(userId, purchase.productId);
+          } else if (
+            validation.status === 'pending'
+            && purchase.purchaseId
+            && !isTrackedPending
+            && ['ACTIVE', 'PROCESSING'].includes(String(purchase.status || '').trim().toUpperCase())
+          ) {
+            // Persist an already-paid/processing store subscription discovered on restore
+            // so a subsequent Buy tap reconciles it instead of launching a duplicate order.
+            writePendingPurchase(userId, purchase);
           }
           return validation;
         } catch (error: any) {

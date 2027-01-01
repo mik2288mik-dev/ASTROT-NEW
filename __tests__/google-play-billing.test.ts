@@ -640,6 +640,32 @@ describe('Google Play Billing client service', () => {
     expect(nativeBridge.acknowledgePurchase).toHaveBeenCalledWith({ purchaseToken: 'gp-token-1' });
   });
 
+  it('rechecks only the original Google Play token and SKU, and needs a confirmed grant before consumption', async () => {
+    const purchase = { productId: 'spread_one', purchaseToken: 'current', status: 'PURCHASED' };
+    const native = {
+      isAvailable: jest.fn().mockResolvedValue({ available: true }),
+      purchaseProduct: jest.fn().mockResolvedValue({ ...purchase, status: 'PENDING' }),
+      queryPurchases: jest.fn(),
+      consumePurchase: jest.fn().mockResolvedValue({ consumed: true }),
+    };
+    const { apiFetch, service } = loadClient(native);
+    const result = await service.buyGooglePlayOneTimeProduct('42', 'spread_one');
+    if (result.status !== 'pending' || !result.recheck) throw new Error('Expected a pending order');
+    native.queryPurchases.mockResolvedValueOnce({ purchases: [] }).mockResolvedValueOnce({ purchases: [
+      { ...purchase, purchaseToken: 'older' }, { ...purchase, productId: 'spread_3' }, { ...purchase, status: 'PENDING' },
+    ] }).mockResolvedValue({ purchases: [purchase] });
+    await expect(result.recheck()).resolves.toMatchObject({ status: 'pending' });
+    await expect(result.recheck()).resolves.toMatchObject({ status: 'pending' });
+    expect(apiFetch).not.toHaveBeenCalled();
+    apiFetch.mockResolvedValueOnce(mockFetchJson({})).mockResolvedValueOnce(mockFetchJson({ snapshot: { spreadCredits: 1 } }));
+    await expect(result.recheck()).resolves.toMatchObject({ status: 'pending' });
+    expect(native.consumePurchase).not.toHaveBeenCalled();
+    await expect(result.recheck()).resolves.toMatchObject({ status: 'completed', snapshot: { spreadCredits: 1 } });
+    expect(native.consumePurchase).toHaveBeenCalledTimes(1);
+    expect(native.consumePurchase).toHaveBeenCalledWith({ purchaseToken: 'current' });
+    expect(native.purchaseProduct).toHaveBeenCalledTimes(1);
+  });
+
   it('consumes consumable one-time purchases and acknowledges non-consumable ones after backend confirmation', async () => {
     const nativeBridge = {
       isAvailable: jest.fn().mockResolvedValue({ available: true }),
