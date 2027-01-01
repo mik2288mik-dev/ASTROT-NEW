@@ -2,6 +2,7 @@ import React from 'react';
 import { PersonalPeriods } from '../../components/canvasApp/PersonalPeriods';
 import { GoogleSignInButton } from '../../components/GoogleSignInButton';
 import { HomeBanner } from '../../components/canvasApp/HomeBanner';
+import { LivingSquare } from '../../components/canvasApp/LivingSquare';
 import { apiUrl } from '../../services/apiClient';
 import template from './template.json';
 import { withoutLongDash } from '../voice/punctuation';
@@ -202,6 +203,7 @@ type CompiledNode =
   | { kind: 'periods'; key: number }
   | { kind: 'googleSignIn'; key: number }
   | { kind: 'homeBanner'; key: number }
+  | { kind: 'livingSquare'; key: number }
   | { kind: 'if'; key: number; condExpr: CompiledExpr | null; condLit: boolean; children: CompiledNode[] }
   | { kind: 'for'; key: number; listExpr: CompiledExpr | null; as: string; children: CompiledNode[] }
   | { kind: 'el'; tag: string; staticProps: Record<string, unknown>; dynamicAttrs: CompiledAttr[]; children: CompiledNode[]; staticChildren: React.ReactNode[] | null };
@@ -223,6 +225,7 @@ function compileNode(node: TreeNode, key: number): CompiledNode {
   if (tag === 'nebo-google-sign-in') return { kind: 'googleSignIn', key };
   if (tag === 'nebo-periods') return { kind: 'periods', key };
   if (tag === 'nebo-home-banner') return { kind: 'homeBanner', key };
+  if (tag === 'nebo-living-square') return { kind: 'livingSquare', key };
   if (tag === 'sc-if') {
     const raw = String(attrs.value ?? '');
     const whole = raw.match(WHOLE_HOLE);
@@ -339,6 +342,13 @@ function renderCompiled(node: CompiledNode, scope: Scope): React.ReactNode {
     }
     case 'periods':
       return <PersonalPeriods key={node.key} {...scope.personalPeriods as React.ComponentProps<typeof PersonalPeriods>} />;
+    case 'livingSquare': {
+      const n = scope.n as { cityTone?: unknown; cityDayKey?: unknown; cityLanguage?: unknown } | undefined;
+      const tone = n?.cityTone === 'favorable' || n?.cityTone === 'demanding' ? n.cityTone : null;
+      const dayKey = typeof n?.cityDayKey === 'string' ? n.cityDayKey : null;
+      const language = n?.cityLanguage === 'en' || n?.cityLanguage === 'es' ? n.cityLanguage : 'ru';
+      return <LivingSquare key={node.key} tone={tone} dayKey={dayKey} language={language} />;
+    }
     case 'homeBanner': {
       const banner = scope.homeBanner as React.ComponentProps<typeof HomeBanner> | null;
       return banner ? <HomeBanner key={node.key + ':' + banner.userId + ':' + banner.premium} {...banner} /> : null;

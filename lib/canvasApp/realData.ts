@@ -19,6 +19,7 @@ import { LIFE_PATH, lifePathNumber, parseBirthDate, PERSONAL_YEAR, personalDayNu
 import { buildBigThree, buildChartMoments, SIGN_NOMINATIVE_RU } from '../natalMoments';
 import type { PersonalForecastPackage } from '../personalForecastContract';
 import { forecastCoverObjectPosition, pickForecastCover } from '../forecastCovers';
+import { livingSquareTone } from './livingSquareTone';
 import { getUiLanguage, t, type UiLanguage } from '../i18n';
 
 type CanvasYearView = { rows: string[][]; best: string[][] };
@@ -276,6 +277,8 @@ export function buildCanvasToday(forecast: PersonalForecastPackage, lang: UiLang
     horoText: paragraphs.length > 1 ? paragraphs.slice(0, -1).join('\n\n') : forecast.overview.text,
     closing: paragraphs.length > 1 ? paragraphs[paragraphs.length - 1] : '',
     theme: notes?.theme ?? null,
+    cityTone: livingSquareTone(forecast),
+    cityDayKey: forecast.periodKey || null,
     cover: {
       id: cover.id,
       url: cover.url,
