@@ -18,11 +18,16 @@ const pendingRecipients = new Set<string>();
 
 export async function grantPremiumGift({ id, name, days }: GiftRequest, runtime: GiftRuntime) {
   if (!id || !PREMIUM_GIFT_DAYS.includes(days)) throw new Error('Проверь получателя и срок Premium.');
+  return confirmAccountChange(id, () => runtime.confirm(`Подарить Premium на ${days} дней: ${name} (ID ${id})?`),
+    () => runtime.request(id, 'grant', days));
+}
+
+export async function confirmAccountChange(id: string, confirm: () => boolean, send: () => Promise<unknown>) {
   if (pendingRecipients.has(id)) return 'pending';
   pendingRecipients.add(id);
   try {
-    if (!runtime.confirm(`Подарить Premium на ${days} дней: ${name} (ID ${id})?`)) return 'cancelled';
-    await runtime.request(id, 'grant', days);
+    if (!confirm()) return 'cancelled';
+    await send();
     return 'granted';
   } finally {
     pendingRecipients.delete(id);

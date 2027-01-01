@@ -43,7 +43,7 @@ export function paymentFailureCopy(
     return 'RuStore did not confirm an active Premium subscription. Check its status or restore the purchase, do not buy it again.';
   }
   if (code === 'RUSTORE_SANDBOX_NOT_ALLOWED') {
-    if (ru) return 'Тестовый платёж RuStore доступен только для аккаунта тестировщика. Выключи «Режим тестирования» в RuStore Консоли или войди под аккаунтом тестировщика.';
+    if (ru) return 'RuStore вернул тестовую покупку. Для этого аккаунта NEBO тестовый доступ не разрешён. Повторно платить не нужно. Обратись в поддержку NEBO.';
     if (es) return 'Los pagos de prueba de RuStore solo están disponibles para cuentas de prueba autorizadas.';
     return 'RuStore sandbox test payments are only allowed for authorized tester accounts.';
   }

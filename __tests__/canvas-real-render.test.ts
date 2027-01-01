@@ -35,10 +35,12 @@ import { computeNameCompatibility } from '../lib/nameCompatibility';
 import { getRuneDayTheme, getTarotDayTheme } from '../lib/oracleThemes';
 import { ONE_TIME_PRODUCTS } from '../lib/oneTimeProducts';
 import { buildCanvasChapters } from '../lib/canvasApp/natalChapters';
-import { buildCanvasPeople, buildCanvasRealData } from '../lib/canvasApp/realData';
+import { buildCanvasPeople, buildCanvasRealData, buildCanvasPurchases } from '../lib/canvasApp/realData';
 import type { ChartListItem } from '../services/storageService';
 import type { UserProfile } from '../types';
 import { normalizeDisplayName } from '../lib/displayName';
+import { canvasAvatar, forgetAvatar } from '../lib/avatar';
+import { canvasCheckoutSelection } from '../lib/canvasApp/checkoutSelection';
 import { buildNatalInterpretation } from '../lib/natalInterpretation';
 import { canonicalNatalChart } from './fixtures/canonicalNatalChart';
 import { createBirthCitySearch, type BirthCity } from '../services/canvasAccess';
@@ -109,6 +111,147 @@ function loadCanvasComponent() {
 }
 
 describe('CanvasApp real-account render smoke', () => {
+  test('avatar survives restart, sign-out and switch, photo upload cannot overwrite a later choice', async () => {
+    const Component = loadCanvasComponent();
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const memory: Record<string, string> = {};
+    const storage = {
+      getItem: (key: string) => memory[key] ?? null,
+      setItem: (key: string, value: string) => { memory[key] = value; },
+      removeItem: (key: string) => { delete memory[key]; },
+    };
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+    const mount = (id: string) => new Component({
+      account: 'free', start: 'profile', accountId: id, avatarStore: canvasAvatar(id, false),
+      real: buildCanvasRealData({ id, name: 'Ира' } as UserProfile, null, 'ru'),
+    });
+    try {
+      const first = mount('-802');
+      first.renderVals().ava.cats[0].go();
+      first.renderVals().ava.list[7].go();
+      first.renderVals().ava.colors[5].go();
+      const cat = first.renderVals().chip;
+      expect(cat.hasAva).toBe(true);
+      expect(mount('-802').renderVals().chip).toMatchObject({ ava: cat.ava, avatarBg: '#CBEDF7' });
+      const second = mount('206');
+      expect(second.renderVals().chip.hasAva).toBe(false);
+      second.renderVals().ava.cats[1].go();
+      second.renderVals().ava.list[1].go();
+      expect(mount('206').state.ava).toBe(37);
+      expect(mount('-802').state.ava).toBe(8);
+      expect(canvasAvatar('-802', true)).toBeUndefined();
+      const photo = 'data:image/jpeg;base64,QUJD';
+      first.props.avatarStore.photoToAvatar = async () => photo;
+      const upload = () => first.renderVals().ava.upload({ target: { files: [{}] } });
+      await upload();
+      expect(mount('-802').renderVals().chip.ava).toBe(photo);
+      const older = upload();
+      first.renderVals().ava.list[1].go();
+      await older;
+      expect(mount('-802').state).toMatchObject({ ava: 2, avaCustom: '', avaBg: 5 });
+      forgetAvatar('-802');
+      expect(mount('-802').renderVals().chip.hasAva).toBe(false);
+      expect(mount('206').state.ava).toBe(37);
+    } finally {
+      if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+      else Reflect.deleteProperty(globalThis, 'localStorage');
+    }
+  });
+
+  test('a valid season appears after reopening purchases without granting the full year', () => {
+    const Component = loadCanvasComponent();
+    const profile = { id: '-802', name: 'Ира' } as UserProfile;
+    for (const active of [true,false]) {
+      const seasonAheadUntil = new Date(Date.now() + (active ? 1 : -1) * 86400000).toISOString();
+      const purchases = buildCanvasPurchases(profile, {seasonAheadUntil,spreadCredits:0,esoUntil:null,giftCodes:[]}, 'ru');
+      const real = { ...buildCanvasRealData(profile, null, 'ru'), purchases, seasonAheadUntil };
+      const app = new Component({ account:'free', start:'year', real });
+      expect(app.renderVals().year).toMatchObject({owned:false,remaining:active ? 9 : 10});
+      expect(purchases.some(row=>row[1]==='Сезон вперёд')).toBe(active);
+    }
+  });
+
+  test('checkout routes selected tariffs, shop cards and gifts by selection, including translated labels', async () => {
+    const Component = loadCanvasComponent();
+    const buy = jest.fn();
+    const app = new Component({ account: 'free', start: 'shop', buy });
+    const vals = () => app.renderVals();
+    const check = async (id: string) => {
+      await Promise.resolve();
+      expect(buy).toHaveBeenCalledTimes(1);
+      const [kind, , , target] = buy.mock.calls[0];
+      const { product, planLabel } = canvasCheckoutSelection(kind, target);
+      expect(product || planLabel).toBe(id);
+      buy.mockClear();
+    };
+    for (const [i, id] of ['premium_month', 'premium_quarter', 'premium_year'].entries()) {
+      vals().plans[i].pick();
+      await vals().buyPlus();
+      await check(id);
+    }
+    for (const [i, id] of ['gift_plus_1m', 'gift_plus_3m', 'gift_plus_12m'].entries()) {
+      vals().fr.gifts[i].pick();
+      vals().fr.buyGift();
+      expect(app.state).toMatchObject({screen:'gift', giftPlan:['m','q','y'][i]});
+      vals().gift.plans[i].pick();
+      await vals().gift.pay();
+      await check(id);
+    }
+    const items = vals().shop.items.filter((item: {isItem:boolean}) => item.isItem);
+    const open = (title: RegExp) => {
+      app.setState({ screen: 'shop', popup: null });
+      const card = items.find((item: { title: string }) => title.test(item.title));
+      expect(card).toBeDefined();
+      card.go();
+    };
+    open(/Пакеты вопросов/);
+    expect(app.state.packSel).toBe('p3');
+    for (const [i, id] of ['astro_unlimited_7d', 'astro_unlimited_30d', 'questions_10', 'questions_3'].entries()) {
+      open(/Пакеты вопросов/);
+      vals().pop.options[i].pick();
+      await vals().pop.buttons[0].go();
+      await check(id);
+    }
+    for (const [i,id] of ['tips_199', 'tips_597', 'tips_995'].entries()) {
+      open(/Поддержать/);
+      vals().pop.options[i].pick();
+      await vals().pop.buttons[0].go();
+      await check(id);
+    }
+    for (const [name, id, index] of [
+      [/Натальная карта/, 'natal_full', 1], [/Сезон/, 'season_ahead', 0], [/Год вперёд/, 'year_ahead', 0],
+      [/расклада/, 'spread_3', 0], [/пары|совместимость/i, 'person_reading', 1], [/Постер/, 'poster_sky', 0],
+    ] as const) {
+      open(name);
+      await vals().pop.buttons[index].go();
+      await check(id);
+    }
+    expect(canvasCheckoutSelection('gift', {giftPlan:'bad'}).product).toBeUndefined();
+    expect(canvasCheckoutSelection('plus', {plan:'toString'}).planLabel).toBeUndefined();
+  });
+
+  test('checkout shows progress, suppresses repeat taps and preserves a real failure instead of dismissing it', async () => {
+    const Component = loadCanvasComponent();
+    let finish!: () => void;
+    const buy = jest.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+    const restorePurchases = jest.fn();
+    const app = new Component({ start: 'plus', account: 'free', buy, restorePurchases });
+    const pending = app.renderVals().buyPlus();
+    app.renderVals().buyPlus();
+    expect(buy).toHaveBeenCalledTimes(1);
+    expect(app.renderVals().pop.title).toContain('Открываем оплату');
+    app.setState({ popup: 'checkoutIssue', checkoutIssue: 'Запрос отклонён' });
+    finish();
+    await pending;
+    expect(app.renderVals().pop.text).toBe('Запрос отклонён');
+    app.renderVals().pop.buttons[0].go();
+    expect(restorePurchases).toHaveBeenCalledWith(app);
+    expect(app.state.account).toBe('free');
+    const guest = new Component({ start: 'shop', guestCheckout: true });
+    guest.setState({popup:'redeem'});
+    guest.renderVals().pop.buttons[0].go();
+    expect(guest.state).toMatchObject({ popup:'signin', purchaseAfterSignIn: {screen:'shop',popup:'redeem'} });
+  });
   test('birth city input ignores late results, stale taps and edits after a selection', async () => {
     jest.useFakeTimers();
     const pending = new Map<string, (response: Response) => void>();
@@ -231,6 +374,11 @@ describe('CanvasApp real-account render smoke', () => {
       expect(mine.who.name).toBe('Виктор');
       expect(mine.chapterPage.paras).toEqual([]);
       expect(mine.who.chartMissing === true).toBe(!chart || chart === incomplete);
+      mine.openBuyChart();
+      const details = app.renderVals().pop;
+      expect(details.buttons.map((b: {label:string}) => b.label).join(' ')).not.toContain('49 ₽');
+      details.buttons[0].go();
+      expect(app.state.screen).toBe('plus');
     }
   });
 
@@ -1175,7 +1323,8 @@ describe('CanvasApp real-account render smoke', () => {
     expect(fireSignVals.cres.signStrong).not.toContain('{');
     expect(fireSignVals.cres.signAdvice.length).toBeGreaterThan(20);
     expect(tplRaw).not.toContain('Или только эта пара за 99 ₽');
-    expect(tplRaw).toContain('Или только эта пара за 49 ₽');
+    expect(tplRaw).toContain('{{ storeCopy.onlyThisPair }}');
+    expect(fireSignVals.storeCopy.onlyThisPair).toBe('Или только эта пара за 49 ₽');
     expect(tplRaw).not.toContain('заказать пиццу');
     expect(localSignRaw).not.toContain('принимай её замечания');
 

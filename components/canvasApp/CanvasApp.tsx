@@ -105,14 +105,17 @@ import { parseBirthDate } from '../../lib/numerology';
 import { getMoscowIsoWeekKey, getMoscowTodayKey } from '../../lib/date-utils';
 import { buildLunarDays, phaseName, SIGNS_IN } from '../../lib/lunarCalendar';
 import type { OneTimeProductId } from '../../lib/oneTimeProducts';
-import type { PremiumPlanId } from '../../lib/premiumPricing';
+import { canvasCheckoutSelection } from '../../lib/canvasApp/checkoutSelection';
+import { canvasAvatar, forgetAvatar } from '../../lib/avatar';
 
 type CanvasInstance = {
+  avatarUpload?: symbol | null;
   state: {
     popup?: unknown;
     screen?: string;
     account?: string;
     h28LightboxImg?: string;
+    pairB?: string;
     astroAvatarViewerOpen?: boolean;
     astroProfileOpen?: boolean;
     coach?: number;
@@ -297,18 +300,6 @@ function fitToScreen(mount: HTMLElement): void {
   mount.style.setProperty('--nb-h', rootH);
 }
 
-const PLAN_BY_LABEL: ReadonlyArray<[RegExp, PremiumPlanId]> = [
-  [/1\s*₽|0\.99|intro|oferta/i, 'premium_month'],
-  [/месяц|1\s*month|1\s*mes/i, 'premium_month'],
-  [/3\s*месяц|3\s*month|3\s*mes/i, 'premium_quarter'],
-  [/год|year|año/i, 'premium_year'],
-];
-const GIFT_BY_LABEL: ReadonlyArray<[RegExp, OneTimeProductId]> = [
-  [/3\s*месяц|3\s*month|3\s*mes/i, 'gift_plus_3m'],
-  [/год|12\s*месяц|year|año/i, 'gift_plus_12m'],
-  [/месяц|month|mes/i, 'gift_plus_1m'],
-];
-
 function buildGooglePlayFallbackPriceMap(): Record<string, string> {
   const prices: Record<string, string> = {};
   for (const entry of Object.values(GOOGLE_PLAY_SUBSCRIPTION_PLANS)) {
@@ -322,14 +313,6 @@ function buildGooglePlayFallbackPriceMap(): Record<string, string> {
   }
   return prices;
 }
-const ONE_TIME_BY_KIND: Record<string, OneTimeProductId> = {
-  spread: 'spread_3', spread3: 'spread_3', spreadOne: 'spread_one', runes: 'spread_3', numbers: 'eso_month', esoteric60: 'eso_month', esoYear: 'eso_year',
-  tips: 'tips_199', tips1: 'tips_199', tips3: 'tips_597', tips5: 'tips_995', tips149: 'tips_149',
-  buyNatal: 'natal_full', season: 'season_ahead', season3: 'season_ahead', year: 'year_ahead',
-  packs: 'questions_3', packs10: 'questions_10', astro7: 'astro_unlimited_7d', astro30: 'astro_unlimited_30d',
-  buyPair: 'person_reading', buyPerson: 'person_reading', buyOther: 'person_reading', poster: 'poster_sky',
-};
-
 const readPref = (key: string): string | undefined => {
   try { return window.localStorage.getItem(`nebo.canvas.${key}`) ?? undefined; } catch { return undefined; }
 };
@@ -850,6 +833,7 @@ export default function CanvasApp() {
     const performCleanSignOut = async (mode: 'logout' | 'delete') => {
       if (signingOut) return;
       signingOut = true;
+      if (instance.current) instance.current.avatarUpload = null;
       const activeProfile = currentProfile;
       try {
         if (mode === 'delete') {
@@ -873,6 +857,7 @@ export default function CanvasApp() {
       setFreeTableOpen(false);
       void clearNativeNotifications();
       if (activeProfile) {
+        if (mode === 'delete') forgetAvatar(String(activeProfile.id));
         clearLocalNatalChart(activeProfile);
         clearNatalUnifiedReadingCache(String(activeProfile.id));
       }
@@ -928,11 +913,12 @@ export default function CanvasApp() {
     const restorePurchases = async (app: CanvasInstance) => {
       if (cancelled || signingOut || instance.current !== app) return;
       if (!currentProfile?.id || currentProfile.isGuest) {
-        app.setState({ restoring: false, popup: 'signin' });
+        app.setState({ restoring: false, popup: 'signin', purchaseAfterSignIn: {screen:'purchases'}, beforePurchaseSignIn:null });
         return;
       }
       const ownerId = String(currentProfile.id);
       const view = activeView;
+      app.setState({ restoring: true });
       const ownsRestore = () => !cancelled && !signingOut && activeView === view
         && instance.current === app && String(currentProfile?.id) === ownerId;
       try {
@@ -970,7 +956,10 @@ export default function CanvasApp() {
           if (ownsRestore()) app.toast('Покупки восстановлены');
         } else {
           await refreshOwnedProducts?.();
-          if (ownsRestore()) app.toast(restoreFailure ? readableCheckoutError(restoreFailure, 'Не получилось проверить покупки. Попробуй позже.') : 'Покупки проверены');
+          if (ownsRestore()) {
+            if (restoreFailure) checkoutIssue(app, readableCheckoutError(restoreFailure, 'Не получилось проверить покупки. Попробуй позже.'));
+            else app.toast('Покупки проверены');
+          }
         }
       } catch {
         if (ownsRestore()) app.toast('Не получилось проверить покупки. Попробуй позже.');
@@ -996,25 +985,48 @@ export default function CanvasApp() {
         }
       }).catch(() => undefined);
     };
+    const checkoutIssue = (app: CanvasInstance, message: string) => {
+      app.setState({ popup: 'checkoutIssue', checkoutIssue: message, payStage: 0 });
+    };
+    const redeem = async (code: string, app: CanvasInstance) => {
+      const owner = currentProfile?.id;
+      if (!owner || currentProfile?.isGuest || app !== instance.current || signingOut || cancelled) return;
+      const view = activeView;
+      const result = await redeemPlusCode(code.trim());
+      if (view !== activeView || app !== instance.current || currentProfile?.id !== owner || signingOut || cancelled) return;
+      if (!result.ok) {
+        app.toast(result.reason === 'NETWORK' ? 'Проверь интернет и попробуй ещё раз.' : 'Такой код не подошёл. Проверь буквы и цифры.');
+        return;
+      }
+      app.setState({ popup: null, account: 'plus' });
+      app.toast(result.days ? trI18n('Premium включён') + ' · ' + result.days + ' ' + trI18n('дн.') : trI18n('Код применён'));
+      await onPremiumActivated?.().catch(() => undefined);
+    };
     let activeCheckout: symbol | null = null;
     let openYooOrder: {
       paymentId: string;
       finish: (result: Extract<OneTimePurchaseResult, { status: 'completed' }>) => Promise<void>;
     } | null = null;
     // Store checkout router: Google Play (intl) -> Play Billing 9.2.1; Google Play (RU) -> YooKassa; RuStore -> RuStorePay.
-    const buy = async (kind: string, label: string) => {
+    const buy = async (kind: string, _label: string, source: CanvasInstance, target: unknown) => {
       const app = instance.current;
       const profile = currentProfile;
-      if (!app || !profile?.id || profile.isGuest || signingOut || cancelled) return;
+      if (!app || app !== source || signingOut || cancelled) return;
+      if (!profile?.id || profile.isGuest) {
+        app.setState({ popup: 'signin', purchaseAfterSignIn: purchaseReturnState(target) });
+        return;
+      }
       const attempt = Symbol();
       activeCheckout = attempt;
-      if (kind === 'buyMatrix') {
+      if (kind === 'buyMatrix' || kind === 'buyOther' || kind === 'buyPerson') {
         app.setState({ popup: null, screen: 'plus', plan: 'month' });
         return;
       }
-      const planLabel = kind === 'plus' ? PLAN_BY_LABEL.slice().reverse().find(([pattern]) => pattern.test(label))?.[1] : undefined;
-      const product = kind === 'gift' ? GIFT_BY_LABEL.find(([pattern]) => pattern.test(label))?.[1] : ONE_TIME_BY_KIND[kind];
-      if (!planLabel && !product) { handoff('pay'); return; }
+      const { planLabel, product } = canvasCheckoutSelection(kind, target);
+      if (!planLabel && !product) {
+        checkoutIssue(app, 'Не удалось определить товар. Открой магазин и выбери его ещё раз.');
+        return;
+      }
       const profileId = String(profile.id);
       const checkoutView = activeView;
       const isCurrentCheckout = () => !cancelled && !signingOut && activeView === checkoutView
@@ -1032,7 +1044,16 @@ export default function CanvasApp() {
             app.setState({ popup: null, payStage: 0 });
             app.toast('Расклады добавлены. Их можно использовать в Таро или рунах.');
           }
-        } else if (result.giftCode) app.setState({ giftCode: result.giftCode, popup: 'giftDone', payStage: 0 });
+        } else if (sku.startsWith('gift_plus_')) {
+          if (result.giftCode) app.setState({ giftCode: result.giftCode, popup: 'giftDone', payStage: 0 });
+          else {
+            app.setState({ popup: null, screen: 'purchases', payStage: 0 });
+            app.toast('Покупка подтверждена. Проверь код в разделе «Покупки».');
+          }
+        } else if (sku === 'person_reading' && (!app.state.pairB || app.state.screen !== 'pairResult')) {
+          app.setState({ popup: null, screen: 'pair', payStage: 0 });
+          app.toast('Разбор добавлен. Выбери пару для расчёта.');
+        }
         else app.paid();
       };
       const waitForOrder = (sku: OneTimeProductId, result: Extract<OneTimePurchaseResult, { status: 'pending' }>) => {
@@ -1078,7 +1099,7 @@ export default function CanvasApp() {
               emitCheckout(profileId, 'cancelled', { channel: 'google_play', product: planLabel, kind: 'subscription' });
             } else {
               emitCheckout(profileId, 'failed', { channel: 'google_play', product: planLabel, kind: 'subscription', reason: result.reason });
-              app.toast(readableCheckoutError(result.reason, 'Оплата не прошла. Попробуй ещё раз.'));
+              checkoutIssue(app, readableCheckoutError(result.reason, 'Нет подтверждения оплаты. Если деньги списались, восстанови покупки.'));
             }
             return;
           }
@@ -1096,7 +1117,7 @@ export default function CanvasApp() {
             emitCheckout(profileId, 'cancelled', { channel: 'google_play', product: oneTimeSku, kind: 'one_time' });
           } else {
             emitCheckout(profileId, 'failed', { channel: 'google_play', product: oneTimeSku, kind: 'one_time', reason: result.reason });
-            app.toast(readableCheckoutError(result.reason, 'Покупка сейчас недоступна. Попробуй позже.'));
+            checkoutIssue(app, readableCheckoutError(result.reason, 'Покупка сейчас недоступна. Попробуй позже.'));
           }
           return;
         }
@@ -1105,7 +1126,7 @@ export default function CanvasApp() {
         const ykReady = await canUseYooKassaPayment();
         if (!isCurrentCheckout()) return;
         if (!ykReady) {
-          app.toast('Оплата временно недоступна. Попробуй позже.');
+          checkoutIssue(app, 'Оплата временно недоступна. Попробуй позже.');
           return;
         }
         const checkout = await createYooKassaCheckout({
@@ -1114,7 +1135,7 @@ export default function CanvasApp() {
         });
         if (!isCurrentCheckout()) return;
         if (!checkout.ok) {
-          app.toast('Оплата не прошла. Попробуй ещё раз.');
+          checkoutIssue(app, 'Не удалось открыть оплату. Попробуй позже.');
           return;
         }
         openYooOrder = product && !planLabel
@@ -1167,7 +1188,7 @@ export default function CanvasApp() {
             }
           }).catch(() => undefined), 3000);
         } else if (result.status !== 'cancelled') {
-          app.toast(readableCheckoutError(result.reason, 'Оплата не прошла. Попробуй ещё раз.'));
+          checkoutIssue(app, readableCheckoutError(result.reason, 'Нет подтверждения оплаты. Если деньги списались, восстанови покупки.'));
         }
         return;
       }
@@ -1185,7 +1206,7 @@ export default function CanvasApp() {
         emitCheckout(profileId, 'cancelled', { channel: 'rustore', product: oneTimeSku, kind: 'one_time' });
       } else {
         emitCheckout(profileId, 'failed', { channel: 'rustore', product: oneTimeSku, kind: 'one_time', reason: result.reason });
-        app.toast(readableCheckoutError(result.reason, 'Покупка сейчас недоступна. Попробуй позже.'));
+        checkoutIssue(app, readableCheckoutError(result.reason, 'Покупка сейчас недоступна. Попробуй позже.'));
       }
     };
     const checkPendingYooKassaOnReturn = () => {
@@ -1669,6 +1690,7 @@ export default function CanvasApp() {
         <CanvasErrorBoundary key={`browse-${profile?.id ?? 'guest'}`}>
           <CanvasRoot
             accountId={activeProfile?.id}
+            avatarStore={canvasAvatar(activeProfile?.id, !!isGuest)}
             saveDisplayName={isGuest ? undefined : (value: string, app: CanvasInstance) =>
               renameProfile(value, app, updated => {
                 activeProfile = updated;
@@ -1686,6 +1708,7 @@ export default function CanvasApp() {
             purchaseStart={purchase}
             guestCheckout={isGuest}
             restorePurchases={restorePurchases}
+            redeem={isGuest ? undefined : redeem}
             buy={isGuest ? undefined : (kind: string, label: string, app: CanvasInstance, target: unknown) => {
               if (!activeProfile?.id || activeProfile.isGuest) return;
               // These products need the birth data for the promised result, not for account creation.
@@ -1694,7 +1717,7 @@ export default function CanvasApp() {
                 renderAccess(activeProfile, 'entry', 'Сначала добавь данные рождения, чтобы получить этот разбор или постер.');
                 return;
               }
-              return buy(kind, label);
+              return buy(kind, label, app, target);
             }}
             requestSetup={(reason?: string) => {
               writeBrowseNoChart(false);
@@ -2129,7 +2152,7 @@ export default function CanvasApp() {
         if (!isApp()) return;
         esoAccess = hasEsoAccess(snapshot);
         natalOwned = Boolean(snapshot.natalFull);
-        productState = { natalFull: natalOwned, yearAhead: Boolean(snapshot.yearAhead), astroUntil: snapshot.astroUntil ?? null, spreadCredits: snapshot.spreadCredits ?? 0, pendingSpreadKind: readOracleCreditOperation(String(loaded.profile.id))?.kind, questionCredits: snapshot.questionCredits ?? 0, personCredits: snapshot.personCredits ?? 0, posterCredits: snapshot.posterCredits ?? 0, posterPreview: posterSample(), posterPreviews: posterSamples() };
+        productState = { natalFull: natalOwned, yearAhead: Boolean(snapshot.yearAhead), seasonAheadUntil: snapshot.seasonAheadUntil, astroUntil: snapshot.astroUntil ?? null, spreadCredits: snapshot.spreadCredits ?? 0, pendingSpreadKind: readOracleCreditOperation(String(loaded.profile.id))?.kind, questionCredits: snapshot.questionCredits ?? 0, personCredits: snapshot.personCredits ?? 0, posterCredits: snapshot.posterCredits ?? 0, posterPreview: posterSample(), posterPreviews: posterSamples() };
         purchases = buildCanvasPurchases(loaded.profile, snapshot);
         if (!cancelled) renderNow();
       };
@@ -2252,22 +2275,6 @@ export default function CanvasApp() {
           app.setState({ screen: 'chapter', chOpen: { title: 'Полный разбор пары', sub: 'По вашим двум картам', paras: paragraphs, locked: false } });
           void reloadPurchases().catch(() => undefined);
         }).catch(() => app.toast('Сейчас не получилось подготовить разбор. Покупка сохранена, попробуй ещё раз позже.'));
-      };
-      const redeem = async (code: string, app: CanvasInstance) => {
-        const result = await redeemPlusCode(code);
-        if (result.ok) {
-          app.setState({ popup: null, account: 'plus' });
-          const uiLang = getUiLanguage();
-          const msg = result.days
-            ? (uiLang === 'en'
-              ? `Done: NEBO Premium enabled for ${result.days} days`
-              : uiLang === 'es'
-                ? `Listo: NEBO Premium activado por ${result.days} días`
-                : `Готово: NEBO Premium включён на ${result.days} дн.`)
-            : 'Готово: код применён';
-          app.toast(msg);
-          void reloadPurchases();
-        } else app.toast(result.reason === 'NETWORK' ? 'Проверь интернет и попробуй ещё раз.' : 'Такой код не подошёл. Проверь буквы и цифры.');
       };
       const refreshNotif = () => {
         if (!loaded?.profile.id || !nativeNotificationsAvailable()) return;
@@ -2409,6 +2416,7 @@ export default function CanvasApp() {
         <CanvasRoot
           key="app"
           accountId={loaded?.profile.id}
+          avatarStore={canvasAvatar(loaded?.profile.id, !loaded || !!loaded.profile.isGuest)}
           saveDisplayName={loaded && !loaded.profile.isGuest ? (value: string, app: CanvasInstance) =>
             renameProfile(value, app, updated => {
               loaded.profile = updated;

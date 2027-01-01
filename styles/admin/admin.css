@@ -251,6 +251,18 @@ html[data-theme="dark"] .adm-root .border-gray-200 { border-color: rgb(23 24 26 
 .adm-facts dt { color: var(--adm-muted); font-size: 12px; }
 .adm-facts dd { margin: 3px 0 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .adm-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.adm-access { display: grid; gap: 12px; overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr); }
+.adm-access .adm-card-head, .adm-access p { margin: 0; }
+.adm-access .adm-actions { align-items: center; }
+.adm-access .adm-input { width: 84px; min-height: 34px; padding: 5px 8px; }
+.adm-access > label { display: grid; gap: 4px; font-size: 13px; }
+.adm-access > label .adm-input { width: 100%; }
+.adm-access .adm-select { min-width: 0; max-width: 100%; }
+.adm-access details { border-top: 1px solid var(--adm-line); padding-top: 12px; }
+.adm-access summary { font-size: 14px; font-weight: 600; cursor: pointer; }
+.adm-access details > :not(summary), .adm-access li .adm-actions { margin-top: 8px; }
+.adm-access details li { padding: 8px 0; border-top: 1px solid var(--adm-line); }
+.adm-access code { user-select: all; font-weight: 700; }
 .adm-plain-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
 .adm-plain-list time { display: inline-block; min-width: 140px; color: var(--adm-muted); }
 .adm-plain-list--click button { display: grid; width: 100%; padding: 10px 12px; border: 1px solid var(--adm-line); border-radius: 10px; background: var(--adm-surface); color: var(--adm-ink); cursor: pointer; text-align: left; }

@@ -4,6 +4,8 @@
  * ADMIN_WEB_DEV_AUTH_ENABLED. Сервер проверяет роль/право (RBAC) и пишет audit.
  */
 import { apiFetch } from './apiClient';
+import type { AccountAccess } from '../lib/admin/accountAccess';
+import type { AccountAction } from '../lib/admin/accountGrants';
 
 const INIT_DATA_HEADER = 'x-telegram-init-data';
 const ADMIN_DEV_USER_HEADER = 'x-admin-dev-user-id';
@@ -465,6 +467,11 @@ export const admin2 = {
   people: (params: { q?: string; segment?: AdminPeopleSegment; offset?: number; limit?: number } = {}) => req<AdminPeoplePage>(`/api/admin/v2/users${query(params)}`),
   person: (id: string, params: { days?: number; pii?: boolean } = {}) =>
     req<AdminPersonStory>(`/api/admin/v2/users/${encodeURIComponent(id)}${query({ days: params.days, pii: params.pii ? 1 : undefined })}`),
+  accountAccess: (id: string) => req<AccountAccess>(`/api/admin/v2/users/${encodeURIComponent(id)}/access`),
+  changeAccess: (id: string, action: AccountAction, requestId: string, note?: string) =>
+    req<{ ok: boolean; code?: string; repeated?: boolean }>(`/api/admin/v2/users/${encodeURIComponent(id)}/access`, {
+      method: 'POST', body: { ...action, requestId, note },
+    }),
   requestLoginLink: () => req<{ ok: boolean }>('/api/admin/v2/login-link', { method: 'POST' }),
   loginWithPassword: (email: string, password: string) => req<{ profile: unknown }>('/api/auth/password/login', { method: 'POST', body: { email, password, sessionVersion: 2 } }),
   logout: () => req<{ ok: boolean }>('/api/users/session/logout', { method: 'POST' }),

@@ -14,6 +14,7 @@ export type AdminAuditAction =
   | 'user_edited' | 'user_blocked' | 'user_unblocked' | 'user_deleted'
   | 'data_exported'
   | 'subscription_changed' | 'premium_granted' | 'premium_revoked' | 'refund_issued'
+  | 'product_granted' | 'product_reverted' | 'gift_issued' | 'gift_cancelled' | 'gift_reissued'
   | 'content_published' | 'content_reverted'
   | 'prompt_changed' | 'prompt_published'
   | 'push_sent' | 'campaign_created'
@@ -30,6 +31,10 @@ function clientIp(req: NextApiRequest): string {
 function userAgent(req: NextApiRequest): string {
   const ua = req.headers['user-agent'];
   return String(Array.isArray(ua) ? ua[0] : ua || '').slice(0, 300);
+}
+
+export function auditRequestInfo(req: NextApiRequest) {
+  return { ip: clientIp(req), userAgent: userAgent(req) };
 }
 
 export async function recordAdminAction(params: {

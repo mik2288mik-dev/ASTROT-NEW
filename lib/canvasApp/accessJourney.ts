@@ -7,7 +7,7 @@ const LIFETIME_MS = 30 * 60_000;
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 // Only view state can survive authentication. Nothing here can start checkout.
-const POPUPS = ['buyNatal', 'buySeason', 'buyYear', 'buyPair', 'buyPerson', 'buyOther', 'buySpread', 'packs', 'poster', 'tips'] as const;
+const POPUPS = ['buyNatal', 'buySeason', 'buyYear', 'buyPair', 'buyPerson', 'buyOther', 'buySpread', 'packs', 'poster', 'tips', 'redeem'] as const;
 const OPTIONS = {
   plan: ['month', 'quarter', 'year'],
   packSel: ['u7', 'u30', 'p3', 'p10'],
@@ -20,6 +20,7 @@ const OPTIONS = {
 export function purchaseReturnState(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object') return null;
   const raw = value as Record<string, unknown>;
+  if (raw.screen === 'purchases') return {screen:'purchases', popup:null};
   if (raw.screen !== 'shop' && raw.screen !== 'plus' && raw.screen !== 'gift') return null;
   const screen = raw.screen;
   const popups: readonly string[] = POPUPS;
